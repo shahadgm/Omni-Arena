@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import EmptyState from '../../components/ui/EmptyState';
-import { SkeletonCardGrid, SkeletonRows } from '../../components/ui/Skeleton';
+import { SkeletonBlock, SkeletonCardGrid, SkeletonRows } from '../../components/ui/Skeleton';
 import { toast } from '../../components/ui/Toast';
 import { ConfirmModal } from '../../components/ui/Modal';
 import { dbService, authService } from '../../services/db';
@@ -12,7 +12,7 @@ import {
   Plus, Users, Calendar, Keyboard, Edit, Trash2, 
   RotateCcw, Lock, Search, Copy, Check, Eye, EyeOff, Filter,
   MessageSquare, Star, Bug, Lightbulb, Ban, UserCheck, Clock, Shield,
-  Trophy, Link2, ArrowLeft
+  Trophy, Link2, ArrowLeft, ArrowRight
 } from 'lucide-react';
 
 const AdminDashboard = () => {
@@ -27,6 +27,7 @@ const AdminDashboard = () => {
   const [tournamentsPage, setTournamentsPage] = useState({ hasMore: false, nextCursor: null });
   const [loading, setLoading] = useState(true);
   const [loadingMoreTournaments, setLoadingMoreTournaments] = useState(false);
+  const [tournamentsError, setTournamentsError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'upcoming' | 'ended'
   const [disciplineFilter, setDisciplineFilter] = useState('all'); // 'all' | 'typing' | 'quiz' | 'map' | 'crossword' | 'logic-puzzle'
@@ -41,6 +42,7 @@ const AdminDashboard = () => {
   const [feedbackLoaded, setFeedbackLoaded] = useState(false);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [loadingMoreFeedback, setLoadingMoreFeedback] = useState(false);
+  const [feedbackError, setFeedbackError] = useState('');
   const [feedbackTypeFilter, setFeedbackTypeFilter] = useState('all');
   const [feedbackSearch, setFeedbackSearch] = useState('');
 
@@ -50,6 +52,7 @@ const AdminDashboard = () => {
   const [usersLoaded, setUsersLoaded] = useState(false);
   const [userLoading, setUserLoading] = useState(false);
   const [loadingMoreUsers, setLoadingMoreUsers] = useState(false);
+  const [usersError, setUsersError] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [userStatusFilter, setUserStatusFilter] = useState('all');
   const [genericConfirm, setGenericConfirm] = useState(null); // 'all' | 'active' | 'suspended' | 'banned'
@@ -59,6 +62,7 @@ const AdminDashboard = () => {
   const [actionReason, setActionReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
 
+  const tabsSectionRef = useRef(null);
   const navigate = useNavigate();
 
   const fetchTournaments = async (append = false) => {
@@ -68,6 +72,7 @@ const AdminDashboard = () => {
       setLoadingMoreTournaments(true);
     } else {
       setLoading(true);
+      setTournamentsError('');
     }
     try {
       const { items, page } = await dbService.getAdminPage({
@@ -89,6 +94,9 @@ const AdminDashboard = () => {
       setTournamentsPage(page || { hasMore: false, nextCursor: null });
     } catch (err) {
       console.error("Error fetching tournaments:", err);
+      const msg = err?.message || 'Failed to load tournaments.';
+      setTournamentsError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
       setLoadingMoreTournaments(false);
@@ -102,6 +110,7 @@ const AdminDashboard = () => {
       setLoadingMoreFeedback(true);
     } else {
       setFeedbackLoading(true);
+      setFeedbackError('');
     }
     try {
       const { items, page } = await dbService.getAdminPage({
@@ -122,6 +131,9 @@ const AdminDashboard = () => {
       setFeedbackLoaded(true);
     } catch (err) {
       console.error("Error fetching feedback:", err);
+      const msg = err?.message || 'Failed to load feedback submissions.';
+      setFeedbackError(msg);
+      toast.error(msg);
     } finally {
       setFeedbackLoading(false);
       setLoadingMoreFeedback(false);
@@ -135,6 +147,7 @@ const AdminDashboard = () => {
       setLoadingMoreUsers(true);
     } else {
       setUserLoading(true);
+      setUsersError('');
     }
     try {
       const { items, page } = await dbService.getAdminPage({
@@ -155,6 +168,9 @@ const AdminDashboard = () => {
       setUsersLoaded(true);
     } catch (err) {
       console.error("Error fetching users:", err);
+      const msg = err?.message || 'Failed to load registered users.';
+      setUsersError(msg);
+      toast.error(msg);
     } finally {
       setUserLoading(false);
       setLoadingMoreUsers(false);
@@ -179,12 +195,12 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     if (!adminUnlocked) return;
-    if (activeTab === 'users' && !usersLoaded && !userLoading) {
+    if (activeTab === 'users' && !usersLoaded && !userLoading && !usersError) {
       fetchUsers();
-    } else if (activeTab === 'feedback' && !feedbackLoaded && !feedbackLoading) {
+    } else if (activeTab === 'feedback' && !feedbackLoaded && !feedbackLoading && !feedbackError) {
       fetchFeedback();
     }
-  }, [activeTab, adminUnlocked, usersLoaded, feedbackLoaded]);
+  }, [activeTab, adminUnlocked, usersLoaded, feedbackLoaded, userLoading, feedbackLoading, usersError, feedbackError]);
 
   const handleAdminCredentialLogin = async (e) => {
     e?.preventDefault();
@@ -657,74 +673,205 @@ const AdminDashboard = () => {
       </div>
 
       {/* Top Executive Metric HUD */}
-      <div className="admin-executive-hud" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
-        {/* Live Tournaments */}
-        <Card padding="1.25rem" hoverEffect={true} style={{ borderLeft: '4px solid var(--success)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Live Now
-            </span>
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--success)', boxShadow: '0 0 8px var(--success)' }} />
-          </div>
-          <div style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--success)' }} className="font-mono-numbers">
-            {loading ? '...' : liveCount}
-          </div>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Active matches accepting contestant submissions
-          </div>
-        </Card>
+      {(() => {
+        const scrollToTabs = () => {
+          requestAnimationFrame(() => {
+            tabsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          });
+        };
 
-        {/* Total Tournaments */}
-        <Card padding="1.25rem" hoverEffect={true} style={{ borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Total Contests
-            </span>
-            <Trophy size={16} color="var(--primary-text)" />
-          </div>
-          <div style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--text-primary)' }} className="font-mono-numbers">
-            {loading ? '...' : `${tournaments.length}${tournamentsPage.hasMore ? '+' : ''}`}
-          </div>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Across Typing, Quiz, Maps, and Puzzles
-          </div>
-        </Card>
+        const hasTournamentLoadError = Boolean(tournamentsError) && tournaments.length === 0;
+        const hasUsersLoadError = Boolean(usersError) && !usersLoaded;
+        const hasFeedbackLoadError = Boolean(feedbackError) && !feedbackLoaded;
 
-        {/* Registered Users */}
-        <Card padding="1.25rem" hoverEffect={true} style={{ borderLeft: '4px solid var(--disc-quiz)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Registered Accounts
-            </span>
-            <Users size={16} color="var(--disc-quiz)" />
-          </div>
-          <div style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--text-primary)' }} className="font-mono-numbers">
-            {userLoading ? '...' : usersLoaded ? `${userList.length}${usersPage.hasMore ? '+' : ''}` : 'Open Tab'}
-          </div>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            {usersLoaded ? `${activeUsersCount} active • ${restrictedUsersCount} restricted` : 'Loaded lazily to save Spark reads'}
-          </div>
-        </Card>
+        const isLiveSelected = activeTab === 'tournaments' && statusFilter === 'active';
+        const isTotalSelected = activeTab === 'tournaments' && statusFilter === 'all' && disciplineFilter === 'all';
+        const isUsersSelected = activeTab === 'users';
+        const isFeedbackSelected = activeTab === 'feedback';
 
-        {/* Community Reports */}
-        <Card padding="1.25rem" hoverEffect={true} style={{ borderLeft: '4px solid var(--gold)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Community Feedback
-            </span>
-            <MessageSquare size={16} color="var(--gold)" />
+        return (
+          <div className="admin-executive-hud" role="region" aria-label="Dashboard overview shortcuts">
+            {/* Live Tournaments */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('tournaments');
+                setDisciplineFilter('all');
+                setStatusFilter('active');
+                if (hasTournamentLoadError && !loading) fetchTournaments();
+                scrollToTabs();
+              }}
+              className={`glass-panel animate-fade-in admin-kpi-card${isLiveSelected ? ' is-selected' : ''}`}
+              style={{ borderLeft: '4px solid var(--success)' }}
+              aria-label={`Live Now: ${loading ? 'Loading active competitions' : hasTournamentLoadError ? 'Failed to load competitions, click to retry' : `${liveCount} active competitions`}. Show live tournaments.`}
+              aria-pressed={isLiveSelected}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Live Now
+                </span>
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: hasTournamentLoadError ? 'var(--danger)' : 'var(--success)', boxShadow: hasTournamentLoadError ? 'none' : '0 0 8px var(--success)' }} />
+              </div>
+              <div style={{ minHeight: '2.75rem', display: 'flex', alignItems: 'center', width: '100%' }}>
+                {loading ? (
+                  <SkeletonBlock width="60px" height="2.1rem" />
+                ) : hasTournamentLoadError ? (
+                  <span style={{ fontSize: '1.45rem', fontWeight: '800', color: 'var(--danger)', fontFamily: 'var(--font-display)' }}>
+                    Retry Load
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--success)', lineHeight: 1.1 }} className="font-mono-numbers">
+                    {liveCount}
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: '0.8rem', color: hasTournamentLoadError ? 'var(--danger)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', width: '100%' }}>
+                <span>{hasTournamentLoadError ? 'Could not load contests — click to retry' : 'Active matches accepting submissions'}</span>
+                <ArrowRight size={14} style={{ flexShrink: 0, opacity: 0.7 }} />
+              </div>
+            </button>
+
+            {/* Total Tournaments */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('tournaments');
+                setDisciplineFilter('all');
+                setStatusFilter('all');
+                if (hasTournamentLoadError && !loading) fetchTournaments();
+                scrollToTabs();
+              }}
+              className={`glass-panel animate-fade-in admin-kpi-card${isTotalSelected ? ' is-selected' : ''}`}
+              style={{ borderLeft: '4px solid var(--primary)' }}
+              aria-label={`Total Contests: ${loading ? 'Loading tournaments' : hasTournamentLoadError ? 'Failed to load tournaments, click to retry' : `${tournaments.length}${tournamentsPage.hasMore ? '+' : ''} contests`}. Show all tournament formats.`}
+              aria-pressed={isTotalSelected}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Total Contests
+                </span>
+                <Trophy size={16} color="var(--primary-text)" />
+              </div>
+              <div style={{ minHeight: '2.75rem', display: 'flex', alignItems: 'center', width: '100%' }}>
+                {loading ? (
+                  <SkeletonBlock width="68px" height="2.1rem" />
+                ) : hasTournamentLoadError ? (
+                  <span style={{ fontSize: '1.45rem', fontWeight: '800', color: 'var(--danger)', fontFamily: 'var(--font-display)' }}>
+                    Retry Load
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--text-primary)', lineHeight: 1.1 }} className="font-mono-numbers">
+                    {`${tournaments.length}${tournamentsPage.hasMore ? '+' : ''}`}
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: '0.8rem', color: hasTournamentLoadError ? 'var(--danger)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', width: '100%' }}>
+                <span>{hasTournamentLoadError ? 'Could not load contests — click to retry' : 'Across Typing, Quiz, Maps, and Puzzles'}</span>
+                <ArrowRight size={14} style={{ flexShrink: 0, opacity: 0.7 }} />
+              </div>
+            </button>
+
+            {/* Registered Accounts */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('users');
+                if (hasUsersLoadError && !userLoading) fetchUsers();
+                scrollToTabs();
+              }}
+              className={`glass-panel animate-fade-in admin-kpi-card${isUsersSelected ? ' is-selected' : ''}`}
+              style={{ borderLeft: '4px solid var(--disc-quiz)' }}
+              aria-label={`Registered Accounts: ${userLoading ? 'Loading accounts' : hasUsersLoadError ? 'Failed to load accounts, click to retry' : usersLoaded ? `${userList.length}${usersPage.hasMore ? '+' : ''} accounts` : 'View Accounts'}. Open User Control tab.`}
+              aria-pressed={isUsersSelected}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Registered Accounts
+                </span>
+                <Users size={16} color="var(--disc-quiz)" />
+              </div>
+              <div style={{ minHeight: '2.75rem', display: 'flex', alignItems: 'center', width: '100%' }}>
+                {userLoading ? (
+                  <SkeletonBlock width="112px" height="2rem" />
+                ) : hasUsersLoadError ? (
+                  <span style={{ fontSize: '1.45rem', fontWeight: '800', color: 'var(--danger)', fontFamily: 'var(--font-display)' }}>
+                    Retry Load
+                  </span>
+                ) : usersLoaded ? (
+                  <span style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--text-primary)', lineHeight: 1.1 }} className="font-mono-numbers">
+                    {`${userList.length}${usersPage.hasMore ? '+' : ''}`}
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '1.45rem', fontWeight: '800', color: 'var(--text-primary)', fontFamily: 'var(--font-display)', lineHeight: 1.2 }}>
+                    View Accounts
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: '0.8rem', color: hasUsersLoadError ? 'var(--danger)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', width: '100%' }}>
+                <span>
+                  {hasUsersLoadError
+                    ? 'Could not load accounts — click to retry'
+                    : usersLoaded
+                      ? `${activeUsersCount} active • ${restrictedUsersCount} restricted`
+                      : 'Open User Control & moderation'}
+                </span>
+                <ArrowRight size={14} style={{ flexShrink: 0, opacity: 0.7 }} />
+              </div>
+            </button>
+
+            {/* Community Feedback */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('feedback');
+                if (hasFeedbackLoadError && !feedbackLoading) fetchFeedback();
+                scrollToTabs();
+              }}
+              className={`glass-panel animate-fade-in admin-kpi-card${isFeedbackSelected ? ' is-selected' : ''}`}
+              style={{ borderLeft: '4px solid var(--gold)' }}
+              aria-label={`Community Feedback: ${feedbackLoading ? 'Loading feedback' : hasFeedbackLoadError ? 'Failed to load feedback, click to retry' : feedbackLoaded ? `${feedbackList.length}${feedbackPage.hasMore ? '+' : ''} submissions` : 'View Feedback'}. Open Feedback and Reports tab.`}
+              aria-pressed={isFeedbackSelected}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Community Feedback
+                </span>
+                <MessageSquare size={16} color="var(--gold)" />
+              </div>
+              <div style={{ minHeight: '2.75rem', display: 'flex', alignItems: 'center', width: '100%' }}>
+                {feedbackLoading ? (
+                  <SkeletonBlock width="112px" height="2rem" />
+                ) : hasFeedbackLoadError ? (
+                  <span style={{ fontSize: '1.45rem', fontWeight: '800', color: 'var(--danger)', fontFamily: 'var(--font-display)' }}>
+                    Retry Load
+                  </span>
+                ) : feedbackLoaded ? (
+                  <span style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--gold)', lineHeight: 1.1 }} className="font-mono-numbers">
+                    {`${feedbackList.length}${feedbackPage.hasMore ? '+' : ''}`}
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '1.45rem', fontWeight: '800', color: 'var(--gold)', fontFamily: 'var(--font-display)', lineHeight: 1.2 }}>
+                    View Feedback
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: '0.8rem', color: hasFeedbackLoadError ? 'var(--danger)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', width: '100%' }}>
+                <span>
+                  {hasFeedbackLoadError
+                    ? 'Could not load feedback — click to retry'
+                    : feedbackLoaded
+                      ? `${bugCount} open bug ticket${bugCount === 1 ? '' : 's'} reported`
+                      : 'Open Feedback & Reports inbox'}
+                </span>
+                <ArrowRight size={14} style={{ flexShrink: 0, opacity: 0.7 }} />
+              </div>
+            </button>
           </div>
-          <div style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--gold)' }} className="font-mono-numbers">
-            {feedbackLoading ? '...' : feedbackLoaded ? `${feedbackList.length}${feedbackPage.hasMore ? '+' : ''}` : 'Open Tab'}
-          </div>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            {feedbackLoaded ? `${bugCount} open bug ticket${bugCount === 1 ? '' : 's'} reported` : 'Loaded lazily to save Spark reads'}
-          </div>
-        </Card>
-      </div>
+        );
+      })()}
 
       {/* Main Navigation Tabs */}
-      <div className="segmented-tabs" style={{ marginBottom: '1.75rem', width: 'fit-content', maxWidth: '100%', overflowX: 'auto' }}>
+      <div ref={tabsSectionRef} className="segmented-tabs" style={{ marginBottom: '1.75rem', width: 'fit-content', maxWidth: '100%', overflowX: 'auto' }}>
         {mainTabs.map(tab => {
           const isActive = activeTab === tab.id;
           return (
@@ -867,8 +1014,19 @@ const AdminDashboard = () => {
 
                 {loading ? (
                   <div style={{ padding: '1.25rem' }}>
-                    <SkeletonRows rows={5} />
+                    <SkeletonRows count={5} />
                   </div>
+                ) : tournamentsError && tournaments.length === 0 ? (
+                  <EmptyState
+                    icon={<Calendar size={30} />}
+                    title="Unable to load tournaments"
+                    description={tournamentsError}
+                    actions={(
+                      <Button variant="secondary" size="sm" onClick={() => fetchTournaments()}>
+                        <RotateCcw size={14} /> Retry
+                      </Button>
+                    )}
+                  />
                 ) : filteredTournaments.length === 0 ? (
                   <EmptyState
                     icon={<Calendar size={30} />}
@@ -1382,8 +1540,19 @@ const AdminDashboard = () => {
 
                   {userLoading ? (
                     <div style={{ padding: '1.25rem' }}>
-                      <SkeletonRows rows={5} />
+                      <SkeletonRows count={5} />
                     </div>
+                  ) : usersError && !usersLoaded ? (
+                    <EmptyState
+                      icon={<Users size={30} />}
+                      title="Unable to load accounts"
+                      description={usersError}
+                      actions={(
+                        <Button variant="secondary" size="sm" onClick={() => fetchUsers()}>
+                          <RotateCcw size={14} /> Retry
+                        </Button>
+                      )}
+                    />
                   ) : filteredUsers.length === 0 ? (
                     <EmptyState
                       icon={<Users size={30} />}
@@ -1858,7 +2027,20 @@ const AdminDashboard = () => {
           {/* Feedback Items Grid */}
           {feedbackLoading ? (
             <Card padding="1.25rem">
-              <SkeletonRows rows={4} />
+              <SkeletonRows count={4} />
+            </Card>
+          ) : feedbackError && !feedbackLoaded ? (
+            <Card padding="0">
+              <EmptyState
+                icon={<MessageSquare size={30} />}
+                title="Unable to load community feedback"
+                description={feedbackError}
+                actions={(
+                  <Button variant="secondary" size="sm" onClick={() => fetchFeedback()}>
+                    <RotateCcw size={14} /> Retry
+                  </Button>
+                )}
+              />
             </Card>
           ) : (() => {
             const filteredFeedback = feedbackList.filter(fb => {

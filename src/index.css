@@ -928,6 +928,49 @@ h1, h2, h3, h4, h5, h6 {
   margin-bottom: 2rem;
 }
 
+.admin-kpi-card {
+  width: 100%;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.4rem;
+  position: relative;
+  overflow: hidden;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.18s ease,
+              box-shadow 0.18s ease,
+              background-color 0.18s ease;
+}
+
+.admin-kpi-card:hover {
+  transform: translateY(-2px);
+  border-top-color: var(--border-focus);
+  border-right-color: var(--border-focus);
+  border-bottom-color: var(--border-focus);
+  box-shadow: var(--shadow-md);
+}
+
+.admin-kpi-card:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.admin-kpi-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.admin-kpi-card.is-selected {
+  background: color-mix(in srgb, var(--surface) 88%, var(--primary-glow));
+  box-shadow: var(--shadow-md);
+}
+
 @media (max-width: 768px) {
   .admin-executive-hud {
     grid-template-columns: 1fr 1fr !important;
