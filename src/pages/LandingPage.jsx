@@ -185,7 +185,7 @@ const LandingPage = () => {
         return;
       }
 
-      authService.setGuestContestant(cleanId);
+      await authService.setGuestContestant(cleanId);
       setActiveSession(sessionService.getCurrentUser());
       navigate('/dashboard');
     } catch (err) {
@@ -605,9 +605,10 @@ const LandingPage = () => {
                     id="account-password"
                     label="Password"
                     type="password"
-                    placeholder="Minimum 4 characters"
+                    placeholder={accountMode === 'register' ? 'Minimum 8 characters' : 'Enter your password'}
                     value={password}
                     onChange={(e) => { setPassword(e.target.value); setError(''); }}
+                    minLength={accountMode === 'register' ? 8 : undefined}
                     required
                   />
 

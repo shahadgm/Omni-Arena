@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:security": "firebase emulators:exec --only auth,firestore --project demo-omni-arena \"node tests/security.emulator.test.mjs\""
   },
   "dependencies": {
     "crossword-layout-generator": "^0.1.1",
@@ -15,6 +16,7 @@
     "d3-selection": "^3.0.0",
     "d3-zoom": "^3.0.0",
     "firebase": "^12.19.0",
+    "firebase-admin": "^14.5.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.46.0",
     "react": "^19.2.8",
@@ -27,7 +29,6 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
-    "firebase-admin": "^14.5.0",
     "oxlint": "^1.81.0",
     "vite": "^8.3.0"
   }

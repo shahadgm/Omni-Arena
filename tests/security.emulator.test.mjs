@@ -1,0 +1,464 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import { initializeApp as initAdminApp, getApps as getAdminApps } from 'firebase-admin/app';
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { initializeApp, deleteApp } from 'firebase/app';
+import {
+  getAuth,
+  connectAuthEmulator,
+  signInWithCustomToken,
+  signOut
+} from 'firebase/auth';
+import {
+  getFirestore,
+  connectFirestoreEmulator,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  collection,
+  query,
+  where
+} from 'firebase/firestore';
+import rpcHandler from '../api/rpc.js';
+
+const PROJECT_ID = process.env.GCLOUD_PROJECT || 'demo-omni-arena';
+const FIRESTORE_HOST = '127.0.0.1:8080';
+const AUTH_HOST = '127.0.0.1:9099';
+
+process.env.FIRESTORE_EMULATOR_HOST = FIRESTORE_HOST;
+process.env.FIREBASE_AUTH_EMULATOR_HOST = AUTH_HOST;
+
+if (getAdminApps().length === 0) {
+  initAdminApp({ projectId: PROJECT_ID });
+}
+const adminDb = getAdminFirestore();
+const adminAuth = getAdminAuth();
+
+const clientConfig = {
+  apiKey: 'demo-api-key',
+  authDomain: `${PROJECT_ID}.firebaseapp.com`,
+  projectId: PROJECT_ID
+};
+
+function createClientSdk(name) {
+  const app = initializeApp(clientConfig, name);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+  connectAuthEmulator(auth, `http://${AUTH_HOST}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  return { app, auth, db };
+}
+
+function startLocalRpcServer() {
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    req.body = chunks.length > 0 ? Buffer.concat(chunks).toString('utf8') : undefined;
+
+    const wrappedRes = {
+      statusCode: 200,
+      setHeader(k, v) {
+        res.setHeader(k, v);
+        return this;
+      },
+      status(code) {
+        this.statusCode = code;
+        res.statusCode = code;
+        return this;
+      },
+      json(obj) {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(obj));
+        return this;
+      },
+      end(body) {
+        res.end(body);
+        return this;
+      }
+    };
+
+    await rpcHandler(req, wrappedRes);
+  });
+
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, url: `http://127.0.0.1:${addr.port}/api/rpc` });
+    });
+  });
+}
+
+async function callRpc(rpcUrl, client, action, data = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (client?.auth?.currentUser) {
+    const token = await client.auth.currentUser.getIdToken();
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const resp = await fetch(rpcUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action, data })
+  });
+  const parsed = await resp.json();
+  if (!resp.ok || !parsed?.ok) {
+    const err = new Error(parsed?.error?.message || `HTTP ${resp.status}`);
+    err.code = parsed?.error?.code || 'internal';
+    err.statusCode = resp.status;
+    throw err;
+  }
+  return parsed.result;
+}
+
+async function expectPermissionDenied(promise, label) {
+  let failed = false;
+  try {
+    await promise;
+  } catch (err) {
+    const code = err?.code || '';
+    if (
+      code.includes('permission-denied') ||
+      code.includes('unauthenticated') ||
+      code.includes('PERMISSION_DENIED') ||
+      code.includes('already-exists') ||
+      code.includes('failed-precondition')
+    ) {
+      failed = true;
+    } else {
+      throw new Error(`${label} failed with unexpected error code "${code}": ${err.message}`);
+    }
+  }
+  assert.equal(failed, true, `Expected denial for: ${label}`);
+}
+
+function pbkdf2Hex(password, salt) {
+  return crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256').toString('hex');
+}
+
+async function runTests() {
+  console.log('=== Omni Arena Security Emulator Test Suite (Vercel RPC + Firestore Rules) ===');
+
+  const { server: rpcServer, url: rpcUrl } = await startLocalRpcServer();
+  const anonClient = createClientSdk('anon-client');
+  const studentClient = createClientSdk('student-client');
+  const student2Client = createClientSdk('student2-client');
+  const guestClient = createClientSdk('guest-client');
+  const adminClient = createClientSdk('admin-client');
+
+  try {
+    const adminPass = 'AdminStrong#2026!';
+    const adminSalt = crypto.randomBytes(16).toString('hex');
+    await adminDb.collection('users').doc('master_admin').set({
+      uid: 'master_admin',
+      firebaseUid: 'master_admin',
+      username: 'master_admin',
+      displayName: 'Master Admin',
+      role: 'admin',
+      status: 'active',
+      createdAt: new Date().toISOString()
+    });
+    await adminDb.collection('userCredentials').doc('master_admin').set({
+      uid: 'master_admin',
+      username: 'master_admin',
+      passwordHash: pbkdf2Hex(adminPass, adminSalt),
+      salt: adminSalt,
+      hashAlgo: 'pbkdf2-sha256-100k'
+    });
+
+    const legacyPass = 'legacy1234';
+    await adminDb.collection('users').doc('legacy_ali').set({
+      username: 'legacy_ali',
+      displayName: 'Legacy Ali',
+      role: 'student',
+      passwordHash: pbkdf2Hex(legacyPass, 'legacy_ali'),
+      salt: 'legacy_ali',
+      createdAt: new Date().toISOString()
+    });
+
+    await adminAuth.createUser({ uid: 'master_admin', displayName: 'Master Admin' }).catch(() => {});
+    await adminAuth.setCustomUserClaims('master_admin', { role: 'admin', username: 'master_admin', isGuest: false });
+
+    // ---------------------------------------------------------
+    // 1. UNAUTHENTICATED ACCESS TESTS
+    // ---------------------------------------------------------
+    await expectPermissionDenied(getDoc(doc(anonClient.db, 'users', 'master_admin')), 'anon read users');
+    await expectPermissionDenied(getDoc(doc(anonClient.db, 'userCredentials', 'master_admin')), 'anon read userCredentials');
+    await expectPermissionDenied(getDocs(collection(anonClient.db, 'results')), 'anon list results');
+    await expectPermissionDenied(getDocs(collection(anonClient.db, 'feedback')), 'anon list feedback');
+    await expectPermissionDenied(getDoc(doc(anonClient.db, 'tournamentSecrets', 't1')), 'anon read tournamentSecrets');
+    await expectPermissionDenied(setDoc(doc(anonClient.db, 'tournaments', 'fake'), { name: 'Hacked' }), 'anon write tournament');
+    await expectPermissionDenied(setDoc(doc(anonClient.db, 'results', 'fake'), { competitionId: 'c1', studentId: 'x', score: 999 }), 'anon write result');
+    await expectPermissionDenied(
+      setDoc(doc(anonClient.db, 'feedback', 'fb0'), {
+        uid: 'none',
+        type: 'bug',
+        message: 'Anon bug report',
+        status: 'new',
+        createdAt: new Date().toISOString()
+      }),
+      'anon create feedback'
+    );
+    console.log('[PASS] 1. Unauthenticated read/write restrictions enforced.');
+
+    // ---------------------------------------------------------
+    // 2. REGISTRATION, LEGACY LOGIN MIGRATION & USER ISOLATION
+    // ---------------------------------------------------------
+    const s1Auth = await callRpc(rpcUrl, anonClient, 'authRegister', {
+      username: 'student_one',
+      password: 'Password!123',
+      displayName: 'Student One'
+    });
+    await signInWithCustomToken(studentClient.auth, s1Auth.customToken);
+
+    await expectPermissionDenied(
+      callRpc(rpcUrl, anonClient, 'authRegister', {
+        username: 'legacy_ali',
+        password: 'Password!999',
+        displayName: 'Collision Test'
+      }),
+      'prevent overwriting existing legacy username'
+    );
+
+    const legacyLogin = await callRpc(rpcUrl, anonClient, 'authLogin', {
+      username: 'legacy_ali',
+      password: legacyPass
+    });
+    await signInWithCustomToken(student2Client.auth, legacyLogin.customToken);
+    const scrubbedLegacy = (await adminDb.collection('users').doc('legacy_ali').get()).data();
+    assert.equal(scrubbedLegacy.passwordHash, undefined, 'Legacy passwordHash should be removed from users doc');
+    assert.equal(scrubbedLegacy.salt, undefined, 'Legacy salt should be removed from users doc');
+    assert.equal((await adminDb.collection('userCredentials').doc('legacy_ali').get()).exists, true, 'Credential moved to userCredentials');
+
+    const ownProfile = await getDoc(doc(studentClient.db, 'users', 'student_one'));
+    assert.equal(ownProfile.exists(), true, 'Student should read own profile');
+    assert.equal(ownProfile.data().passwordHash, undefined, 'Profile has zero passwordHash');
+
+    await expectPermissionDenied(getDoc(doc(studentClient.db, 'users', 'legacy_ali')), 'student read other user');
+    await expectPermissionDenied(getDoc(doc(studentClient.db, 'userCredentials', 'student_one')), 'student read own userCredentials');
+    await expectPermissionDenied(updateDoc(doc(studentClient.db, 'users', 'student_one'), { role: 'admin' }), 'student direct role escalation');
+    console.log('[PASS] 2. User isolation, password hash protection, and legacy migration verified.');
+
+    // ---------------------------------------------------------
+    // 3. ADMINISTRATOR AUTHENTICATION & AUTHORIZATION
+    // ---------------------------------------------------------
+    await expectPermissionDenied(
+      callRpc(rpcUrl, studentClient, 'adminCreateTournament', {
+        tournament: { name: 'Unauthorized Room', gameType: 'quiz', startTime: '2020-01-01T00:00:00Z', endTime: '2099-01-01T00:00:00Z' }
+      }),
+      'student calls adminCreateTournament'
+    );
+    await expectPermissionDenied(
+      callRpc(rpcUrl, studentClient, 'adminModerateUser', {
+        username: 'legacy_ali',
+        action: 'ban'
+      }),
+      'student calls adminModerateUser'
+    );
+
+    const adminRes = await callRpc(rpcUrl, anonClient, 'authLogin', { username: 'master_admin', password: adminPass });
+    await signInWithCustomToken(adminClient.auth, adminRes.customToken);
+    const adminTokenRes = await adminClient.auth.currentUser.getIdTokenResult(true);
+    assert.equal(adminTokenRes.claims.role, 'admin', 'Verified Firebase admin custom claim issued');
+
+    const nowIso = new Date(Date.now() - 60000).toISOString();
+    const futureIso = new Date(Date.now() + 3600000).toISOString();
+
+    const quizTournament = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+      tournament: {
+        name: 'Verified Quiz Championship',
+        gameType: 'quiz',
+        isPrivate: false,
+        showQuizAnswers: false,
+        startTime: nowIso,
+        endTime: futureIso,
+        quizQuestions: [
+          {
+            type: 'mcq',
+            question: 'Capital of France?',
+            options: ['London', 'Paris', 'Rome', 'Berlin'],
+            correctOptionIndex: 1,
+            points: 5
+          },
+          {
+            type: 'text',
+            question: '2 + 2 = ?',
+            correctAnswer: '4',
+            points: 3
+          }
+        ]
+      }
+    });
+
+    const privateTournament = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+      tournament: {
+        name: 'Private Invite Sprint',
+        gameType: 'typing',
+        isPrivate: true,
+        accessCode: 'OMNI99',
+        startTime: nowIso,
+        endTime: futureIso,
+        customText: [{ language: 'English', text: 'hello world test', dir: 'ltr' }]
+      }
+    });
+
+    const publicQuizSnap = await getDoc(doc(anonClient.db, 'tournaments', quizTournament.id));
+    assert.equal(publicQuizSnap.data().quizQuestions[0].correctOptionIndex, undefined, 'Quiz answer index stripped from public doc');
+    const publicPrivSnap = await getDoc(doc(anonClient.db, 'tournaments', privateTournament.id));
+    assert.equal(publicPrivSnap.data().accessCode, undefined, 'Access code stripped from public doc');
+
+    await expectPermissionDenied(deleteDoc(doc(studentClient.db, 'tournaments', quizTournament.id)), 'student direct delete tournament');
+    await expectPermissionDenied(
+      callRpc(rpcUrl, studentClient, 'adminDeleteTournament', { tournamentId: quizTournament.id }),
+      'student callable delete tournament'
+    );
+    console.log('[PASS] 3. Admin custom claims, secret stripping, and tournament ACLs verified.');
+
+    // ---------------------------------------------------------
+    // 4. TRUSTED SERVER SCORE GRADING & ANTI-TAMPERING
+    // ---------------------------------------------------------
+    await callRpc(rpcUrl, studentClient, 'startTournamentAttempt', { competitionId: quizTournament.id });
+
+    const gradedQuizRes = await callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
+      competitionId: quizTournament.id,
+      submission: {
+        score: 99999,
+        accuracy: 100,
+        answers: [
+          { origIdx: 0, answer: 1 },
+          { origIdx: 1, answer: '99' }
+        ]
+      }
+    });
+
+    assert.equal(gradedQuizRes.score, 5, 'Server recomputed authoritative quiz score (ignored forged 99999)');
+    assert.equal(gradedQuizRes.accuracy, 50, 'Server recomputed accuracy (50%)');
+    assert.equal(gradedQuizRes.quizDetails[0].correctAnswer, undefined, 'Correct answer key hidden in response when !showQuizAnswers');
+
+    await expectPermissionDenied(
+      callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
+        competitionId: quizTournament.id,
+        submission: { answers: [{ origIdx: 0, answer: 1 }, { origIdx: 1, answer: '4' }] }
+      }),
+      'duplicate quiz submission'
+    );
+
+    await expectPermissionDenied(
+      updateDoc(doc(studentClient.db, 'results', gradedQuizRes.id), { score: 99999 }),
+      'student tamper own result doc'
+    );
+    await expectPermissionDenied(
+      updateDoc(doc(studentClient.db, 'leaderboardEntries', gradedQuizRes.id), { score: 99999 }),
+      'student tamper own leaderboardEntry doc'
+    );
+    console.log('[PASS] 4. Server-authoritative score calculation and duplicate/tamper protection verified.');
+
+    // ---------------------------------------------------------
+    // 5. GUEST RESTRICTIONS & PRIVATE CODE ENFORCEMENT
+    // ---------------------------------------------------------
+    await expectPermissionDenied(
+      callRpc(rpcUrl, anonClient, 'createGuestSession', { displayName: 'student_one' }),
+      'guest impersonating registered username'
+    );
+
+    const gRes = await callRpc(rpcUrl, anonClient, 'createGuestSession', { displayName: 'Guest Racer' });
+    assert.match(gRes.user.username, /^guest:guest_racer_[a-f0-9]{12}$/, 'CSPRNG guest handle generated');
+    await signInWithCustomToken(guestClient.auth, gRes.customToken);
+
+    await expectPermissionDenied(
+      callRpc(rpcUrl, guestClient, 'startTournamentAttempt', { competitionId: privateTournament.id }),
+      'guest entering locked private tournament'
+    );
+    await expectPermissionDenied(
+      callRpc(rpcUrl, guestClient, 'submitTournamentResult', {
+        competitionId: privateTournament.id,
+        submission: { sectionInputs: ['hello world test'], timeElapsedSecs: 10 }
+      }),
+      'guest submitting to locked private tournament'
+    );
+
+    await callRpc(rpcUrl, guestClient, 'joinTournamentByCode', {
+      tournamentId: privateTournament.id,
+      code: 'OMNI99'
+    });
+    await callRpc(rpcUrl, guestClient, 'startTournamentAttempt', { competitionId: privateTournament.id });
+    const gTyping = await callRpc(rpcUrl, guestClient, 'submitTournamentResult', {
+      competitionId: privateTournament.id,
+      submission: { sectionInputs: ['hello world test'], timeElapsedSecs: 12 }
+    });
+    assert.equal(gTyping.verifiedByServer, true);
+    assert.equal(gTyping.accuracy, 100);
+    console.log('[PASS] 5. Guest CSPRNG identity, impersonation prevention, and private unlock rules verified.');
+
+    // ---------------------------------------------------------
+    // 6. HIDDEN LEADERBOARD RULES, ADMIN MARK GRANT, FEEDBACK & CLEANUP
+    // ---------------------------------------------------------
+    const fbId = 'fb_student_one';
+    await setDoc(doc(studentClient.db, 'feedback', fbId), {
+      uid: studentClient.auth.currentUser.uid,
+      type: 'review',
+      category: 'typing',
+      title: 'Great!',
+      message: 'Really fast and smooth platform!',
+      rating: 5,
+      submittedBy: 'student_one',
+      displayName: 'Student One',
+      status: 'new',
+      createdAt: new Date().toISOString(),
+      deviceInfo: 'Sensitive-UA-String'
+    });
+    await expectPermissionDenied(getDoc(doc(student2Client.db, 'feedback', fbId)), 'other student reading feedback');
+    const pubReviews = (await callRpc(rpcUrl, anonClient, 'getPublicReviews', { limitCount: 3 })).reviews;
+    assert.equal(pubReviews.length, 1);
+    assert.equal(pubReviews[0].deviceInfo, undefined, 'getPublicReviews does not expose deviceInfo');
+    assert.equal(pubReviews[0].submittedBy, undefined, 'getPublicReviews does not expose submittedBy');
+
+    await callRpc(rpcUrl, adminClient, 'adminUpdateTournament', {
+      tournamentId: quizTournament.id,
+      updates: { hideLeaderboard: true }
+    });
+    await expectPermissionDenied(
+      getDocs(query(collection(studentClient.db, 'leaderboardEntries'), where('competitionId', '==', quizTournament.id))),
+      'student reading hidden leaderboardEntries'
+    );
+    const adminBoardSnap = await getDocs(
+      query(collection(adminClient.db, 'leaderboardEntries'), where('competitionId', '==', quizTournament.id))
+    );
+    assert.equal(adminBoardSnap.size, 1, 'Admin can read hidden leaderboardEntries');
+
+    await callRpc(rpcUrl, adminClient, 'adminGrantQuizMark', { entryId: gradedQuizRes.id, questionIndex: 1 });
+    const updatedLb = (await adminDb.collection('leaderboardEntries').doc(gradedQuizRes.id).get()).data();
+    assert.equal(updatedLb.score, 8, 'Admin grantQuizMark updated score server-side cleanly');
+
+    await callRpc(rpcUrl, adminClient, 'adminAllowStudentRetake', {
+      competitionId: quizTournament.id,
+      studentId: 'student_one'
+    });
+    const deletedRes = await adminDb.collection('results').doc(gradedQuizRes.id).get();
+    assert.equal(deletedRes.exists, false, 'Retake cleared prior attempt');
+
+    await callRpc(rpcUrl, adminClient, 'adminDeleteTournament', { tournamentId: privateTournament.id });
+    assert.equal((await adminDb.collection('tournaments').doc(privateTournament.id).get()).exists, false);
+    console.log('[PASS] 6. Hidden leaderboard rule, feedback privacy, admin mark/retake/delete verified.');
+
+    await signOut(anonClient.auth).catch(() => {});
+    console.log('\nALL EMULATOR SECURITY TESTS PASSED (6/6 SUITES).');
+  } finally {
+    rpcServer.close();
+    await Promise.all([
+      deleteApp(anonClient.app),
+      deleteApp(studentClient.app),
+      deleteApp(student2Client.app),
+      deleteApp(guestClient.app),
+      deleteApp(adminClient.app)
+    ]);
+  }
+}
+
+runTests().catch((err) => {
+  console.error('\nSECURITY EMULATOR TEST FAILED:', err);
+  process.exit(1);
+});

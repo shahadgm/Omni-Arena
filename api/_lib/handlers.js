@@ -1,0 +1,1319 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { initializeApp, getApps, cert } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
+import {
+  clamp,
+  sanitizeText,
+  validateAndScoreAbandonment,
+  scoreTypingSubmission,
+  scoreQuizSubmission,
+  scoreCrosswordSubmission,
+  scoreMapSubmission,
+  scoreLogicPuzzleSubmission,
+  buildPublicLeaderboardProjection
+} from './scoreValidators.js';
+
+export class ApiError extends Error {
+  constructor(code, message, statusCode) {
+    super(message);
+    this.code = code;
+    this.statusCode = statusCode;
+  }
+}
+
+function getOrInitAdmin() {
+  if (getApps().length === 0) {
+    const isEmulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST);
+    const keyEnv = process.env.FIREBASE_SERVICE_ACCOUNT_KEY || process.env.GOOGLE_APPLICATION_CREDENTIALS;
+
+    if (keyEnv) {
+      let serviceAccount;
+      const trimmed = keyEnv.trim();
+      if (trimmed.startsWith('{')) {
+        serviceAccount = JSON.parse(trimmed);
+      } else if (trimmed.startsWith('eyJ') && !fs.existsSync(trimmed)) {
+        serviceAccount = JSON.parse(Buffer.from(trimmed, 'base64').toString('utf8'));
+      } else {
+        serviceAccount = JSON.parse(fs.readFileSync(trimmed, 'utf8'));
+      }
+      initializeApp({ credential: cert(serviceAccount) });
+    } else if (isEmulator) {
+      initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-omni-arena' });
+    } else {
+      throw new ApiError(
+        'failed-precondition',
+        'Server configuration missing FIREBASE_SERVICE_ACCOUNT_KEY environment variable.',
+        500
+      );
+    }
+  }
+  return {
+    db: getFirestore(),
+    authAdmin: getAuth()
+  };
+}
+
+const ALLOWED_GAME_TYPES = new Set([
+  'typing',
+  'quiz',
+  'map',
+  'crossword',
+  'logic-puzzle',
+  'nonogram',
+  'shikaku',
+  'sudoku'
+]);
+
+function pbkdf2Hex(password, salt) {
+  return crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256').toString('hex');
+}
+
+function legacySha256Hex(password) {
+  return crypto.createHash('sha256').update(`${password}_omni_arena_salt_2026`).digest('hex');
+}
+
+function timingSafeHexEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length || a.length === 0) {
+    return false;
+  }
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeDisplayName(name, fallback = 'Contestant') {
+  const cleaned = String(name || '')
+    .replace(/^guest:/, '')
+    .replace(/_[a-f0-9]{6,16}$/i, '')
+    .replace(/_[a-z0-9]{5,8}$/, '')
+    .trim()
+    .slice(0, 50);
+  return cleaned || fallback;
+}
+
+async function deleteQueryInBatches(db, queryRef) {
+  const snapshot = await queryRef.get();
+  if (snapshot.empty) return;
+  const docs = snapshot.docs;
+  for (let i = 0; i < docs.length; i += 400) {
+    const batch = db.batch();
+    docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+}
+
+async function assertActiveAccount(db, username) {
+  if (!username || String(username).startsWith('guest:')) return null;
+  const clean = String(username).trim().toLowerCase();
+  const snap = await db.collection('users').doc(clean).get();
+  if (!snap.exists) return null;
+  const data = snap.data();
+
+  if (data.status === 'banned') {
+    throw new ApiError(
+      'permission-denied',
+      `This account has been permanently banned: ${data.banReason || 'Violation of platform policies.'}`,
+      403
+    );
+  }
+  if (data.status === 'suspended' && data.suspendedUntil) {
+    if (new Date(data.suspendedUntil).getTime() > Date.now()) {
+      throw new ApiError(
+        'permission-denied',
+        `This account is suspended until ${new Date(data.suspendedUntil).toLocaleString()}: ${data.banReason || 'Temporary restriction.'}`,
+        403
+      );
+    }
+    await snap.ref.update({
+      status: 'active',
+      suspendedUntil: null,
+      bannedAt: null,
+      banReason: null,
+      updatedAt: new Date().toISOString()
+    });
+  }
+  return { id: snap.id, ...data };
+}
+
+async function assertAdmin(db, auth) {
+  if (!auth) {
+    throw new ApiError('unauthenticated', 'Authentication required.', 401);
+  }
+  if (auth.token?.isGuest === true) {
+    throw new ApiError('permission-denied', 'Administrator privileges required.', 403);
+  }
+  if (auth.token?.role !== 'admin') {
+    throw new ApiError('permission-denied', 'Administrator custom claim required.', 403);
+  }
+  const username = auth.token?.username;
+  if (username) {
+    const userDoc = await db.collection('users').doc(String(username).toLowerCase()).get();
+    if (!userDoc.exists || userDoc.data().role !== 'admin' || userDoc.data().status === 'banned') {
+      throw new ApiError('permission-denied', 'Administrator privileges are revoked or invalid.', 403);
+    }
+  }
+  return auth;
+}
+
+async function ensureAuthUserWithClaims(authAdmin, uid, { displayName, email }, claims) {
+  try {
+    await authAdmin.getUser(uid);
+  } catch (err) {
+    if (err?.code === 'auth/user-not-found') {
+      await authAdmin.createUser({
+        uid,
+        ...(displayName ? { displayName } : {}),
+        ...(email ? { email } : {})
+      });
+    } else {
+      throw err;
+    }
+  }
+  await authAdmin.setCustomUserClaims(uid, claims);
+}
+
+function sanitizeTournamentForPublic(tournamentData, { stripQuizAnswers = true } = {}) {
+  const { accessCode: _accessCode, ...publicFields } = tournamentData;
+
+  if (publicFields.isPrivate) {
+    publicFields.hasAccessCode = Boolean(tournamentData.accessCode || tournamentData.hasAccessCode);
+  }
+
+  if (stripQuizAnswers && !publicFields.showQuizAnswers && Array.isArray(publicFields.quizQuestions)) {
+    publicFields.quizQuestions = publicFields.quizQuestions.map((q) => ({
+      question: q.question || '',
+      type: q.type || 'mcq',
+      options: Array.isArray(q.options) ? q.options : [],
+      section: q.section || 'General',
+      timeLimitSec: Number(q.timeLimitSec) || 30,
+      points: Number(q.points) || 1
+    }));
+  }
+
+  if (publicFields.crosswordLayout && Array.isArray(publicFields.crosswordLayout.table)) {
+    publicFields.crosswordLayout = {
+      ...publicFields.crosswordLayout,
+      table: publicFields.crosswordLayout.table.map((rowStr) => String(rowStr).replace(/[^-]/g, '#')),
+      result: Array.isArray(publicFields.crosswordLayout.result)
+        ? publicFields.crosswordLayout.result.map((r) => ({
+            clue: r.clue || '',
+            startx: r.startx,
+            starty: r.starty,
+            orientation: r.orientation,
+            position: r.position,
+            length: r.answer ? r.answer.length : (r.length || 0)
+          }))
+        : []
+    };
+  }
+
+  return publicFields;
+}
+
+function buildTournamentSecrets(tournamentData) {
+  const secrets = { updatedAt: new Date().toISOString() };
+  if (tournamentData.isPrivate && tournamentData.accessCode) {
+    secrets.accessCode = String(tournamentData.accessCode).trim().toUpperCase();
+  }
+  if (Array.isArray(tournamentData.quizQuestions) && tournamentData.quizQuestions.length > 0) {
+    secrets.quizAnswerKey = tournamentData.quizQuestions;
+  }
+  if (tournamentData.crosswordLayout) {
+    secrets.crosswordLayout = tournamentData.crosswordLayout;
+  }
+  return secrets;
+}
+
+export const handlers = {
+  async authRegister({ data }) {
+    const { db, authAdmin } = getOrInitAdmin();
+    const cleanUsername = String(data?.username || '').trim().toLowerCase();
+    const password = String(data?.password || '');
+    const cleanDisplayName = sanitizeDisplayName(data?.displayName || cleanUsername, cleanUsername);
+
+    if (!/^[a-z0-9_-]{3,30}$/.test(cleanUsername)) {
+      throw new ApiError(
+        'invalid-argument',
+        'Username must be 3-30 characters long and contain only letters, numbers, hyphens, and underscores.',
+        400
+      );
+    }
+    if (password.length < 8) {
+      throw new ApiError('invalid-argument', 'Password must be at least 8 characters long.', 400);
+    }
+
+    const userRef = db.collection('users').doc(cleanUsername);
+    const credRef = db.collection('userCredentials').doc(cleanUsername);
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = pbkdf2Hex(password, salt);
+    const createdAt = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      const [uSnap, cSnap] = await Promise.all([tx.get(userRef), tx.get(credRef)]);
+      if (uSnap.exists || cSnap.exists) {
+        throw new ApiError('already-exists', 'Username already exists. Please pick a different one.', 409);
+      }
+
+      tx.set(userRef, {
+        uid: cleanUsername,
+        username: cleanUsername,
+        displayName: cleanDisplayName,
+        role: 'student',
+        status: 'active',
+        authProvider: 'password',
+        createdAt
+      });
+
+      tx.set(credRef, {
+        uid: cleanUsername,
+        username: cleanUsername,
+        passwordHash,
+        salt,
+        hashAlgo: 'pbkdf2-sha256-100k',
+        updatedAt: createdAt
+      });
+    });
+
+    const claims = { role: 'student', username: cleanUsername, isGuest: false };
+    await ensureAuthUserWithClaims(authAdmin, cleanUsername, { displayName: cleanDisplayName }, claims);
+    const customToken = await authAdmin.createCustomToken(cleanUsername, claims);
+
+    return {
+      customToken,
+      user: {
+        uid: cleanUsername,
+        username: cleanUsername,
+        displayName: cleanDisplayName,
+        role: 'student',
+        authProvider: 'password'
+      }
+    };
+  },
+
+  async authLogin({ data }) {
+    const { db, authAdmin } = getOrInitAdmin();
+    const cleanUsername = String(data?.username || '').trim().toLowerCase();
+    const password = String(data?.password || '');
+
+    if (!cleanUsername || !password) {
+      throw new ApiError('invalid-argument', 'Please enter both username and password.', 400);
+    }
+
+    const userRef = db.collection('users').doc(cleanUsername);
+    const credRef = db.collection('userCredentials').doc(cleanUsername);
+    const [userSnap, credSnap] = await Promise.all([userRef.get(), credRef.get()]);
+
+    if (!userSnap.exists) {
+      throw new ApiError('unauthenticated', 'Invalid username or password.', 401);
+    }
+
+    const userData = userSnap.data();
+    await assertActiveAccount(db, cleanUsername);
+
+    const credData = credSnap.exists ? credSnap.data() : null;
+    const storedHash = credData?.passwordHash || userData.passwordHash || '';
+    const storedSalt = credData?.salt || userData.salt || cleanUsername;
+
+    if (!storedHash || storedHash === 'google_oauth_auth') {
+      throw new ApiError('unauthenticated', 'Invalid username or password.', 401);
+    }
+
+    const modernCandidate = pbkdf2Hex(password, storedSalt);
+    const legacyPbkdf2Candidate = pbkdf2Hex(password, cleanUsername);
+    const legacyShaCandidate = legacySha256Hex(password);
+
+    const matchedModern = timingSafeHexEqual(storedHash, modernCandidate);
+    const matchedLegacyPbkdf2 = !matchedModern && timingSafeHexEqual(storedHash, legacyPbkdf2Candidate);
+    const matchedLegacySha = !matchedModern && !matchedLegacyPbkdf2 && timingSafeHexEqual(storedHash, legacyShaCandidate);
+
+    if (!matchedModern && !matchedLegacyPbkdf2 && !matchedLegacySha) {
+      throw new ApiError('unauthenticated', 'Invalid username or password.', 401);
+    }
+
+    if (!credData || userData.passwordHash || matchedLegacySha) {
+      const newSalt = matchedLegacySha ? crypto.randomBytes(16).toString('hex') : storedSalt;
+      const newHash = matchedLegacySha ? pbkdf2Hex(password, newSalt) : storedHash;
+      await credRef.set({
+        uid: userData.uid || cleanUsername,
+        username: cleanUsername,
+        passwordHash: newHash,
+        salt: newSalt,
+        hashAlgo: 'pbkdf2-sha256-100k',
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+
+      if (userData.passwordHash || userData.salt) {
+        await userRef.update({
+          passwordHash: FieldValue.delete(),
+          salt: FieldValue.delete()
+        });
+      }
+    }
+
+    const role = userData.role === 'admin' ? 'admin' : 'student';
+    const firebaseUid = userData.firebaseUid || userData.uid || cleanUsername;
+    const displayName = userData.displayName || cleanUsername;
+    const claims = { role, username: cleanUsername, isGuest: false };
+
+    await ensureAuthUserWithClaims(authAdmin, firebaseUid, { displayName }, claims);
+    const customToken = await authAdmin.createCustomToken(firebaseUid, claims);
+
+    return {
+      customToken,
+      user: {
+        uid: firebaseUid,
+        username: cleanUsername,
+        displayName,
+        role,
+        authProvider: userData.authProvider || 'password'
+      }
+    };
+  },
+
+  async authSyncGoogle({ auth }) {
+    const { db, authAdmin } = getOrInitAdmin();
+    if (!auth) {
+      throw new ApiError('unauthenticated', 'Firebase Google Authentication required.', 401);
+    }
+
+    const provider = auth.token?.firebase?.sign_in_provider;
+    const isEmulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST);
+    if (provider !== 'google.com' && !isEmulator) {
+      throw new ApiError('permission-denied', 'Verified Google sign-in token required.', 403);
+    }
+
+    const uid = auth.uid;
+    const email = (auth.token?.email || '').toLowerCase();
+    const displayNameFromToken = auth.token?.name || '';
+
+    let matchedUsername = null;
+    let matchedUserData = null;
+
+    const credByUid = await db.collection('userCredentials').where('googleUid', '==', uid).limit(1).get();
+    if (!credByUid.empty) {
+      matchedUsername = credByUid.docs[0].id;
+    } else if (email && auth.token?.email_verified !== false) {
+      const credByEmail = await db.collection('userCredentials').where('email', '==', email).limit(1).get();
+      if (!credByEmail.empty) {
+        matchedUsername = credByEmail.docs[0].id;
+      }
+    }
+
+    if (!matchedUsername) {
+      const legacyByUid = await db.collection('users').where('googleUid', '==', uid).limit(1).get();
+      if (!legacyByUid.empty) {
+        matchedUsername = legacyByUid.docs[0].id;
+      } else if (email && auth.token?.email_verified !== false) {
+        const legacyByEmail = await db.collection('users').where('email', '==', email).limit(1).get();
+        if (!legacyByEmail.empty) {
+          matchedUsername = legacyByEmail.docs[0].id;
+        }
+      }
+    }
+
+    if (matchedUsername) {
+      await assertActiveAccount(db, matchedUsername);
+      const uSnap = await db.collection('users').doc(matchedUsername).get();
+      matchedUserData = uSnap.data() || {};
+
+      await db.collection('userCredentials').doc(matchedUsername).set({
+        uid,
+        username: matchedUsername,
+        googleUid: uid,
+        ...(email ? { email } : {}),
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+
+      await db.collection('users').doc(matchedUsername).set({
+        firebaseUid: uid,
+        username: matchedUsername,
+        displayName: matchedUserData.displayName || sanitizeDisplayName(displayNameFromToken, matchedUsername),
+        role: matchedUserData.role === 'admin' ? 'admin' : 'student',
+        status: matchedUserData.status || 'active',
+        authProvider: 'google'
+      }, { merge: true });
+
+      if (matchedUserData.passwordHash || matchedUserData.salt || matchedUserData.email || matchedUserData.googleUid) {
+        await db.collection('users').doc(matchedUsername).update({
+          passwordHash: FieldValue.delete(),
+          salt: FieldValue.delete(),
+          email: FieldValue.delete(),
+          googleUid: FieldValue.delete()
+        });
+      }
+
+      const role = matchedUserData.role === 'admin' ? 'admin' : 'student';
+      await authAdmin.setCustomUserClaims(uid, { role, username: matchedUsername, isGuest: false });
+
+      return {
+        user: {
+          uid,
+          username: matchedUsername,
+          displayName: matchedUserData.displayName || sanitizeDisplayName(displayNameFromToken, matchedUsername),
+          role,
+          authProvider: 'google'
+        }
+      };
+    }
+
+    const emailPrefix = (email ? email.split('@')[0] : 'user')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '_')
+      .slice(0, 20);
+    const baseUsername = emailPrefix.length >= 3 ? emailPrefix : `user_${uid.slice(0, 6).toLowerCase()}`;
+    let finalUsername = baseUsername;
+
+    const existing = await db.collection('users').doc(finalUsername).get();
+    if (existing.exists) {
+      finalUsername = `${baseUsername.slice(0, 22)}_${crypto.randomBytes(3).toString('hex')}`;
+    }
+
+    const cleanDisplayName = sanitizeDisplayName(displayNameFromToken, finalUsername);
+    const createdAt = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      tx.set(db.collection('users').doc(finalUsername), {
+        firebaseUid: uid,
+        uid: finalUsername,
+        username: finalUsername,
+        displayName: cleanDisplayName,
+        role: 'student',
+        status: 'active',
+        authProvider: 'google',
+        createdAt
+      });
+      tx.set(db.collection('userCredentials').doc(finalUsername), {
+        uid,
+        username: finalUsername,
+        googleUid: uid,
+        ...(email ? { email } : {}),
+        createdAt
+      });
+    });
+
+    await authAdmin.setCustomUserClaims(uid, { role: 'student', username: finalUsername, isGuest: false });
+
+    return {
+      user: {
+        uid,
+        username: finalUsername,
+        displayName: cleanDisplayName,
+        role: 'student',
+        authProvider: 'google'
+      }
+    };
+  },
+
+  async createGuestSession({ data }) {
+    const { db, authAdmin } = getOrInitAdmin();
+    const rawName = String(data?.displayName || '').trim();
+    const cleanDisplayName = sanitizeDisplayName(rawName, '');
+    if (cleanDisplayName.length < 2) {
+      throw new ApiError('invalid-argument', 'Contestant name must be at least 2 characters.', 400);
+    }
+
+    const lowerName = cleanDisplayName.toLowerCase();
+    if (/^[a-z0-9_-]{3,30}$/.test(lowerName)) {
+      const existing = await db.collection('users').doc(lowerName).get();
+      if (existing.exists) {
+        const existingData = existing.data();
+        if (existingData.status === 'banned' || existingData.status === 'suspended') {
+          throw new ApiError('permission-denied', 'This contestant identifier is restricted.', 403);
+        }
+        throw new ApiError(
+          'already-exists',
+          'This name matches a registered account. Please sign in with Account Sign In.',
+          409
+        );
+      }
+    }
+
+    const randomSuffix = crypto.randomBytes(6).toString('hex');
+    const guestUid = `guest_${crypto.randomBytes(12).toString('hex')}`;
+    const slug = lowerName.replace(/[^a-z0-9_-]/g, '_').slice(0, 24) || 'guest';
+    const guestHandle = `guest:${slug}_${randomSuffix}`;
+
+    const claims = {
+      role: 'guest',
+      isGuest: true,
+      username: guestHandle,
+      displayName: cleanDisplayName
+    };
+
+    await ensureAuthUserWithClaims(authAdmin, guestUid, { displayName: cleanDisplayName }, claims);
+    const customToken = await authAdmin.createCustomToken(guestUid, claims);
+
+    return {
+      customToken,
+      user: {
+        uid: guestUid,
+        username: guestHandle,
+        displayName: cleanDisplayName,
+        role: 'guest',
+        authProvider: 'guest'
+      }
+    };
+  },
+
+  async checkUsernameAvailability({ data }) {
+    const { db } = getOrInitAdmin();
+    const clean = String(data?.username || '').trim().toLowerCase();
+    if (!clean) return { exists: false };
+    const snap = await db.collection('users').doc(clean).get();
+    if (!snap.exists) return { exists: false, isBanned: false, isSuspended: false };
+    const uData = snap.data();
+    const isSuspendedNow = uData.status === 'suspended' && uData.suspendedUntil && new Date(uData.suspendedUntil) > new Date();
+    return {
+      exists: true,
+      isBanned: uData.status === 'banned',
+      isSuspended: Boolean(isSuspendedNow)
+    };
+  },
+
+  async adminCreateTournament({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    const verifiedAuth = await assertAdmin(db, auth);
+    const raw = data?.tournament;
+    if (!raw || typeof raw !== 'object') {
+      throw new ApiError('invalid-argument', 'Tournament payload required.', 400);
+    }
+
+    const name = String(raw.name || '').trim();
+    const gameType = raw.gameType || 'typing';
+    if (!name || name.length > 100) {
+      throw new ApiError('invalid-argument', 'Tournament name must be 1-100 characters.', 400);
+    }
+    if (!ALLOWED_GAME_TYPES.has(gameType)) {
+      throw new ApiError('invalid-argument', `Unsupported gameType: ${gameType}`, 400);
+    }
+    if (!raw.startTime || !raw.endTime || new Date(raw.endTime) <= new Date(raw.startTime)) {
+      throw new ApiError('invalid-argument', 'End time must be after start time.', 400);
+    }
+
+    const creatorUsername = verifiedAuth.token?.username || 'admin';
+    const payload = {
+      ...raw,
+      name,
+      gameType,
+      createdBy: creatorUsername,
+      creatorUid: verifiedAuth.uid,
+      createdAt: new Date().toISOString()
+    };
+
+    const docRef = db.collection('tournaments').doc();
+    const publicDoc = sanitizeTournamentForPublic(payload);
+    const secretsDoc = buildTournamentSecrets(payload);
+
+    const batch = db.batch();
+    batch.set(docRef, publicDoc);
+    batch.set(db.collection('tournamentSecrets').doc(docRef.id), secretsDoc);
+    await batch.commit();
+
+    return { id: docRef.id, ...publicDoc };
+  },
+
+  async adminUpdateTournament({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const tournamentId = String(data?.tournamentId || '').trim();
+    const updates = data?.updates;
+    if (!tournamentId || !updates || typeof updates !== 'object') {
+      throw new ApiError('invalid-argument', 'tournamentId and updates required.', 400);
+    }
+
+    const docRef = db.collection('tournaments').doc(tournamentId);
+    const secretRef = db.collection('tournamentSecrets').doc(tournamentId);
+    const [snap, secretSnap] = await Promise.all([docRef.get(), secretRef.get()]);
+    if (!snap.exists) {
+      throw new ApiError('not-found', 'Tournament not found.', 404);
+    }
+
+    const {
+      createdBy: _cb,
+      creatorName: _cn,
+      creatorUid: _cuid,
+      createdAt: _ca,
+      ...safeUpdates
+    } = updates;
+
+    if (safeUpdates.gameType && !ALLOWED_GAME_TYPES.has(safeUpdates.gameType)) {
+      throw new ApiError('invalid-argument', 'Invalid gameType.', 400);
+    }
+
+    const mergedFull = {
+      ...snap.data(),
+      ...(secretSnap.exists ? secretSnap.data() : {}),
+      ...safeUpdates
+    };
+
+    if (Object.prototype.hasOwnProperty.call(safeUpdates, 'showQuizAnswers')) {
+      if (safeUpdates.showQuizAnswers === true && Array.isArray(mergedFull.quizAnswerKey)) {
+        safeUpdates.quizQuestions = mergedFull.quizAnswerKey;
+      }
+    }
+
+    const sanitizedUpdate = sanitizeTournamentForPublic({
+      ...safeUpdates,
+      ...(safeUpdates.isPrivate !== undefined ? { isPrivate: safeUpdates.isPrivate } : { isPrivate: snap.data().isPrivate }),
+      ...(safeUpdates.showQuizAnswers !== undefined ? { showQuizAnswers: safeUpdates.showQuizAnswers } : { showQuizAnswers: snap.data().showQuizAnswers })
+    });
+
+    const secretsUpdate = buildTournamentSecrets(mergedFull);
+    if (Object.prototype.hasOwnProperty.call(safeUpdates, 'isPrivate') && !safeUpdates.isPrivate) {
+      secretsUpdate.accessCode = FieldValue.delete();
+      sanitizedUpdate.hasAccessCode = false;
+    }
+
+    const batch = db.batch();
+    batch.update(docRef, sanitizedUpdate);
+    batch.set(secretRef, secretsUpdate, { merge: true });
+    await batch.commit();
+
+    return { ok: true };
+  },
+
+  async adminDeleteTournament({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const tournamentId = String(data?.tournamentId || '').trim();
+    if (!tournamentId) {
+      throw new ApiError('invalid-argument', 'tournamentId required.', 400);
+    }
+
+    await db.collection('tournaments').doc(tournamentId).delete();
+    await db.collection('tournamentSecrets').doc(tournamentId).delete();
+
+    await Promise.all([
+      deleteQueryInBatches(db, db.collection('results').where('competitionId', '==', tournamentId)),
+      deleteQueryInBatches(db, db.collection('leaderboardEntries').where('competitionId', '==', tournamentId)),
+      deleteQueryInBatches(db, db.collection('tournamentAccess').where('tournamentId', '==', tournamentId)),
+      deleteQueryInBatches(db, db.collection('tournamentAttempts').where('competitionId', '==', tournamentId))
+    ]);
+
+    return { deleted: true };
+  },
+
+  async adminResetLeaderboard({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const competitionId = String(data?.competitionId || '').trim();
+    if (!competitionId) {
+      throw new ApiError('invalid-argument', 'competitionId required.', 400);
+    }
+
+    await Promise.all([
+      deleteQueryInBatches(db, db.collection('results').where('competitionId', '==', competitionId)),
+      deleteQueryInBatches(db, db.collection('leaderboardEntries').where('competitionId', '==', competitionId)),
+      deleteQueryInBatches(db, db.collection('tournamentAttempts').where('competitionId', '==', competitionId))
+    ]);
+
+    return { reset: true };
+  },
+
+  async adminAllowStudentRetake({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const competitionId = String(data?.competitionId || '').trim();
+    const studentId = String(data?.studentId || '').trim();
+    if (!competitionId || !studentId) {
+      throw new ApiError('invalid-argument', 'competitionId and studentId required.', 400);
+    }
+
+    const tRef = db.collection('tournaments').doc(competitionId);
+    const tSnap = await tRef.get();
+    if (!tSnap.exists) {
+      throw new ApiError('not-found', 'Tournament not found.', 404);
+    }
+
+    await Promise.all([
+      deleteQueryInBatches(
+        db,
+        db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId)
+      ),
+      deleteQueryInBatches(
+        db,
+        db.collection('leaderboardEntries').where('competitionId', '==', competitionId).where('studentId', '==', studentId)
+      ),
+      deleteQueryInBatches(
+        db,
+        db.collection('tournamentAttempts').where('competitionId', '==', competitionId).where('studentId', '==', studentId)
+      )
+    ]);
+
+    await tRef.update({
+      allowedRetakes: FieldValue.arrayUnion(studentId)
+    });
+
+    return { ok: true };
+  },
+
+  async adminGrantQuizMark({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const entryId = String(data?.entryId || '').trim();
+    const questionIndex = data?.questionIndex;
+    if (!entryId || !Number.isInteger(questionIndex) || questionIndex < 0) {
+      throw new ApiError('invalid-argument', 'Valid entryId and questionIndex required.', 400);
+    }
+
+    const resultRef = db.collection('results').doc(entryId);
+    const lbRef = db.collection('leaderboardEntries').doc(entryId);
+
+    const updated = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(resultRef);
+      if (!snap.exists) {
+        throw new ApiError('not-found', 'Result entry not found.', 404);
+      }
+      const entry = snap.data();
+      if (!Array.isArray(entry.quizDetails) || !entry.quizDetails[questionIndex]) {
+        throw new ApiError('invalid-argument', 'Question index not found in result.', 400);
+      }
+      if (entry.quizDetails[questionIndex].isCorrect) {
+        return entry;
+      }
+
+      const qDetails = entry.quizDetails.map((q, idx) =>
+        idx === questionIndex ? { ...q, isCorrect: true, pointsAwarded: q.maxPoints } : q
+      );
+      const newCorrectAnswers = qDetails.filter((q) => q.isCorrect).length;
+      const newScore = qDetails.reduce((sum, q) => sum + (q.pointsAwarded || 0), 0);
+      const totalQuestions = entry.totalQuestions || qDetails.length || 1;
+      const newAccuracy = Math.round((newCorrectAnswers / totalQuestions) * 100);
+
+      const patch = {
+        quizDetails: qDetails,
+        correctAnswers: newCorrectAnswers,
+        score: newScore,
+        displayScore: newScore,
+        accuracy: newAccuracy
+      };
+
+      tx.update(resultRef, patch);
+      tx.set(lbRef, {
+        score: newScore,
+        displayScore: newScore,
+        correctAnswers: newCorrectAnswers,
+        accuracy: newAccuracy
+      }, { merge: true });
+
+      return { ...entry, ...patch };
+    });
+
+    return { id: entryId, ...updated };
+  },
+
+  async adminModerateUser({ auth, data }) {
+    const { db, authAdmin } = getOrInitAdmin();
+    const caller = await assertAdmin(db, auth);
+    const target = String(data?.username || '').trim().toLowerCase();
+    const action = String(data?.action || '').trim();
+    const reason = sanitizeText(data?.reason || '', 300);
+
+    if (!target || !['suspend', 'ban', 'reactivate', 'delete'].includes(action)) {
+      throw new ApiError('invalid-argument', 'Valid target username and action required.', 400);
+    }
+    if (target === 'admin' || target === String(caller.token?.username || '').toLowerCase()) {
+      throw new ApiError('permission-denied', 'Cannot moderate master admin or your own active admin account.', 403);
+    }
+
+    const userRef = db.collection('users').doc(target);
+    const userSnap = await userRef.get();
+    if (!userSnap.exists) {
+      throw new ApiError('not-found', 'Target user not found.', 404);
+    }
+    const userData = userSnap.data();
+    if (userData.role === 'admin' && action !== 'reactivate') {
+      throw new ApiError('permission-denied', 'Cannot suspend, ban, or delete another administrator.', 403);
+    }
+
+    const targetUid = userData.firebaseUid || userData.uid || target;
+
+    if (action === 'suspend') {
+      const hours = Number(data?.durationHours);
+      if (!hours || Number.isNaN(hours) || hours <= 0 || hours > 8760) {
+        throw new ApiError('invalid-argument', 'Duration hours must be between 0 and 8760.', 400);
+      }
+      const suspendedUntil = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+      await userRef.update({
+        status: 'suspended',
+        suspendedUntil,
+        banReason: reason || 'Suspended by admin',
+        updatedAt: new Date().toISOString()
+      });
+      await authAdmin.revokeRefreshTokens(targetUid).catch(() => {});
+      return { username: target, status: 'suspended', suspendedUntil };
+    }
+
+    if (action === 'ban') {
+      await userRef.update({
+        status: 'banned',
+        bannedAt: new Date().toISOString(),
+        banReason: reason || 'Permanently banned by admin',
+        updatedAt: new Date().toISOString()
+      });
+      await authAdmin.revokeRefreshTokens(targetUid).catch(() => {});
+      return { username: target, status: 'banned' };
+    }
+
+    if (action === 'reactivate') {
+      await userRef.update({
+        status: 'active',
+        suspendedUntil: null,
+        bannedAt: null,
+        banReason: null,
+        updatedAt: new Date().toISOString()
+      });
+      return { username: target, status: 'active' };
+    }
+
+    await userRef.delete();
+    await db.collection('userCredentials').doc(target).delete().catch(() => {});
+    await authAdmin.deleteUser(targetUid).catch(() => {});
+    return { username: target, deleted: true };
+  },
+
+  async adminGetData({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const scope = String(data?.scope || 'all');
+
+    const out = {};
+    if (scope === 'all' || scope === 'tournaments') {
+      const [tSnap, sSnap] = await Promise.all([
+        db.collection('tournaments').get(),
+        db.collection('tournamentSecrets').get()
+      ]);
+      const secretsMap = new Map();
+      sSnap.forEach((docSnap) => secretsMap.set(docSnap.id, docSnap.data()));
+
+      out.tournaments = tSnap.docs.map((docSnap) => {
+        const s = secretsMap.get(docSnap.id) || {};
+        return {
+          id: docSnap.id,
+          ...docSnap.data(),
+          ...(s.accessCode ? { accessCode: s.accessCode } : {}),
+          ...(Array.isArray(s.quizAnswerKey) ? { quizQuestions: s.quizAnswerKey } : {}),
+          ...(s.crosswordLayout ? { crosswordLayout: s.crosswordLayout } : {})
+        };
+      });
+    }
+
+    if (scope === 'all' || scope === 'users') {
+      const uSnap = await db.collection('users').get();
+      out.users = uSnap.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          username: docSnap.id,
+          displayName: d.displayName || docSnap.id,
+          role: d.role || 'student',
+          status: d.status || 'active',
+          suspendedUntil: d.suspendedUntil || null,
+          bannedAt: d.bannedAt || null,
+          banReason: d.banReason || '',
+          createdAt: d.createdAt || null
+        };
+      }).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    }
+
+    if (scope === 'all' || scope === 'feedback') {
+      const fSnap = await db.collection('feedback').get();
+      out.feedback = fSnap.docs
+        .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+        .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    }
+
+    return out;
+  },
+
+  async adminGetTournament({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const tournamentId = String(data?.tournamentId || '').trim();
+    if (!tournamentId) throw new ApiError('invalid-argument', 'tournamentId required.', 400);
+
+    const [tSnap, sSnap] = await Promise.all([
+      db.collection('tournaments').doc(tournamentId).get(),
+      db.collection('tournamentSecrets').doc(tournamentId).get()
+    ]);
+    if (!tSnap.exists) return null;
+
+    const s = sSnap.exists ? sSnap.data() : {};
+    return {
+      id: tSnap.id,
+      ...tSnap.data(),
+      ...(s.accessCode ? { accessCode: s.accessCode } : {}),
+      ...(Array.isArray(s.quizAnswerKey) ? { quizQuestions: s.quizAnswerKey } : {}),
+      ...(s.crosswordLayout ? { crosswordLayout: s.crosswordLayout } : {})
+    };
+  },
+
+  async joinTournamentByCode({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    if (!auth) {
+      throw new ApiError('unauthenticated', 'Please sign in or enter as a guest first.', 401);
+    }
+
+    const cleanCode = String(data?.code || '').trim().toUpperCase();
+    const targetTournamentId = data?.tournamentId ? String(data.tournamentId).trim() : null;
+    if (!cleanCode) {
+      throw new ApiError('invalid-argument', 'Tournament access code is required.', 400);
+    }
+
+    if (!auth.token?.isGuest && auth.token?.username) {
+      await assertActiveAccount(db, auth.token.username);
+    }
+
+    let matchedTournament = null;
+
+    if (targetTournamentId) {
+      const [tSnap, sSnap] = await Promise.all([
+        db.collection('tournaments').doc(targetTournamentId).get(),
+        db.collection('tournamentSecrets').doc(targetTournamentId).get()
+      ]);
+      if (!tSnap.exists) {
+        throw new ApiError('not-found', 'Tournament not found.', 404);
+      }
+      const storedCode = String(sSnap.data()?.accessCode || tSnap.data()?.accessCode || '').trim().toUpperCase();
+      if (storedCode && storedCode !== cleanCode) {
+        throw new ApiError('permission-denied', 'Incorrect tournament code. Please check and try again.', 403);
+      }
+      matchedTournament = { id: tSnap.id, ...tSnap.data() };
+    } else {
+      const secretSnap = await db.collection('tournamentSecrets').where('accessCode', '==', cleanCode).limit(1).get();
+      if (!secretSnap.empty) {
+        const tId = secretSnap.docs[0].id;
+        const tSnap = await db.collection('tournaments').doc(tId).get();
+        if (tSnap.exists) {
+          matchedTournament = { id: tSnap.id, ...tSnap.data() };
+        }
+      } else {
+        const legacySnap = await db.collection('tournaments').where('accessCode', '==', cleanCode).limit(1).get();
+        if (!legacySnap.empty) {
+          matchedTournament = { id: legacySnap.docs[0].id, ...legacySnap.docs[0].data() };
+        }
+      }
+    }
+
+    if (!matchedTournament) {
+      throw new ApiError('not-found', `No tournament found matching code "${cleanCode}".`, 404);
+    }
+
+    await db.collection('tournamentAccess').doc(`${matchedTournament.id}_${auth.uid}`).set({
+      tournamentId: matchedTournament.id,
+      uid: auth.uid,
+      studentId: auth.token?.username || auth.uid,
+      grantedAt: new Date().toISOString()
+    });
+
+    return sanitizeTournamentForPublic(matchedTournament);
+  },
+
+  async startTournamentAttempt({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    if (!auth) {
+      throw new ApiError('unauthenticated', 'Please sign in or enter as a guest before joining.', 401);
+    }
+
+    const competitionId = String(data?.competitionId || '').trim();
+    if (!competitionId || competitionId.startsWith('practice-')) {
+      return { ok: true, isPractice: true };
+    }
+
+    const uid = auth.uid;
+    const isAdmin = auth.token?.role === 'admin';
+    const studentId = auth.token?.username || uid;
+    const safeStudentKey = studentId.replace(/[^a-zA-Z0-9:_-]/g, '_');
+
+    if (!auth.token?.isGuest && auth.token?.username) {
+      await assertActiveAccount(db, auth.token.username);
+    }
+
+    const tRef = db.collection('tournaments').doc(competitionId);
+    const accessRef = db.collection('tournamentAccess').doc(`${competitionId}_${uid}`);
+    const resultRef = db.collection('results').doc(`${competitionId}_${safeStudentKey}`);
+    const attemptRef = db.collection('tournamentAttempts').doc(`${competitionId}_${uid}`);
+
+    await db.runTransaction(async (tx) => {
+      const [tSnap, accessSnap, resultSnap, legacyResultSnap] = await Promise.all([
+        tx.get(tRef),
+        tx.get(accessRef),
+        tx.get(resultRef),
+        tx.get(db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1))
+      ]);
+
+      if (!tSnap.exists) {
+        throw new ApiError('not-found', 'Tournament not found.', 404);
+      }
+
+      const t = tSnap.data();
+      const now = Date.now();
+      if (t.startTime && now < new Date(t.startTime).getTime()) {
+        throw new ApiError('failed-precondition', 'This tournament has not started yet.', 412);
+      }
+      if (t.endTime && now > new Date(t.endTime).getTime()) {
+        throw new ApiError('failed-precondition', 'This tournament has already concluded.', 412);
+      }
+
+      if (t.isPrivate && !isAdmin && !accessSnap.exists) {
+        throw new ApiError('permission-denied', 'Private tournament access code has not been verified.', 403);
+      }
+
+      const allowedRetakes = Array.isArray(t.allowedRetakes) ? t.allowedRetakes : [];
+      const hasRetake = allowedRetakes.includes(studentId);
+      const hasExistingResult = resultSnap.exists || !legacyResultSnap.empty;
+
+      if (hasExistingResult && !hasRetake) {
+        throw new ApiError('already-exists', 'You have already submitted an attempt for this tournament.', 409);
+      }
+
+      if (hasRetake) {
+        tx.update(tRef, {
+          allowedRetakes: FieldValue.arrayRemove(studentId)
+        });
+      }
+
+      tx.set(attemptRef, {
+        uid,
+        studentId,
+        competitionId,
+        startedAtMs: now,
+        status: 'started',
+        retakeUsed: hasRetake
+      });
+    });
+
+    return { ok: true };
+  },
+
+  async submitTournamentResult({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    if (!auth) {
+      throw new ApiError('unauthenticated', 'Authenticated session required to record results.', 401);
+    }
+
+    const competitionId = String(data?.competitionId || '').trim();
+    const submission = data?.submission || {};
+    if (!competitionId) {
+      throw new ApiError('invalid-argument', 'competitionId is required.', 400);
+    }
+
+    const uid = auth.uid;
+    const isGuest = auth.token?.isGuest === true;
+    const isAdmin = auth.token?.role === 'admin';
+    const studentId = auth.token?.username || uid;
+    const displayName = sanitizeDisplayName(auth.token?.displayName || studentId, 'Contestant');
+
+    if (!isGuest && auth.token?.username) {
+      await assertActiveAccount(db, auth.token.username);
+    }
+
+    const nowIso = new Date().toISOString();
+
+    if (competitionId.startsWith('practice-')) {
+      const score = clamp(Number(submission.score) || 0, 0, 1000000);
+      const displayScore = submission.displayScore !== undefined
+        ? clamp(Number(submission.displayScore) || 0, 0, 100000)
+        : score;
+      const accuracy = clamp(Math.round(Number(submission.accuracy) || 0), 0, 100);
+      const wpm = clamp(Math.round(Number(submission.wpm) || 0), 0, 260);
+      const progress = clamp(Math.round(Number(submission.progress) || 0), 0, 100);
+      const charsTyped = clamp(Math.round(Number(submission.charsTyped) || 0), 0, 50000);
+      const timeElapsed = clamp(Math.round(Number(submission.timeElapsed) || 0), 0, 86400);
+
+      const practiceRef = db.collection('results').doc();
+      const practiceResult = {
+        uid,
+        studentId,
+        displayName,
+        isGuest,
+        isPractice: true,
+        verifiedByServer: true,
+        competitionId,
+        score: Number(score.toFixed(2)),
+        displayScore,
+        wpm,
+        accuracy,
+        progress,
+        charsTyped,
+        timeElapsed,
+        ...(typeof submission.correctAnswers === 'number' ? { correctAnswers: clamp(submission.correctAnswers, 0, 500) } : {}),
+        ...(typeof submission.totalQuestions === 'number' ? { totalQuestions: clamp(submission.totalQuestions, 0, 500) } : {}),
+        ...(submission.drillMinutes ? { drillMinutes: clamp(Number(submission.drillMinutes) || 1, 1, 60) } : {}),
+        date: nowIso
+      };
+
+      const batch = db.batch();
+      batch.set(practiceRef, practiceResult);
+      batch.set(
+        db.collection('leaderboardEntries').doc(practiceRef.id),
+        buildPublicLeaderboardProjection(competitionId, practiceResult)
+      );
+      await batch.commit();
+
+      return { id: practiceRef.id, ...practiceResult };
+    }
+
+    const safeStudentKey = studentId.replace(/[^a-zA-Z0-9:_-]/g, '_');
+    const resultDocId = `${competitionId}_${safeStudentKey}`;
+    const tRef = db.collection('tournaments').doc(competitionId);
+    const sRef = db.collection('tournamentSecrets').doc(competitionId);
+    const accessRef = db.collection('tournamentAccess').doc(`${competitionId}_${uid}`);
+    const attemptRef = db.collection('tournamentAttempts').doc(`${competitionId}_${uid}`);
+    const resultRef = db.collection('results').doc(resultDocId);
+    const lbRef = db.collection('leaderboardEntries').doc(resultDocId);
+
+    const savedResult = await db.runTransaction(async (tx) => {
+      const [tSnap, sSnap, accessSnap, attemptSnap, existingResSnap, legacyResSnap] = await Promise.all([
+        tx.get(tRef),
+        tx.get(sRef),
+        tx.get(accessRef),
+        tx.get(attemptRef),
+        tx.get(resultRef),
+        tx.get(db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1))
+      ]);
+
+      if (!tSnap.exists) {
+        throw new ApiError('not-found', 'Tournament not found.', 404);
+      }
+
+      const tournament = tSnap.data();
+      const secretDoc = sSnap.exists ? sSnap.data() : {};
+      const now = Date.now();
+
+      if (tournament.startTime && now < new Date(tournament.startTime).getTime()) {
+        throw new ApiError('failed-precondition', 'Tournament has not started yet.', 412);
+      }
+      if (tournament.endTime && now > new Date(tournament.endTime).getTime() + 120000) {
+        throw new ApiError('failed-precondition', 'Tournament submission window has closed.', 412);
+      }
+
+      if (tournament.isPrivate && !isAdmin && !accessSnap.exists) {
+        throw new ApiError('permission-denied', 'Private tournament access verification required.', 403);
+      }
+
+      const attempt = attemptSnap.exists ? attemptSnap.data() : null;
+      const allowedRetakes = Array.isArray(tournament.allowedRetakes) ? tournament.allowedRetakes : [];
+      const hasRetakeToken = allowedRetakes.includes(studentId) || attempt?.retakeUsed === true;
+
+      const alreadySubmitted = existingResSnap.exists || !legacyResSnap.empty;
+      if (alreadySubmitted && attempt?.status === 'completed' && !allowedRetakes.includes(studentId)) {
+        throw new ApiError('already-exists', 'You have already submitted a result for this tournament.', 409);
+      }
+      if (alreadySubmitted && !hasRetakeToken) {
+        throw new ApiError('already-exists', 'Duplicate submission rejected.', 409);
+      }
+
+      const serverElapsedSec = attempt?.startedAtMs
+        ? Math.max(1, Math.floor((now - attempt.startedAtMs) / 1000))
+        : 0;
+
+      let validatedMetrics;
+      const gType = tournament.gameType || 'typing';
+
+      if (submission.abandoned === true) {
+        validatedMetrics = validateAndScoreAbandonment();
+      } else if (gType === 'quiz') {
+        validatedMetrics = scoreQuizSubmission(tournament, secretDoc, submission, serverElapsedSec);
+      } else if (gType === 'crossword') {
+        validatedMetrics = scoreCrosswordSubmission(tournament, secretDoc, submission, serverElapsedSec);
+      } else if (gType === 'map') {
+        validatedMetrics = scoreMapSubmission(tournament, submission, serverElapsedSec);
+      } else if (['nonogram', 'shikaku', 'sudoku', 'logic-puzzle'].includes(gType)) {
+        validatedMetrics = scoreLogicPuzzleSubmission(tournament, submission, serverElapsedSec);
+      } else {
+        validatedMetrics = scoreTypingSubmission(tournament, submission, serverElapsedSec);
+      }
+
+      const fullResult = {
+        uid,
+        studentId,
+        displayName,
+        isGuest,
+        isPractice: false,
+        verifiedByServer: true,
+        competitionId,
+        gameType: gType,
+        ...validatedMetrics,
+        date: nowIso
+      };
+
+      tx.set(resultRef, fullResult);
+      tx.set(lbRef, buildPublicLeaderboardProjection(competitionId, fullResult));
+
+      if (allowedRetakes.includes(studentId)) {
+        tx.update(tRef, {
+          allowedRetakes: FieldValue.arrayRemove(studentId)
+        });
+      }
+
+      if (attemptSnap.exists) {
+        tx.update(attemptRef, { status: 'completed', completedAtMs: now });
+      }
+
+      legacyResSnap.docs.forEach((docSnap) => {
+        if (docSnap.id !== resultDocId) {
+          tx.delete(docSnap.ref);
+          tx.delete(db.collection('leaderboardEntries').doc(docSnap.id));
+        }
+      });
+
+      return {
+        fullResult,
+        canReturnQuizKey: Boolean(tournament.showQuizAnswers || isAdmin)
+      };
+    });
+
+    const clientPayload = { id: resultDocId, ...savedResult.fullResult };
+    if (!savedResult.canReturnQuizKey && Array.isArray(clientPayload.quizDetails)) {
+      clientPayload.quizDetails = clientPayload.quizDetails.map(({ correctAnswer: _ca, ...rest }) => rest);
+    }
+
+    return clientPayload;
+  },
+
+  async getPublicReviews({ data }) {
+    const { db } = getOrInitAdmin();
+    const maxItems = clamp(Number(data?.limitCount) || 3, 1, 10);
+    const snap = await db.collection('feedback').where('type', '==', 'review').get();
+    const reviews = snap.docs
+      .map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: docSnap.id,
+          type: 'review',
+          category: d.category || 'general',
+          title: d.title || '',
+          message: d.message || '',
+          rating: Number(d.rating) || 0,
+          displayName: sanitizeDisplayName(d.displayName, 'Contestant'),
+          createdAt: d.createdAt || null
+        };
+      })
+      .filter((r) => r.rating >= 4)
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+      .slice(0, maxItems);
+
+    return { reviews };
+  }
+};
+
+export async function verifyBearerAuth(authHeader) {
+  if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  const idToken = authHeader.slice('Bearer '.length).trim();
+  if (!idToken) return null;
+
+  const { authAdmin } = getOrInitAdmin();
+  try {
+    const decoded = await authAdmin.verifyIdToken(idToken, true);
+    return { uid: decoded.uid, token: decoded };
+  } catch (_err) {
+    throw new ApiError('unauthenticated', 'Invalid or revoked authentication token.', 401);
+  }
+}

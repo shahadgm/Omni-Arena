@@ -9,13 +9,16 @@ import {
   Plus, Users, Calendar, Keyboard, Edit, Trash2, 
   RotateCcw, Square, MapPin, Hash, Lock, Search, Copy, Check, Eye, EyeOff, Filter,
   MessageSquare, Star, Bug, Lightbulb, Ban, UserCheck, Clock, Shield, Settings,
-  Trophy, Globe, HelpCircle, Sparkles, ExternalLink, Link2, ArrowLeft
+  Trophy, Globe, Link2, ArrowLeft
 } from 'lucide-react';
 
 const AdminDashboard = () => {
-  const [passkeyInput, setPasskeyInput] = useState('');
-  const [passkeyError, setPasskeyError] = useState('');
-  const [adminUnlocked, setAdminUnlocked] = useState(() => authService.isAdmin());
+  const [adminUsername, setAdminUsername] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [checkingClaim, setCheckingClaim] = useState(true);
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
 
   const [tournaments, setTournaments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -50,7 +53,7 @@ const AdminDashboard = () => {
   const fetchTournaments = async () => {
     setLoading(true);
     try {
-      const data = await dbService.getTournaments();
+      const data = await dbService.getAdminTournaments();
       setTournaments(data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
     } catch (err) {
       console.error("Error fetching tournaments:", err);
@@ -84,23 +87,60 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => {
-    if (adminUnlocked) {
-      fetchTournaments();
-      fetchFeedback();
-      fetchUsers();
-    }
-  }, [adminUnlocked]);
+    let active = true;
+    const verify = async () => {
+      setCheckingClaim(true);
+      const isVerified = await authService.refreshAdminClaim();
+      if (!active) return;
+      setAdminUnlocked(isVerified);
+      setCheckingClaim(false);
+      if (isVerified) {
+        fetchTournaments();
+        fetchFeedback();
+        fetchUsers();
+      }
+    };
+    verify();
+    return () => { active = false; };
+  }, []);
 
-  const handleUnlockAdmin = (e) => {
+  const handleAdminCredentialLogin = async (e) => {
     e?.preventDefault();
-    if (authService.verifyAdminPasskey(passkeyInput)) {
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      await authService.loginAdmin(adminUsername.trim(), adminPassword);
       setAdminUnlocked(true);
-      setPasskeyError('');
+      setAdminPassword('');
       fetchTournaments();
       fetchFeedback();
       fetchUsers();
-    } else {
-      setPasskeyError('Incorrect admin passkey. Please check the master key and try again.');
+    } catch (err) {
+      setAuthError(err?.message || 'Administrator authentication failed.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleAdminGoogleLogin = async () => {
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      await authService.loginWithGoogle();
+      const verified = await authService.refreshAdminClaim();
+      if (!verified) {
+        setAuthError('This Google account does not have an Administrator custom claim.');
+        setAdminUnlocked(false);
+        return;
+      }
+      setAdminUnlocked(true);
+      fetchTournaments();
+      fetchFeedback();
+      fetchUsers();
+    } catch (err) {
+      setAuthError(err?.message || 'Google Admin Sign-In failed.');
+    } finally {
+      setAuthLoading(false);
     }
   };
 
@@ -434,10 +474,16 @@ const AdminDashboard = () => {
     { id: 'practice', label: 'Practice Arenas', icon: <Keyboard size={18} />, badge: practiceModes.length }
   ];
 
+  if (checkingClaim) {
+    return (
+      <div className="container" style={{ maxWidth: '480px', margin: '0 auto', paddingTop: '4rem', paddingBottom: '4rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+        Verifying administrator credentials...
+      </div>
+    );
+  }
+
   if (!adminUnlocked) {
     const user = authService.getCurrentUser();
-    const uname = user?.username?.toLowerCase();
-    const isOwner = Boolean(user && (uname === 'shahad' || uname === 'shahadgm' || uname === 'admin' || user.role === 'admin'));
 
     return (
       <div className="container" style={{ maxWidth: '480px', margin: '0 auto', paddingTop: '4rem', paddingBottom: '4rem' }}>
@@ -454,48 +500,53 @@ const AdminDashboard = () => {
           <h2 style={{ fontSize: '1.65rem', fontWeight: '800', marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
             Admin Console Access
           </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: '1.75rem', lineHeight: '1.5' }}>
-            Administrator authentication required to manage competitions, moderate users, and configure platform settings.
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: '1.5rem', lineHeight: '1.5' }}>
+            Sign in with a verified Administrator Firebase account to manage tournaments, moderate users, and inspect submissions.
           </p>
 
-          {isOwner && (
-            <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '10px', padding: '1rem', marginBottom: '1.25rem', textAlign: 'center' }}>
-              <div style={{ fontSize: '0.85rem', color: '#10b981', fontWeight: '700', marginBottom: '0.5rem' }}>
-                Verified Creator Account Detected (@{user.username})
-              </div>
-              <Button 
-                onClick={() => {
-                  authService.verifyAdminPasskey('omniadmin2026');
-                  setAdminUnlocked(true);
-                  fetchTournaments();
-                  fetchFeedback();
-                  fetchUsers();
-                }}
-                style={{ width: '100%', padding: '0.65rem', fontSize: '0.9rem', fontWeight: '700' }}
-              >
-                Unlock Master Admin Hub
-              </Button>
+          {user && (
+            <div style={{ background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.28)', borderRadius: '10px', padding: '0.75rem 1rem', marginBottom: '1.25rem', fontSize: '0.82rem', color: 'var(--warning)' }}>
+              Active session <strong>@{user.username}</strong> does not have an Administrator custom claim.
             </div>
           )}
 
-          <form onSubmit={handleUnlockAdmin} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', textAlign: 'left' }}>
-            <div>
-              <label style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-secondary)', marginBottom: '0.35rem', display: 'block' }}>
-                Admin Master Passkey
-              </label>
-              <Input 
-                type="password"
-                placeholder="Enter master passkey..."
-                value={passkeyInput}
-                onChange={(e) => { setPasskeyInput(e.target.value); setPasskeyError(''); }}
-                error={passkeyError}
-                autoFocus={!isOwner}
-                style={{ padding: '0.75rem 0.85rem' }}
-              />
+          {authError && (
+            <div role="alert" style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: '10px', padding: '0.75rem 1rem', marginBottom: '1.1rem', fontSize: '0.85rem', color: 'var(--danger)', textAlign: 'left' }}>
+              {authError}
             </div>
+          )}
 
-            <Button type="submit" style={{ padding: '0.75rem', fontSize: '0.92rem', fontWeight: '700', width: '100%' }}>
-              Authenticate &amp; Open Console
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={authLoading}
+            onClick={handleAdminGoogleLogin}
+            style={{ width: '100%', padding: '0.72rem', fontSize: '0.9rem', fontWeight: '600', marginBottom: '1rem' }}
+          >
+            Sign In with Admin Google Account
+          </Button>
+
+          <form onSubmit={handleAdminCredentialLogin} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', textAlign: 'left' }}>
+            <Input
+              id="admin-login-username"
+              label="Administrator Username"
+              placeholder="Enter admin username..."
+              value={adminUsername}
+              onChange={(e) => { setAdminUsername(e.target.value); setAuthError(''); }}
+              required
+            />
+            <Input
+              id="admin-login-password"
+              type="password"
+              label="Password"
+              placeholder="Enter password..."
+              value={adminPassword}
+              onChange={(e) => { setAdminPassword(e.target.value); setAuthError(''); }}
+              required
+            />
+
+            <Button type="submit" disabled={authLoading} style={{ padding: '0.75rem', fontSize: '0.92rem', fontWeight: '700', width: '100%' }}>
+              {authLoading ? 'Authenticating...' : 'Authenticate & Open Console'}
             </Button>
           </form>
 

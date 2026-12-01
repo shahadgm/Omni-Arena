@@ -356,6 +356,8 @@ const CompetitionArena = () => {
 
     const stats = calculateStats(end, overrideInputs, overrideStart);
 
+    const activeInputs = Array.isArray(overrideInputs) ? overrideInputs : inputsRef.current;
+
     try {
       await dbService.saveResult(id, {
         studentId,
@@ -366,6 +368,8 @@ const CompetitionArena = () => {
         progress: stats.progress,
         score: stats.finalScore,
         sectionDetails: stats.sectionDetails,
+        sectionInputs: !isPractice ? activeInputs : undefined,
+        timeElapsedSecs: stats.timeElapsedSecs,
         drillMinutes: isPractice ? drillMinutes : undefined
       });
     } catch (err) {

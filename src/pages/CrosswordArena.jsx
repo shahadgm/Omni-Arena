@@ -276,6 +276,7 @@ const CrosswordArena = () => {
     let filled = 0;
     let total = 0;
     let correctLetters = 0;
+    let hasClientKey = false;
     
     for (let r = 0; r < grid.length; r++) {
       for (let c = 0; c < grid[r].length; c++) {
@@ -284,37 +285,43 @@ const CrosswordArena = () => {
           const expected = grid[r][c].toUpperCase();
           const actual = userInputs[`${r},${c}`];
           if (actual) filled++;
-          if (actual === expected) {
-            correctLetters++;
+          if (expected !== '#') {
+            hasClientKey = true;
+            if (actual === expected) {
+              correctLetters++;
+            }
           }
         }
       }
     }
     
-    // Check correct words
+    // Check correct words locally when client key is present (practice mode)
     let correctWords = 0;
     const allWords = [...clues.across, ...clues.down];
-    allWords.forEach(wordObj => {
-      const { answer, startx, starty, orientation } = wordObj;
-      let isWordCorrect = true;
-      for (let i = 0; i < answer.length; i++) {
-        const r = orientation === 'across' ? starty - 1 : starty - 1 + i;
-        const c = orientation === 'across' ? startx - 1 + i : startx - 1;
-        if (userInputs[`${r},${c}`] !== answer[i].toUpperCase()) {
-          isWordCorrect = false;
-          break;
+    if (hasClientKey) {
+      allWords.forEach(wordObj => {
+        const { answer, startx, starty, orientation } = wordObj;
+        if (!answer) return;
+        let isWordCorrect = true;
+        for (let i = 0; i < answer.length; i++) {
+          const r = orientation === 'across' ? starty - 1 : starty - 1 + i;
+          const c = orientation === 'across' ? startx - 1 + i : startx - 1;
+          if (userInputs[`${r},${c}`] !== answer[i].toUpperCase()) {
+            isWordCorrect = false;
+            break;
+          }
         }
-      }
-      if (isWordCorrect) {
-        correctWords++;
-      }
-    });
+        if (isWordCorrect) {
+          correctWords++;
+        }
+      });
+    }
 
     if (isSubmitting.current) return;
 
-    if (!force && (filled < total || correctLetters < total)) {
+    if (!force && (filled < total || (hasClientKey && correctLetters < total))) {
       setPendingSubmitModal({
-        message: `You have filled ${filled} out of ${total} letters.${correctLetters < total ? ' Some answers might be incomplete or incorrect.' : ''} Are you sure you want to submit?`
+        message: `You have filled ${filled} out of ${total} letters.${(hasClientKey && correctLetters < total) ? ' Some answers might be incomplete or incorrect.' : ''} Are you sure you want to submit?`
       });
       return;
     }
@@ -333,22 +340,16 @@ const CrosswordArena = () => {
     }
 
     if (studentId && !id.startsWith('practice-')) {
-      const accuracy = total > 0 ? Math.round((correctLetters / total) * 100) : 0;
-      const score = correctWords > 0 ? Math.max(1, (correctWords * 100000) - timeElapsed) : 0;
-      
       try {
-        await dbService.saveResult(id, {
+        const saved = await dbService.saveResult(id, {
           studentId,
-          accuracy,
           timeElapsed,
-          progress: allWords.length > 0 ? Math.round((correctWords / allWords.length) * 100) : 0,
-          score,
-          displayScore: correctWords,
-          correctCount: correctWords,
-          totalQuestions: allWords.length,
-          wpm: 0,
+          userInputs,
           timestamp: new Date().toISOString()
         });
+        if (saved && typeof saved.displayScore === 'number') {
+          setFinalScoreWords(saved.displayScore);
+        }
       } catch (err) {
         console.error('Failed to save crossword result:', err);
       }

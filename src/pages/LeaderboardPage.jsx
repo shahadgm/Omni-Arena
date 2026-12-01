@@ -37,10 +37,8 @@ const LeaderboardPage = () => {
 
   const isAdmin = authService.isAdmin();
   const currentUser = authService.getCurrentUser();
-  const isGuest = authService.isGuest();
   const myStudentId = (currentUser?.username || localStorage.getItem('studentId') || '').toLowerCase();
-  const isRegisteredCreator = !isGuest && currentUser?.username && typeof tournament?.createdBy === 'string' && !tournament.createdBy.startsWith('guest:') && tournament.createdBy.toLowerCase() === currentUser.username.toLowerCase();
-  const isManager = isAdmin || isRegisteredCreator;
+  const isManager = isAdmin;
   
   // Dynamic hidden state: Only hidden from candidates if hideLeaderboard is true AND user is NOT a manager/host
   const isHidden = !!tournament?.hideLeaderboard && !isManager;
@@ -252,9 +250,9 @@ const LeaderboardPage = () => {
         };
         
         try {
-          await dbService.updateResult(entryId, updatedFields);
+          const updatedEntry = await dbService.grantQuizMark(entryId, questionIndex);
           setLeaderboard(prev => {
-            const newBoard = prev.map(e => e.id === entryId ? { ...e, ...updatedFields } : e);
+            const newBoard = prev.map(e => e.id === entryId ? { ...e, ...updatedFields, ...updatedEntry } : e);
             return newBoard.sort((a, b) => {
               const scoreDiff = (b.score || 0) - (a.score || 0);
               if (scoreDiff !== 0) return scoreDiff;
@@ -339,8 +337,7 @@ const LeaderboardPage = () => {
   // ========================================================
   if (!id) {
     const filteredTourneys = availableTournaments.filter(t => {
-      const isCreator = !isGuest && currentUser?.username && typeof t.createdBy === 'string' && !t.createdBy.startsWith('guest:') && t.createdBy.toLowerCase() === currentUser.username.toLowerCase();
-      if (t.isPrivate && !isAdmin && !isCreator) return false;
+      if (t.isPrivate && !isAdmin) return false;
       const gType = t.gameType || 'typing';
       if (dirCategoryFilter !== 'all') {
         if (dirCategoryFilter === 'logic-puzzle') {

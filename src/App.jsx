@@ -5,6 +5,7 @@ import RouteSEO from './components/RouteSEO';
 import Footer from './components/Footer';
 import ErrorBoundary from './components/ErrorBoundary';
 import LandingPage from './pages/LandingPage';
+import { sessionService } from './services/session';
 
 // Self-healing dynamic import: if a new release changed chunk hashes, auto-refresh to fetch fresh assets
 const lazyWithRetry = (componentImport) =>
@@ -117,6 +118,36 @@ const App = () => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('omni-theme', theme);
   }, [theme]);
+
+  // Synchronize Firebase Auth custom claims (role/admin status) when an authenticated session is active
+  React.useEffect(() => {
+    if (!sessionService.isAuthenticated()) return undefined;
+    let unsubscribe = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [{ getSafeAuth, auth }, { authService }] = await Promise.all([
+          import('./services/firebase'),
+          import('./services/db')
+        ]);
+        if (cancelled) return;
+        const activeAuth = getSafeAuth() || auth;
+        if (activeAuth && typeof activeAuth.onAuthStateChanged === 'function') {
+          unsubscribe = activeAuth.onAuthStateChanged((fbUser) => {
+            if (fbUser) {
+              authService.refreshAdminClaim().catch(() => {});
+            }
+          });
+        }
+      } catch (_err) {
+        // Non-blocking sync
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
 
   const toggleTheme = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');

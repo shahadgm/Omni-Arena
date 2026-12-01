@@ -120,12 +120,10 @@ const ArenaRouter = () => {
         setTournamentName(t.name);
 
         if (t.isPrivate) {
-          const currentUser = authService.getCurrentUser();
-          const isCreator = !authService.isGuest() && currentUser?.username && typeof t.createdBy === 'string' && !t.createdBy.startsWith('guest:') && t.createdBy.toLowerCase() === currentUser.username.toLowerCase();
-          const isAdmin = authService.isAdmin();
-          const isUnlocked = sessionStorage.getItem(`unlocked_${id}`) === 'true';
+          const isAdmin = await authService.refreshAdminClaim();
+          const hasAccess = isAdmin || await dbService.checkPrivateAccess(id);
 
-          if (!isCreator && !isAdmin && !isUnlocked) {
+          if (!hasAccess) {
             setIsCodeLocked(true);
             return;
           }
@@ -218,24 +216,36 @@ const ArenaRouter = () => {
     fetchTournament();
   }, [id, navigate, studentId, antiCheatKey, isPractice, unlockTick]);
   
-  const handleUnlockCode = (e) => {
+  const handleUnlockCode = async (e) => {
     e.preventDefault();
-    if (!tournamentObj?.accessCode) {
-      setIsCodeLocked(false);
-      setUnlockTick(t => t + 1);
-      return;
-    }
-    if (accessCodeInput.trim().toUpperCase() === tournamentObj.accessCode.trim().toUpperCase()) {
-      sessionStorage.setItem(`unlocked_${id}`, 'true');
+    setAccessCodeError('');
+    try {
+      await dbService.joinTournamentByCode(accessCodeInput, id);
       setIsCodeLocked(false);
       setAccessCodeError('');
       setUnlockTick(t => t + 1);
-    } else {
-      setAccessCodeError('Incorrect tournament code. Please check and try again.');
+    } catch (err) {
+      setAccessCodeError(err?.message || 'Incorrect tournament code. Please check and try again.');
     }
   };
 
   const handleStart = async () => {
+    if (studentId && !isPractice) {
+      try {
+        await dbService.startTournamentAttempt(id);
+        setIsRetakeEntry(false);
+        localStorage.setItem(antiCheatKey, 'true');
+      } catch (err) {
+        setRouteModal({
+          title: "Cannot Enter Match",
+          message: err?.message || "Unable to start this tournament attempt.",
+          buttonText: "Back to Dashboard",
+          onConfirm: () => navigate('/dashboard')
+        });
+        return;
+      }
+    }
+
     // Only tournaments mandate and enter full screen automatically
     if (!isPractice) {
       try {
@@ -250,15 +260,6 @@ const ArenaRouter = () => {
       } catch (err) {
         console.warn("Fullscreen request failed", err);
       }
-    }
-    
-    if (studentId && !isPractice) {
-      if (isRetakeEntry) {
-        dbService.consumeRetake(id, studentId).catch(() => {});
-        setIsRetakeEntry(false);
-      }
-      // Mark as started ONLY when they actually click start
-      localStorage.setItem(antiCheatKey, 'true');
     }
     setHasStarted(true);
   };

@@ -1,75 +1,272 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Omni Arena Security Rules (Least-Privilege / Cloud Functions Architecture)
+//
+// Collection: userCredentials
+// Document ID: {username} (lowercase username)
+// Access: Admin SDK / Cloud Functions only (allow read, write: if false)
+// Fields:
+//   - uid: string
+//   - username: string
+//   - passwordHash: string (optional, PBKDF2-SHA256 hex)
+//   - salt: string (optional, 16-byte CSPRNG hex)
+//   - hashAlgo: string (optional)
+//   - email: string (optional)
+//   - googleUid: string (optional)
+//   - createdAt / updatedAt / migratedAt: string (ISO 8601)
+//
+// Collection: users
+// Document ID: {username} (lowercase username)
+// Access: Owner (by custom claim username or firebaseUid/uid) or Admin read; Functions-only write
+// Fields:
+//   - uid: string (optional on legacy docs)
+//   - firebaseUid: string (optional on legacy docs)
+//   - username: string
+//   - displayName: string
+//   - role: string ('student' | 'admin')
+//   - status: string ('active' | 'suspended' | 'banned')
+//   - authProvider: string ('password' | 'google')
+//   - suspendedUntil / bannedAt / banReason / createdAt / updatedAt: string | null
+//
+// Collection: tournaments
+// Document ID: {tournamentId}
+// Access: Public metadata read; Admin Cloud Functions-only write
+// Fields:
+//   - name: string, gameType: string, startTime: string, endTime: string
+//   - isPrivate: bool, hasAccessCode: bool, hideLeaderboard: bool, showQuizAnswers: bool
+//   - allowedRetakes: list<string>
+//   - createdBy: string, creatorUid: string, createdAt: string
+//   - (accessCode and answer keys are stripped to tournamentSecrets)
+//
+// Collection: tournamentSecrets
+// Document ID: {tournamentId}
+// Access: Admin read only; Functions-only write
+// Fields:
+//   - accessCode: string (optional)
+//   - quizAnswerKey: list<map> (optional)
+//   - crosswordLayout: map (optional)
+//   - updatedAt: string
+//
+// Collection: tournamentAccess
+// Document ID: {tournamentId}_{uid}
+// Access: Owner (uid == request.auth.uid) or Admin read; Functions-only write
+// Fields:
+//   - tournamentId: string, uid: string, studentId: string, grantedAt: string
+//
+// Collection: tournamentAttempts
+// Document ID: {competitionId}_{uid}
+// Access: Owner (uid == request.auth.uid) or Admin read; Functions-only write
+// Fields:
+//   - uid: string, studentId: string, competitionId: string
+//   - startedAtMs: int, completedAtMs: int (optional), status: string, retakeUsed: bool
+//
+// Collection: results
+// Document ID: {competitionId}_{safeStudentKey} or auto-ID (practice)
+// Access: Owner (uid or non-guest username == studentId) or Admin read; Functions-only write
+// Fields:
+//   - uid: string (optional on legacy docs), studentId: string, displayName: string
+//   - isGuest: bool, isPractice: bool, verifiedByServer: bool, competitionId: string
+//   - score: number, displayScore: number, wpm: number, accuracy: number, progress: number
+//   - charsTyped: number, timeElapsed: number, date: string
+//   - quizDetails / sectionDetails / mapDetails / puzzleDetails (optional)
+//
+// Collection: leaderboardEntries
+// Document ID: {resultId}
+// Access: Admin read, or public read for practice-* or tournaments where hideLeaderboard != true
+// Fields:
+//   - competitionId: string, studentId: string, displayName: string, isGuest: bool
+//   - score: number, displayScore: number, wpm: number, accuracy: number, progress: number
+//   - charsTyped: number, timeElapsed: number | null, abandoned: bool, date: string | null
+//
+// Collection: feedback
+// Document ID: {feedbackId}
+// Access: Owner or Admin read; Authenticated strict-schema create; Admin update/delete
+// Fields:
+//   - type: string (required, 'bug' | 'suggestion' | 'review')
+//   - message: string (required, 2..3000 chars)
+//   - status: string (required on create: 'new')
+//   - createdAt: string (required, 1..64 chars)
+//   - uid: string (required, must match request.auth.uid on create)
+//   - category: string (optional, <= 50 chars)
+//   - title: string (optional, <= 200 chars)
+//   - rating: int | null (optional, 1..5 if int)
+//   - submittedBy: string (optional, <= 80 chars)
+//   - displayName: string (optional, <= 60 chars)
+//   - deviceInfo: string (optional, <= 200 chars)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isGuestToken() {
+      return isSignedIn() && (
+        request.auth.token.get('isGuest', false) == true ||
+        request.auth.token.get('role', '') == 'guest' ||
+        (
+          'firebase' in request.auth.token &&
+          request.auth.token.firebase is map &&
+          request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous'
+        )
+      );
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        !isGuestToken() &&
+        request.auth.token.get('role', '') == 'admin';
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
     function isValidString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
-    // USERS COLLECTION
-    // Documents are keyed by lowercase username.
-    match /users/{username} {
-      allow read: if true;
-
-      // Allow creating an account with role 'student' only
-      allow create: if request.resource.data.username == username
-                    && isValidString(request.resource.data.username, 3, 30)
-                    && isValidString(request.resource.data.displayName, 1, 50)
-                    && request.resource.data.role == 'student'
-                    && request.resource.data.passwordHash is string;
-
-      // Allow updates to status, suspension, ban reason (admin account and username/role immutable)
-      allow update: if username != 'admin'
-                    && request.resource.data.username == resource.data.username
-                    && (!('role' in request.resource.data) || request.resource.data.role == resource.data.role);
-
-      // Allow deleting user account (admin cannot be deleted)
-      allow delete: if username != 'admin';
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
     }
 
-    // TOURNAMENTS COLLECTION
+    function canReadPublicLeaderboardEntry(compId) {
+      return compId is string &&
+        compId.size() > 0 &&
+        compId.matches('^[^/]+$') &&
+        (
+          compId.matches('^practice-.*') ||
+          (
+            exists(/databases/$(database)/documents/tournaments/$(compId)) &&
+            get(/databases/$(database)/documents/tournaments/$(compId)).data.get('hideLeaderboard', false) != true
+          )
+        );
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidFeedbackCreate(data) {
+      return isSignedIn() &&
+        hasRequiredFields(data, ['type', 'message', 'status', 'createdAt', 'uid']) &&
+        hasOnlyAllowedFields(data, [
+          'type', 'category', 'title', 'message', 'rating',
+          'submittedBy', 'displayName', 'status', 'createdAt',
+          'deviceInfo', 'uid'
+        ]) &&
+        data.uid is string &&
+        data.uid == request.auth.uid &&
+        data.type in ['bug', 'suggestion', 'review'] &&
+        data.status == 'new' &&
+        isValidString(data.message, 2, 3000) &&
+        isValidOptionalString(data, 'title', 0, 200) &&
+        isValidOptionalString(data, 'category', 0, 50) &&
+        isValidOptionalString(data, 'displayName', 0, 60) &&
+        isValidOptionalString(data, 'submittedBy', 0, 80) &&
+        isValidOptionalString(data, 'deviceInfo', 0, 200) &&
+        (!('rating' in data) || data.rating == null || (data.rating is int && data.rating >= 1 && data.rating <= 5)) &&
+        isValidString(data.createdAt, 1, 64);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Private credentials (Admin SDK / Cloud Functions only)
+    match /userCredentials/{username} {
+      allow read, write: if false;
+    }
+
+    // 2. User profiles (Owner or Admin read; Cloud Functions-only write)
+    match /users/{username} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        (!isGuestToken() && request.auth.token.get('username', '') == username) ||
+        resource.data.get('firebaseUid', '') == request.auth.uid ||
+        resource.data.get('uid', '') == request.auth.uid
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 3. Public tournament metadata & schedule (Admin Cloud Functions-only write)
     match /tournaments/{tournamentId} {
       allow read: if true;
-
-      // Allow creating tournaments with proper structure
-      allow create: if isValidString(request.resource.data.name, 1, 100)
-                    && isValidString(request.resource.data.createdBy, 1, 80);
-
-      // Updates may not change createdBy. Retake updates must still work.
-      allow update: if (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
-
-      // Allow delete
-      allow delete: if true;
+      allow create, update, delete: if false;
     }
 
-    // RESULTS COLLECTION
+    // 4. Sensitive tournament secrets: accessCode, quizAnswerKey, crosswordLayout
+    match /tournamentSecrets/{tournamentId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // 5. Verified private room unlocks (Owner or Admin read; Cloud Functions-only write)
+    match /tournamentAccess/{accessId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.get('uid', '') == request.auth.uid
+      );
+      allow write: if false;
+    }
+
+    // 5b. Single-attempt tournament locks (Owner or Admin read; Cloud Functions-only write)
+    match /tournamentAttempts/{attemptId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.get('uid', '') == request.auth.uid
+      );
+      allow write: if false;
+    }
+
+    // 6. Authoritative tournament & practice results (Owner or Admin read; Cloud Functions-only write)
     match /results/{resultId} {
-      allow read: if true;
-
-      // Require competitionId, studentId, and numeric score on create
-      allow create: if isValidString(request.resource.data.competitionId, 1, 120)
-                    && isValidString(request.resource.data.studentId, 1, 120)
-                    && (!('score' in request.resource.data) || request.resource.data.score is number);
-
-      // Allow update only for the mark-grant fields (quizDetails, correctAnswers, score, accuracy)
-      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quizDetails', 'correctAnswers', 'score', 'accuracy']);
-
-      // Allow delete
-      allow delete: if true;
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.get('uid', '') == request.auth.uid ||
+        (
+          !isGuestToken() &&
+          request.auth.token.get('username', '') != '' &&
+          resource.data.get('studentId', '') == request.auth.token.get('username', '')
+        )
+      );
+      allow create, update, delete: if false;
     }
 
-    // FEEDBACK COLLECTION
+    // 7. Public leaderboard display projection (hidden leaderboards blocked unless admin)
+    match /leaderboardEntries/{entryId} {
+      allow read: if isAdmin() || canReadPublicLeaderboardEntry(resource.data.get('competitionId', ''));
+      allow create, update, delete: if false;
+    }
+
+    // 8. Community feedback (Owner/Admin read; strict client create; Admin update/delete)
     match /feedback/{feedbackId} {
-      allow read: if true;
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.get('uid', '') == request.auth.uid
+      );
+      allow create: if isValidFeedbackCreate(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
 
-      // Allow creating bug reports, suggestions, and reviews with valid content
-      allow create: if request.resource.data.type in ['bug', 'suggestion', 'review']
-                    && isValidString(request.resource.data.message, 2, 3000);
-
-      // Block client updates and deletes
-      allow update: if false;
-      allow delete: if false;
+    // 9. Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

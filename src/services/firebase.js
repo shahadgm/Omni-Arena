@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
+import { getAuth, GoogleAuthProvider, connectAuthEmulator } from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: "AIzaSyA-LCfXc-65kxzcO0Bz3sDL4qFSBVbtlQc",
@@ -32,6 +32,18 @@ try {
   console.warn("GoogleAuthProvider deferred initialization:", e);
 }
 export const googleProvider = _googleProvider;
+
+// Optional local emulator wiring (active only when explicitly configured)
+const useEmulators = import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
+if (useEmulators && typeof window !== 'undefined' && !window.__OMNI_EMULATORS_CONNECTED__) {
+  window.__OMNI_EMULATORS_CONNECTED__ = true;
+  try {
+    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+    if (_auth) connectAuthEmulator(_auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  } catch (err) {
+    console.warn("Firebase emulator connection warning:", err);
+  }
+}
 
 export const getSafeAuth = () => {
   if (!_auth) {

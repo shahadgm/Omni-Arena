@@ -1,0 +1,63 @@
+import { handlers, verifyBearerAuth, ApiError } from './_lib/handlers.js';
+
+function getCorsOrigin(origin) {
+  if (!origin) return 'https://omni-arena.vercel.app';
+  if (
+    origin === 'https://omni-arena.vercel.app' ||
+    /^https:\/\/omni-arena[a-z0-9-]*\.vercel\.app$/.test(origin) ||
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+  ) {
+    return origin;
+  }
+  return 'https://omni-arena.vercel.app';
+}
+
+export default async function handler(req, res) {
+  const origin = getCorsOrigin(req.headers?.origin);
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Cache-Control', 'no-store');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: { code: 'method-not-allowed', message: 'Method not allowed.' } });
+  }
+
+  try {
+    let body = req.body;
+    if (typeof body === 'string') {
+      body = JSON.parse(body);
+    }
+    const action = body?.action;
+    const data = body?.data || {};
+
+    if (!action || !Object.prototype.hasOwnProperty.call(handlers, action)) {
+      return res.status(400).json({
+        ok: false,
+        error: { code: 'invalid-argument', message: `Unknown backend action: ${String(action || '')}` }
+      });
+    }
+
+    const auth = await verifyBearerAuth(req.headers?.authorization);
+    const result = await handlers[action]({ auth, data });
+
+    return res.status(200).json({ ok: true, result });
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return res.status(err.statusCode || 400).json({
+        ok: false,
+        error: { code: err.code, message: err.message }
+      });
+    }
+    console.error('Vercel RPC Error:', err);
+    return res.status(500).json({
+      ok: false,
+      error: { code: 'internal', message: err?.message || 'Internal server error.' }
+    });
+  }
+}

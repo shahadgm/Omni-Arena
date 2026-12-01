@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { sessionService } from '../services/session';
+import { sessionService, SESSION_EVENT } from '../services/session';
 import soundEngine from '../utils/soundEffects';
 import { Keyboard, LogOut, Shield, Sun, Moon, PlusCircle, Trophy, User, Menu, X, Clock, MessageSquare, Volume2, VolumeX, MapPin, Grid, Award } from 'lucide-react';
 
@@ -9,6 +9,13 @@ const Navbar = ({ theme, toggleTheme }) => {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isMuted, setIsMuted] = useState(() => soundEngine.isMuted());
+  const [, setSessionTick] = useState(0);
+
+  useEffect(() => {
+    const onSession = () => setSessionTick(t => t + 1);
+    window.addEventListener(SESSION_EVENT, onSession);
+    return () => window.removeEventListener(SESSION_EVENT, onSession);
+  }, []);
 
   useEffect(() => {
     return soundEngine.subscribe(setIsMuted);
@@ -19,7 +26,9 @@ const Navbar = ({ theme, toggleTheme }) => {
   const currentUser = sessionService.getCurrentUser();
   const isAuthenticated = sessionService.isAuthenticated();
   const rawDisplayName = currentUser?.displayName || localStorage.getItem('displayName') || currentUser?.username || localStorage.getItem('studentId');
-  const displayName = rawDisplayName ? rawDisplayName.replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '') : 'Contestant';
+  const displayName = rawDisplayName
+    ? rawDisplayName.replace(/^guest:/, '').replace(/_[a-f0-9]{6,16}$/i, '').replace(/_[a-z0-9]{5,8}$/, '')
+    : 'Contestant';
 
   // Close mobile menu on route change
   useEffect(() => {
@@ -160,9 +169,9 @@ const Navbar = ({ theme, toggleTheme }) => {
                 <Award size={15} /> Standings
               </Link>
               
-              {!isGuest && (
+              {isAdmin && (
                 <Link to="/tournament/create" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
-                  <PlusCircle size={15} /> Host
+                  <PlusCircle size={15} /> Create
                 </Link>
               )}
 
@@ -206,7 +215,7 @@ const Navbar = ({ theme, toggleTheme }) => {
                   </span>
                 ) : (
                   <span style={{ fontSize: '0.625rem', padding: '0.1rem 0.35rem', background: 'rgba(16, 185, 129, 0.16)', color: 'var(--success)', borderRadius: '4px', fontWeight: '700' }}>
-                    HOST
+                    MEMBER
                   </span>
                 )}
               </div>
@@ -319,7 +328,7 @@ const Navbar = ({ theme, toggleTheme }) => {
                   ) : isGuest ? (
                     <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: '4px', fontWeight: '700' }}>GUEST</span>
                   ) : (
-                    <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', background: 'rgba(16, 185, 129, 0.2)', color: 'var(--success)', borderRadius: '4px', fontWeight: '700' }}>HOST</span>
+                    <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', background: 'rgba(16, 185, 129, 0.2)', color: 'var(--success)', borderRadius: '4px', fontWeight: '700' }}>MEMBER</span>
                   )}
                 </div>
 
@@ -329,9 +338,9 @@ const Navbar = ({ theme, toggleTheme }) => {
                 <Link to="/leaderboard" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
                   <Award size={18} color="var(--gold)" /> Standings &amp; Leaderboards
                 </Link>
-                {!isGuest && (
+                {isAdmin && (
                   <Link to="/tournament/create" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
-                    <PlusCircle size={18} color="var(--primary-text)" /> Host Tournament
+                    <PlusCircle size={18} color="var(--primary-text)" /> Create Tournament
                   </Link>
                 )}
                 {!isGuest && (

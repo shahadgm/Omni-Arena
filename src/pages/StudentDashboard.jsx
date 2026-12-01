@@ -45,11 +45,17 @@ const StudentDashboard = () => {
       const activePublic = data.filter(t => !t.isPrivate && new Date(t.startTime) <= now && new Date(t.endTime) >= now);
       setPublicTournaments(activePublic);
 
-      // 2. Fetch tournaments hosted by the current registered user
-      const userCreated = !authService.isGuest() && currentUser?.username
-        ? data.filter(t => typeof t.createdBy === 'string' && !t.createdBy.startsWith('guest:') && t.createdBy.toLowerCase() === currentUser.username.toLowerCase())
-        : [];
-      setMyTournaments(userCreated.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
+      // 2. Fetch tournaments hosted by Admin when current session is verified admin
+      if (await authService.refreshAdminClaim()) {
+        try {
+          const adminTourneys = await dbService.getAdminTournaments();
+          setMyTournaments(adminTourneys.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
+        } catch (_adminErr) {
+          setMyTournaments([]);
+        }
+      } else {
+        setMyTournaments([]);
+      }
 
       // 3. Fetch recent personal participation for registered users
       if (!authService.isGuest() && currentUser?.username) {
@@ -98,32 +104,29 @@ const StudentDashboard = () => {
     try {
       const match = await dbService.getTournamentByCode(cleanCode);
       if (match) {
-        sessionStorage.setItem(`unlocked_${match.id}`, 'true');
         setSearchResult(match);
       } else {
         setSearchError(`No tournament found with code "${cleanCode}". Please verify with the host.`);
       }
     } catch (err) {
-      setSearchError('Error searching for tournament: ' + err.message);
+      setSearchError(err?.message || `No tournament found with code "${cleanCode}".`);
     } finally {
       setSearchLoading(false);
     }
   };
 
-  const handleJoin = (target) => {
+  const handleJoin = async (target) => {
     if (typeof target === 'string') {
       navigate(`/arena/${target}`);
       return;
     }
 
     if (target.isPrivate) {
-      const isCreator = !authService.isGuest() && currentUser?.username && typeof target.createdBy === 'string' && !target.createdBy.startsWith('guest:') && target.createdBy.toLowerCase() === currentUser.username.toLowerCase();
       const isAdmin = authService.isAdmin();
-      const isUnlocked = sessionStorage.getItem(`unlocked_${target.id}`) === 'true';
+      const hasAccess = isAdmin || await dbService.checkPrivateAccess(target.id);
 
-      if (!isCreator && !isAdmin && !isUnlocked) {
-        setSearchCode(target.accessCode || '');
-        setSearchError('This tournament requires an access code.');
+      if (!hasAccess) {
+        setSearchError('This tournament requires a private access code. Enter it above to unlock.');
         return;
       }
     }
@@ -146,14 +149,8 @@ const StudentDashboard = () => {
 
   const handleDeleteTournament = async (id, name) => {
     try {
-      const tournament = myTournaments.find(t => t.id === id) || await dbService.getTournament(id);
-      if (!tournament) return;
-
-      const isAdmin = authService.isAdmin();
-      const isGuest = authService.isGuest();
-      const isRegisteredOwner = !isGuest && currentUser?.username && typeof tournament?.createdBy === 'string' && !tournament.createdBy.startsWith('guest:') && tournament.createdBy.toLowerCase() === currentUser.username.toLowerCase();
-
-      if (!isAdmin && !isRegisteredOwner) return;
+      const isAdmin = await authService.refreshAdminClaim();
+      if (!isAdmin) return;
 
       setPendingDeleteModal({ id, name });
     } catch (err) {
@@ -323,7 +320,7 @@ const StudentDashboard = () => {
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>Public tournaments currently active and open to all candidates</p>
           </div>
-          {!isGuest && (
+          {authService.isAdmin() && (
             <Button onClick={() => navigate('/tournament/create')} variant="secondary" style={{ padding: '0.55rem 1rem', fontSize: '0.875rem' }}>
               <Plus size={16} /> Host Tournament
             </Button>
@@ -342,7 +339,7 @@ const StudentDashboard = () => {
               Have an access code for a private room? Enter it in the box above, or train in any solo practice arena below.
             </p>
             <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-              {!isGuest && (
+              {authService.isAdmin() && (
                 <Button onClick={() => navigate('/tournament/create')} style={{ fontSize: '0.9rem' }}>
                   <Plus size={16} /> Host Competition
                 </Button>

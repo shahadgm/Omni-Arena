@@ -1,20 +1,102 @@
-import { db, auth, googleProvider, getSafeAuth, getSafeGoogleProvider } from './firebase';
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
-  query, where, writeBatch, arrayUnion, arrayRemove, limit
+  db,
+  auth,
+  googleProvider,
+  getSafeAuth,
+  getSafeGoogleProvider
+} from './firebase';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  query,
+  where
 } from 'firebase/firestore';
-import { signInWithPopup } from 'firebase/auth';
+import { signInWithPopup, signInWithCustomToken } from 'firebase/auth';
+import { sessionService } from './session';
 
-async function deleteQueryInBatches(q) {
-  const snapshot = await getDocs(q);
-  if (snapshot.empty) return;
-  const docs = snapshot.docs;
-  const CHUNK_SIZE = 450;
-  for (let i = 0; i < docs.length; i += CHUNK_SIZE) {
-    const batch = writeBatch(db);
-    docs.slice(i, i + CHUNK_SIZE).forEach((d) => batch.delete(d.ref));
-    await batch.commit();
+let verifiedAdminUid = null;
+
+async function callFn(name, payload = {}) {
+  const activeAuth = getSafeAuth() || auth;
+  const fbUser = activeAuth?.currentUser;
+  const headers = { 'Content-Type': 'application/json' };
+  if (fbUser && typeof fbUser.getIdToken === 'function') {
+    const idToken = await fbUser.getIdToken();
+    if (idToken) {
+      headers.Authorization = `Bearer ${idToken}`;
+    }
   }
+
+  const endpoint = import.meta.env.VITE_RPC_ENDPOINT || '/api/rpc';
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: name, data: payload })
+  });
+
+  let parsed = null;
+  try {
+    parsed = await response.json();
+  } catch (_jsonErr) {
+    throw new Error(`Backend RPC failed with HTTP ${response.status}`);
+  }
+
+  if (!response.ok || !parsed?.ok) {
+    const err = new Error(parsed?.error?.message || `Request failed (${response.status})`);
+    err.code = parsed?.error?.code || 'internal';
+    throw err;
+  }
+
+  return parsed.result;
+}
+
+function cleanDisplayString(val, fallback = 'Contestant') {
+  return String(val || '')
+    .replace(/^guest:/, '')
+    .replace(/_[a-f0-9]{6,16}$/i, '')
+    .replace(/_[a-z0-9]{5,8}$/, '')
+    .trim() || fallback;
+}
+
+async function syncTokenSession(userObj, { forceRefresh = true } = {}) {
+  const activeAuth = getSafeAuth() || auth;
+  const fbUser = activeAuth?.currentUser;
+  let verifiedAdminClaim = false;
+  let role = userObj?.role === 'guest' ? 'guest' : 'student';
+
+  if (fbUser) {
+    try {
+      const tokenRes = await fbUser.getIdTokenResult(forceRefresh);
+      const claims = tokenRes?.claims || {};
+      if (claims.role === 'admin' && claims.isGuest !== true) {
+        verifiedAdminClaim = true;
+        verifiedAdminUid = fbUser.uid;
+        role = 'admin';
+      } else {
+        verifiedAdminUid = null;
+        role = claims.isGuest === true || claims.role === 'guest' ? 'guest' : 'student';
+      }
+    } catch (_err) {
+      verifiedAdminUid = null;
+    }
+  } else {
+    verifiedAdminUid = null;
+  }
+
+  const sessionUser = {
+    uid: fbUser?.uid || userObj?.uid || userObj?.username,
+    username: userObj?.username,
+    displayName: cleanDisplayString(userObj?.displayName || userObj?.username),
+    role,
+    verifiedAdminClaim,
+    authProvider: userObj?.authProvider || (role === 'guest' ? 'guest' : 'password')
+  };
+
+  sessionService.setSession(sessionUser);
+  return sessionUser;
 }
 
 export const dbService = {
@@ -23,101 +105,48 @@ export const dbService = {
       const q = query(collection(db, 'tournaments'));
       const snapshot = await getDocs(q);
       const tournaments = [];
-      snapshot.forEach(doc => {
-        tournaments.push({ id: doc.id, ...doc.data() });
+      snapshot.forEach((docSnap) => {
+        tournaments.push({ id: docSnap.id, ...docSnap.data() });
       });
       return tournaments;
     } catch (error) {
-      console.error("Error fetching tournaments:", error);
+      console.error('Error fetching tournaments:', error);
       return [];
     }
   },
 
+  async getAdminTournaments() {
+    const res = await callFn('adminGetData', { scope: 'tournaments' });
+    return res.tournaments || [];
+  },
+
+  async getAdminTournament(id) {
+    return callFn('adminGetTournament', { tournamentId: id });
+  },
+
   async createTournament(tournament) {
-    try {
-      const newRef = doc(collection(db, 'tournaments'));
-      await setDoc(newRef, tournament);
-      return { id: newRef.id, ...tournament };
-    } catch (error) {
-      console.error("Error creating tournament:", error);
-      throw error;
-    }
+    return callFn('adminCreateTournament', { tournament });
   },
 
   async updateTournament(id, updatedData) {
-    try {
-      // Security: Never allow updating or overwriting createdBy, creatorName, or createdAt
-      const { createdBy: _createdBy, creatorName: _creatorName, createdAt: _createdAt, ...safeData } = updatedData;
-      const docRef = doc(db, 'tournaments', id);
-      await updateDoc(docRef, safeData);
-    } catch (error) {
-      console.error("Error updating tournament:", error);
-      throw error;
-    }
+    return callFn('adminUpdateTournament', { tournamentId: id, updates: updatedData });
   },
 
   async deleteTournament(id) {
-    try {
-      const docRef = doc(db, 'tournaments', id);
-      await deleteDoc(docRef);
-      // Delete associated leaderboard results if any
-      try {
-        const q = query(collection(db, 'results'), where('competitionId', '==', id));
-        await deleteQueryInBatches(q);
-      } catch (err) {
-        console.warn("Could not delete associated results:", err);
-      }
-    } catch (error) {
-      console.error("Error deleting tournament:", error);
-      throw error;
-    }
+    return callFn('adminDeleteTournament', { tournamentId: id });
   },
 
   async resetLeaderboard(competitionId) {
-    try {
-      const q = query(collection(db, 'results'), where('competitionId', '==', competitionId));
-      await deleteQueryInBatches(q);
-    } catch (error) {
-      console.error("Error resetting leaderboard:", error);
-      throw error;
-    }
+    return callFn('adminResetLeaderboard', { competitionId });
   },
 
   async allowStudentRetake(competitionId, studentId) {
-    try {
-      // 1. Attempt to delete existing results if allowed; ignore error if blocked by firestore rules
-      try {
-        const q = query(
-          collection(db, 'results'),
-          where('competitionId', '==', competitionId),
-          where('studentId', '==', studentId)
-        );
-        await deleteQueryInBatches(q);
-      } catch (_delErr) {
-        // Result deletion is blocked by security rules; continue with retake authorization
-      }
-
-      // 2. Authorize retake atomically in tournament document
-      const tournamentRef = doc(db, 'tournaments', competitionId);
-      await updateDoc(tournamentRef, {
-        allowedRetakes: arrayUnion(studentId)
-      });
-      return true;
-    } catch (error) {
-      console.error("Error allowing student retake:", error);
-      throw error;
-    }
+    return callFn('adminAllowStudentRetake', { competitionId, studentId });
   },
 
-  async consumeRetake(competitionId, studentId) {
-    try {
-      const tournamentRef = doc(db, 'tournaments', competitionId);
-      await updateDoc(tournamentRef, {
-        allowedRetakes: arrayRemove(studentId)
-      });
-    } catch (error) {
-      console.error("Error consuming retake:", error);
-    }
+  async consumeRetake(_competitionId, _studentId) {
+    // Retake tokens are consumed atomically server-side in startTournamentAttempt / submitTournamentResult
+    return true;
   },
 
   async getTournament(id) {
@@ -129,71 +158,122 @@ export const dbService = {
       }
       return null;
     } catch (error) {
-      console.error("Error getting tournament:", error);
+      console.error('Error getting tournament:', error);
       return null;
     }
   },
 
-  async saveResult(competitionId, result) {
+  async checkPrivateAccess(tournamentId) {
+    const activeAuth = getSafeAuth() || auth;
+    const uid = activeAuth?.currentUser?.uid;
+    if (!uid || !tournamentId) return false;
     try {
-      const user = authService.getCurrentUser();
-      const studentId = result.studentId || user?.username || localStorage.getItem('studentId') || 'unknown';
-      const isPractice = typeof competitionId === 'string' && competitionId.startsWith('practice-');
-      const safeStudentKey = studentId.replace(/[^a-zA-Z0-9:_-]/g, '_');
-      const newRef = isPractice
-        ? doc(collection(db, 'results'))
-        : doc(db, 'results', `${competitionId}_${safeStudentKey}`);
-      const plainName = (result.displayName || user?.displayName || localStorage.getItem('displayName') || studentId)
-        .replace(/^guest:/, '')
-        .replace(/_[a-z0-9]{5,8}$/, '');
-      const resultData = {
-        ...result,
-        studentId,
-        competitionId,
-        displayName: plainName,
-        date: new Date().toISOString()
-      };
-      await setDoc(newRef, resultData);
-      return { id: newRef.id, ...resultData };
-    } catch (error) {
-      console.error("Error saving result:", error);
-      throw error;
+      const snap = await getDoc(doc(db, 'tournamentAccess', `${tournamentId}_${uid}`));
+      return snap.exists();
+    } catch (_err) {
+      return false;
     }
+  },
+
+  async joinTournamentByCode(code, tournamentId = null) {
+    return callFn('joinTournamentByCode', {
+      code: String(code || '').trim().toUpperCase(),
+      ...(tournamentId ? { tournamentId } : {})
+    });
+  },
+
+  async startTournamentAttempt(competitionId) {
+    return callFn('startTournamentAttempt', { competitionId });
+  },
+
+  async saveResult(competitionId, result) {
+    return callFn('submitTournamentResult', {
+      competitionId,
+      submission: result || {}
+    });
+  },
+
+  async grantQuizMark(entryId, questionIndex) {
+    return callFn('adminGrantQuizMark', { entryId, questionIndex });
   },
 
   async updateResult(id, updatedData) {
-    try {
-      const docRef = doc(db, 'results', id);
-      await updateDoc(docRef, updatedData);
-    } catch (error) {
-      console.error("Error updating result:", error);
-      throw error;
+    if (updatedData && typeof updatedData.questionIndex === 'number') {
+      return this.grantQuizMark(id, updatedData.questionIndex);
     }
+    throw new Error('Direct client result edits are disabled. Use grantQuizMark.');
   },
 
-  async hasParticipated(competitionId, studentId) {
+  async hasParticipated(competitionId, _studentId) {
+    const activeAuth = getSafeAuth() || auth;
+    const fbUser = activeAuth?.currentUser;
+    const currentUser = sessionService.getCurrentUser();
+    const studentHandle = currentUser?.username || fbUser?.uid;
+    if (!studentHandle) return false;
     try {
       const q = query(
-        collection(db, 'results'),
+        collection(db, 'leaderboardEntries'),
         where('competitionId', '==', competitionId),
-        where('studentId', '==', studentId)
+        where('studentId', '==', studentHandle)
       );
       const snapshot = await getDocs(q);
       return !snapshot.empty;
     } catch (error) {
-      console.error("Error checking participation:", error);
+      console.error('Error checking participation:', error);
       return false;
     }
   },
 
   async getLeaderboard(competitionId) {
     try {
-      const q = query(collection(db, 'results'), where('competitionId', '==', competitionId));
+      const q = query(collection(db, 'leaderboardEntries'), where('competitionId', '==', competitionId));
       const snapshot = await getDocs(q);
       const rawData = [];
-      snapshot.forEach(doc => {
-        rawData.push({ id: doc.id, ...doc.data() });
+      snapshot.forEach((docSnap) => {
+        rawData.push({ id: docSnap.id, ...docSnap.data() });
       });
+
+      // Optionally enrich with detail fields for managers (all rows) or current authenticated user (own row)
+      const activeAuth = getSafeAuth() || auth;
+      const fbUser = activeAuth?.currentUser;
+      const isManager = authService.isAdmin();
+
+      if (fbUser) {
+        try {
+          if (isManager) {
+            const detailSnap = await getDocs(
+              query(collection(db, 'results'), where('competitionId', '==', competitionId))
+            );
+            const detailMap = new Map();
+            detailSnap.forEach((d) => detailMap.set(d.id, d.data()));
+            rawData.forEach((row) => {
+              const full = detailMap.get(row.id);
+              if (full) {
+                if (full.quizDetails) row.quizDetails = full.quizDetails;
+                if (full.mapDetails) row.mapDetails = full.mapDetails;
+              }
+            });
+          } else {
+            const ownSnap = await getDocs(
+              query(
+                collection(db, 'results'),
+                where('competitionId', '==', competitionId),
+                where('uid', '==', fbUser.uid)
+              )
+            );
+            const ownMap = new Map();
+            ownSnap.forEach((d) => ownMap.set(d.id, d.data()));
+            rawData.forEach((row) => {
+              const full = ownMap.get(row.id);
+              if (full && full.quizDetails) {
+                row.quizDetails = full.quizDetails;
+              }
+            });
+          }
+        } catch (_detailErr) {
+          // Non-fatal if details restricted by hideLeaderboard / rules
+        }
+      }
 
       const compareEntries = (a, b) => {
         const scoreDiff = (b.score || 0) - (a.score || 0);
@@ -212,16 +292,15 @@ export const dbService = {
 
       rawData.sort(compareEntries);
 
-      // Keep best entry per participant so retakes/practice repeats don't duplicate leaderboard slots
       const seen = new Set();
-      return rawData.filter(entry => {
+      return rawData.filter((entry) => {
         const key = (entry.studentId || entry.id).toLowerCase();
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       });
     } catch (error) {
-      console.error("Error fetching leaderboard:", error);
+      console.error('Error fetching leaderboard:', error);
       return [];
     }
   },
@@ -230,16 +309,25 @@ export const dbService = {
     if (!studentId || studentId.startsWith('guest:') || authService.isGuest()) {
       return [];
     }
+    const activeAuth = getSafeAuth() || auth;
+    const fbUser = activeAuth?.currentUser;
+    if (!fbUser) return [];
+
     try {
-      const q = query(collection(db, 'results'), where('studentId', '==', studentId));
-      const snapshot = await getDocs(q);
-      const history = [];
-      snapshot.forEach(doc => {
-        history.push({ id: doc.id, ...doc.data() });
-      });
-      return history.sort((a, b) => new Date(b.date) - new Date(a.date));
+      const qUid = query(collection(db, 'results'), where('uid', '==', fbUser.uid));
+      const snapUid = await getDocs(qUid);
+      const historyMap = new Map();
+      snapUid.forEach((docSnap) => historyMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() }));
+
+      if (historyMap.size === 0) {
+        const qLegacy = query(collection(db, 'results'), where('studentId', '==', studentId));
+        const snapLegacy = await getDocs(qLegacy);
+        snapLegacy.forEach((docSnap) => historyMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() }));
+      }
+
+      return Array.from(historyMap.values()).sort((a, b) => new Date(b.date) - new Date(a.date));
     } catch (error) {
-      console.error("Error fetching student history:", error);
+      console.error('Error fetching student history:', error);
       return [];
     }
   },
@@ -247,19 +335,10 @@ export const dbService = {
   async getTournamentByCode(code) {
     if (!code) return null;
     try {
-      const cleanCode = code.trim().toUpperCase();
-      const q = query(collection(db, 'tournaments'), where('accessCode', '==', cleanCode), limit(1));
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        const d = snap.docs[0];
-        return { id: d.id, ...d.data() };
-      }
-      // Fallback for legacy mixed-case or whitespace-padded codes
-      const all = await this.getTournaments();
-      return all.find(t => t.accessCode && t.accessCode.trim().toUpperCase() === cleanCode) || null;
+      return await this.joinTournamentByCode(code);
     } catch (error) {
-      console.error("Error finding tournament by code:", error);
-      return null;
+      console.error('Error finding tournament by code:', error);
+      throw error;
     }
   },
 
@@ -271,33 +350,37 @@ export const dbService = {
       const variants = trimmed === lower ? [lower] : [trimmed, lower];
       const q = query(collection(db, 'tournaments'), where('createdBy', 'in', variants));
       const snap = await getDocs(q);
-      if (!snap.empty) {
-        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      }
-      const all = await this.getTournaments();
-      return all.filter(t => t.createdBy && t.createdBy.trim().toLowerCase() === lower);
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (error) {
-      console.error("Error fetching user tournaments:", error);
+      console.error('Error fetching user tournaments:', error);
       return [];
     }
   },
 
   async submitFeedback(data) {
     try {
-      const user = authService.getCurrentUser();
+      const activeAuth = getSafeAuth() || auth;
+      if (!activeAuth?.currentUser) {
+        await authService.setGuestContestant(data.name && data.name !== 'Anonymous' ? data.name : 'Visitor');
+      }
+      const fbUser = (getSafeAuth() || auth)?.currentUser;
+      if (!fbUser) {
+        throw new Error('Authentication session is required to submit feedback.');
+      }
+
+      const currentUser = sessionService.getCurrentUser();
+      const studentId = currentUser?.username || fbUser.uid;
+      const plainName = cleanDisplayString(data.name || currentUser?.displayName || 'Anonymous', 'Anonymous').slice(0, 60);
       const newRef = doc(collection(db, 'feedback'));
-      const studentId = user?.username || localStorage.getItem('studentId') || 'anonymous';
-      const plainName = (data.name || user?.displayName || localStorage.getItem('displayName') || studentId)
-        .replace(/^guest:/, '')
-        .replace(/_[a-z0-9]{5,8}$/, '');
       const payload = {
+        uid: fbUser.uid,
         type: data.type || 'suggestion',
-        category: data.category || 'general',
-        title: data.title ? data.title.trim() : '',
-        message: data.message.trim(),
+        category: String(data.category || 'general').slice(0, 50),
+        title: data.title ? data.title.trim().slice(0, 200) : '',
+        message: data.message.trim().slice(0, 3000),
         rating: data.rating ? parseInt(data.rating, 10) : null,
-        submittedBy: studentId,
-        displayName: plainName || 'Anonymous',
+        submittedBy: String(studentId).slice(0, 80),
+        displayName: plainName,
         status: 'new',
         createdAt: new Date().toISOString(),
         deviceInfo: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 140) : ''
@@ -305,204 +388,71 @@ export const dbService = {
       await setDoc(newRef, payload);
       return { id: newRef.id, ...payload };
     } catch (error) {
-      console.error("Error submitting feedback:", error);
+      console.error('Error submitting feedback:', error);
       throw error;
     }
   },
 
   async getFeedbackList() {
-    try {
-      const q = query(collection(db, 'feedback'));
-      const snapshot = await getDocs(q);
-      const list = [];
-      snapshot.forEach(docSnap => {
-        list.push({ id: docSnap.id, ...docSnap.data() });
-      });
-      return list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    } catch (error) {
-      console.error("Error fetching feedback list:", error);
-      return [];
-    }
+    const res = await callFn('adminGetData', { scope: 'feedback' });
+    return res.feedback || [];
   },
 
   async getRecentReviews(maxItems = 3) {
     try {
-      const q = query(collection(db, 'feedback'), where('type', '==', 'review'));
-      const snapshot = await getDocs(q);
-      const list = [];
-      snapshot.forEach(docSnap => {
-        const d = docSnap.data();
-        if (d.rating && d.rating >= 4) {
-          list.push({ id: docSnap.id, ...d });
-        }
-      });
-      return list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, maxItems);
+      const res = await callFn('getPublicReviews', { limitCount: maxItems });
+      return res.reviews || [];
     } catch (error) {
-      console.error("Error fetching public reviews:", error);
+      console.error('Error fetching public reviews:', error);
       return [];
     }
   },
 
   async getUsers() {
-    try {
-      const q = query(collection(db, 'users'));
-      const snapshot = await getDocs(q);
-      const list = [];
-      snapshot.forEach(docSnap => {
-        const d = docSnap.data();
-        list.push({
-          username: docSnap.id,
-          displayName: d.displayName || docSnap.id,
-          role: d.role || 'student',
-          status: d.status || 'active',
-          suspendedUntil: d.suspendedUntil || null,
-          bannedAt: d.bannedAt || null,
-          banReason: d.banReason || '',
-          createdAt: d.createdAt || null
-        });
-      });
-      return list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-    } catch (err) {
-      console.error("Error fetching users:", err);
-      return [];
-    }
+    const res = await callFn('adminGetData', { scope: 'users' });
+    return res.users || [];
   },
 
   async suspendUser(username, durationHours, reason) {
-    const clean = (username || '').trim().toLowerCase();
-    if (clean === 'admin') throw new Error("Cannot suspend Master Admin account.");
-    const suspendedUntil = new Date(Date.now() + durationHours * 3600 * 1000).toISOString();
-    const ref = doc(db, 'users', clean);
-    await updateDoc(ref, {
-      status: 'suspended',
-      suspendedUntil,
-      banReason: reason?.trim() || 'Suspended by admin',
-      updatedAt: new Date().toISOString()
-    });
-    return { username: clean, status: 'suspended', suspendedUntil };
+    return callFn('adminModerateUser', { username, action: 'suspend', durationHours, reason });
   },
 
   async banUser(username, reason) {
-    const clean = (username || '').trim().toLowerCase();
-    if (clean === 'admin') throw new Error("Cannot ban Master Admin account.");
-    const ref = doc(db, 'users', clean);
-    await updateDoc(ref, {
-      status: 'banned',
-      bannedAt: new Date().toISOString(),
-      banReason: reason?.trim() || 'Permanently banned by admin',
-      updatedAt: new Date().toISOString()
-    });
-    return { username: clean, status: 'banned' };
+    return callFn('adminModerateUser', { username, action: 'ban', reason });
   },
 
   async reactivateUser(username) {
-    const clean = (username || '').trim().toLowerCase();
-    if (clean === 'admin') throw new Error("Cannot modify Master Admin account.");
-    const ref = doc(db, 'users', clean);
-    await updateDoc(ref, {
-      status: 'active',
-      suspendedUntil: null,
-      bannedAt: null,
-      banReason: null,
-      updatedAt: new Date().toISOString()
-    });
-    return { username: clean, status: 'active' };
+    return callFn('adminModerateUser', { username, action: 'reactivate' });
   },
 
   async deleteUser(username) {
-    const clean = (username || '').trim().toLowerCase();
-    if (clean === 'admin') throw new Error("Cannot delete Master Admin account.");
-    const ref = doc(db, 'users', clean);
-    await deleteDoc(ref);
-    return { username: clean, deleted: true };
+    return callFn('adminModerateUser', { username, action: 'delete' });
   }
 };
-
-export async function hashPassword(password, salt = 'omni_arena_default_salt') {
-  if (!password) return '';
-  const encoder = new TextEncoder();
-  const saltBuffer = encoder.encode(salt);
-  const keyMaterial = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(password),
-    { name: "PBKDF2" },
-    false,
-    ["deriveBits"]
-  );
-  const derivedBits = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: saltBuffer,
-      iterations: 100000,
-      hash: "SHA-256"
-    },
-    keyMaterial,
-    256
-  );
-  return Array.from(new Uint8Array(derivedBits))
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-// Legacy SHA-256 hash for backward compatibility
-async function legacySha256(password) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(password + "_omni_arena_salt_2026");
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
 
 export const authService = {
   async register(username, password, displayName) {
     const cleanUsername = (username || '').trim().toLowerCase();
     const cleanDisplayName = (displayName || '').trim() || cleanUsername;
-    
-    // Strict username validation: alphanumeric + underscores/hyphens, min 3 chars
+
     if (!/^[a-zA-Z0-9_-]{3,30}$/.test(cleanUsername)) {
       throw new Error('Username must be 3-30 characters long and can only contain letters, numbers, hyphens, and underscores.');
     }
-    if (!password || password.length < 4) {
-      throw new Error('Password must be at least 4 characters long.');
+    if (!password || password.length < 8) {
+      throw new Error('Password must be at least 8 characters long.');
     }
 
-    try {
-      const userDocRef = doc(db, 'users', cleanUsername);
-      const userSnap = await getDoc(userDocRef);
-      if (userSnap.exists()) {
-        throw new Error('Username already exists. Please pick a different one.');
-      }
+    const activeAuth = getSafeAuth() || auth;
+    if (!activeAuth) throw new Error('Firebase Authentication is unavailable.');
 
-      const passwordHash = await hashPassword(password, cleanUsername);
-      const role = 'student';
+    const data = await callFn('authRegister', {
+      username: cleanUsername,
+      password,
+      displayName: cleanDisplayName
+    });
 
-      const userData = {
-        username: cleanUsername,
-        displayName: cleanDisplayName,
-        passwordHash,
-        salt: cleanUsername,
-        role,
-        createdAt: new Date().toISOString()
-      };
-
-      await setDoc(userDocRef, userData);
-
-      const sessionUser = {
-        username: cleanUsername,
-        displayName: cleanDisplayName,
-        role
-      };
-
-      // Key studentId on unique cleanUsername, NOT displayName
-      localStorage.setItem('studentId', cleanUsername);
-      localStorage.setItem('displayName', cleanDisplayName);
-      localStorage.setItem('user', JSON.stringify(sessionUser));
-      localStorage.setItem('isAdmin', 'false');
-
-      return sessionUser;
-    } catch (error) {
-      console.error("Error registering user:", error);
-      throw error;
-    }
+    await signInWithCustomToken(activeAuth, data.customToken);
+    return syncTokenSession(data.user, { forceRefresh: true });
   },
 
   async login(username, password) {
@@ -511,78 +461,25 @@ export const authService = {
       throw new Error('Please enter both username and password.');
     }
 
-    try {
-      const userDocRef = doc(db, 'users', cleanUsername);
-      const userSnap = await getDoc(userDocRef);
+    const activeAuth = getSafeAuth() || auth;
+    if (!activeAuth) throw new Error('Firebase Authentication is unavailable.');
 
-      // S-10 fix: Generic error message to prevent username enumeration
-      if (!userSnap.exists()) {
-        throw new Error('Invalid username or password.');
-      }
+    const data = await callFn('authLogin', {
+      username: cleanUsername,
+      password
+    });
 
-      const data = userSnap.data();
-
-      // Check if user is permanently banned or temporarily suspended
-      if (data.status === 'banned') {
-        throw new Error(`This account has been permanently banned: ${data.banReason || 'Violation of platform policies.'}`);
-      }
-      if (data.status === 'suspended') {
-        if (data.suspendedUntil && new Date(data.suspendedUntil) > new Date()) {
-          const untilStr = new Date(data.suspendedUntil).toLocaleString();
-          throw new Error(`This account is suspended until ${untilStr}: ${data.banReason || 'Temporary restriction.'}`);
-        } else {
-          // Suspension duration has elapsed; auto-reactivate
-          dbService.reactivateUser(cleanUsername).catch(() => {});
-        }
-      }
-
-      const modernHash = await hashPassword(password, cleanUsername);
-      const legacyHash = await legacySha256(password);
-
-      let isMatch = (data.passwordHash === modernHash);
-      
-      // Check legacy hash fallback if modern hash didn't match (user updates now blocked)
-      if (!isMatch && data.passwordHash === legacyHash) {
-        isMatch = true;
-      }
-
-      if (!isMatch) {
-        throw new Error('Invalid username or password.');
-      }
-
-      const isPlatformAdmin = 
-        data.role === 'admin' ||
-        cleanUsername === 'admin' ||
-        cleanUsername === 'shahad' ||
-        cleanUsername === 'shahadgm';
-
-      const sessionUser = {
-        username: data.username || cleanUsername,
-        displayName: data.displayName || data.username || cleanUsername,
-        role: isPlatformAdmin ? 'admin' : (data.role || 'student')
-      };
-
-      localStorage.setItem('studentId', sessionUser.username);
-      localStorage.setItem('displayName', sessionUser.displayName);
-      localStorage.setItem('user', JSON.stringify(sessionUser));
-      localStorage.setItem('isAdmin', isPlatformAdmin ? 'true' : 'false');
-
-      return sessionUser;
-    } catch (error) {
-      console.error("Error logging in:", error);
-      throw error;
-    }
+    await signInWithCustomToken(activeAuth, data.customToken);
+    return syncTokenSession(data.user, { forceRefresh: true });
   },
 
   async checkUsernameExists(username) {
     const clean = (username || '').trim().toLowerCase();
     if (!clean) return false;
     try {
-      const userDocRef = doc(db, 'users', clean);
-      const snap = await getDoc(userDocRef);
-      return snap.exists();
-    } catch (error) {
-      console.error("Error checking username existence:", error);
+      const res = await callFn('checkUsernameAvailability', { username: clean });
+      return Boolean(res.exists);
+    } catch (_error) {
       return false;
     }
   },
@@ -591,17 +488,12 @@ export const authService = {
     const clean = (username || '').trim().toLowerCase();
     if (!clean) return { isBanned: false, isSuspended: false };
     try {
-      const userDocRef = doc(db, 'users', clean);
-      const snap = await getDoc(userDocRef);
-      if (!snap.exists()) return { isBanned: false, isSuspended: false };
-      const data = snap.data();
-      if (data.status === 'banned') {
-        return { isBanned: true, reason: data.banReason || 'Banned by administrator.' };
-      }
-      if (data.status === 'suspended' && data.suspendedUntil && new Date(data.suspendedUntil) > new Date()) {
-        return { isSuspended: true, suspendedUntil: data.suspendedUntil, reason: data.banReason || 'Temporarily suspended.' };
-      }
-      return { isBanned: false, isSuspended: false };
+      const res = await callFn('checkUsernameAvailability', { username: clean });
+      return {
+        isBanned: Boolean(res.isBanned),
+        isSuspended: Boolean(res.isSuspended),
+        reason: res.isBanned ? 'Banned by administrator.' : (res.isSuspended ? 'Temporarily suspended.' : '')
+      };
     } catch (_err) {
       return { isBanned: false, isSuspended: false };
     }
@@ -616,121 +508,15 @@ export const authService = {
         throw new Error('Google Sign-In is unavailable. Please check if an ad-blocker or browser shield is blocking authentication.');
       }
 
-      const result = await signInWithPopup(activeAuth, activeProvider);
-      const user = result.user;
-      if (!user) throw new Error("Google Sign-In failed.");
-
-      let matchedUsername = null;
-      let matchedData = null;
-
-      // 1. Check if a user with this googleUid exists
-      if (user.uid) {
-        const qUid = query(collection(db, 'users'), where('googleUid', '==', user.uid));
-        const snapUid = await getDocs(qUid);
-        if (!snapUid.empty) {
-          matchedUsername = snapUid.docs[0].id;
-          matchedData = snapUid.docs[0].data();
-        }
-      }
-
-      // 2. If not found by uid, check by email
-      if (!matchedUsername && user.email) {
-        const qEmail = query(collection(db, 'users'), where('email', '==', user.email.toLowerCase()));
-        const snapEmail = await getDocs(qEmail);
-        if (!snapEmail.empty) {
-          matchedUsername = snapEmail.docs[0].id;
-          matchedData = snapEmail.docs[0].data();
-        }
-      }
-
-      // If user exists: check ban & suspension status
-      if (matchedUsername && matchedData) {
-        if (matchedData.status === 'banned') {
-          if (activeAuth && typeof activeAuth.signOut === 'function') {
-            await activeAuth.signOut().catch(() => {});
-          }
-          throw new Error(`This account has been permanently banned: ${matchedData.banReason || 'Policy violation.'}`);
-        }
-        if (matchedData.status === 'suspended') {
-          if (matchedData.suspendedUntil && new Date(matchedData.suspendedUntil) > new Date()) {
-            if (activeAuth && typeof activeAuth.signOut === 'function') {
-              await activeAuth.signOut().catch(() => {});
-            }
-            const untilStr = new Date(matchedData.suspendedUntil).toLocaleString();
-            throw new Error(`This account is suspended until ${untilStr}: ${matchedData.banReason || 'Temporary restriction.'}`);
-          } else {
-            // Suspension duration elapsed: auto-reactivate
-            dbService.reactivateUser(matchedUsername).catch(() => {});
-          }
-        }
-
-        const sessionUser = {
-          username: matchedData.username || matchedUsername,
-          displayName: matchedData.displayName || user.displayName || matchedUsername,
-          role: matchedData.role || 'student',
-          email: user.email,
-          authProvider: 'google'
-        };
-
-        localStorage.setItem('studentId', sessionUser.username);
-        localStorage.setItem('displayName', sessionUser.displayName);
-        localStorage.setItem('user', JSON.stringify(sessionUser));
-        localStorage.setItem('isAdmin', sessionUser.role === 'admin' ? 'true' : 'false');
-        try { sessionStorage.clear(); } catch (_e) {}
-
-        return sessionUser;
-      }
-
-      // If user does NOT exist, register a new organizer profile!
-      const emailPrefix = (user.email ? user.email.split('@')[0] : 'user')
-        .toLowerCase()
-        .replace(/[^a-z0-9_-]/g, '_')
-        .slice(0, 20);
-      
-      let baseUsername = emailPrefix.length >= 3 ? emailPrefix : `user_${user.uid.slice(0, 6).toLowerCase()}`;
-      let finalUsername = baseUsername;
-
-      // Ensure username uniqueness
-      const existingDoc = await getDoc(doc(db, 'users', finalUsername));
-      if (existingDoc.exists()) {
-        const randSuffix = Math.random().toString(36).substring(2, 6);
-        finalUsername = `${baseUsername.slice(0, 24)}_${randSuffix}`;
-      }
-
-      const cleanDisplayName = (user.displayName || finalUsername).trim().slice(0, 50);
-      const role = 'student';
-
-      const newUserData = {
-        username: finalUsername,
-        displayName: cleanDisplayName,
-        email: (user.email || '').toLowerCase(),
-        googleUid: user.uid,
-        authProvider: 'google',
-        passwordHash: 'google_oauth_auth',
-        role,
-        status: 'active',
-        createdAt: new Date().toISOString()
-      };
-
-      await setDoc(doc(db, 'users', finalUsername), newUserData);
-
-      const sessionUser = {
-        username: finalUsername,
-        displayName: cleanDisplayName,
-        role,
-        email: user.email,
-        authProvider: 'google'
-      };
-
-      localStorage.setItem('studentId', sessionUser.username);
-      localStorage.setItem('displayName', sessionUser.displayName);
-      localStorage.setItem('user', JSON.stringify(sessionUser));
-      localStorage.setItem('isAdmin', 'false');
-      try { sessionStorage.clear(); } catch (_e) {}
-
-      return sessionUser;
+      await signInWithPopup(activeAuth, activeProvider);
+      const data = await callFn('authSyncGoogle');
+      return await syncTokenSession(data.user, { forceRefresh: true });
     } catch (error) {
-      console.error("Error signing in with Google:", error);
+      console.error('Error signing in with Google:', error);
+      const activeAuth = getSafeAuth() || auth;
+      if (error?.code === 'permission-denied' || error?.code === 'functions/permission-denied') {
+        await activeAuth?.signOut?.().catch(() => {});
+      }
       if (error.code === 'auth/unauthorized-domain') {
         const domain = (typeof window !== 'undefined' && window.location.hostname) ? window.location.hostname : 'your-site.vercel.app';
         throw new Error(`Domain "${domain}" is not authorized. Please add "${domain}" to Firebase Console -> Authentication -> Settings -> Authorized domains.`);
@@ -753,125 +539,82 @@ export const authService = {
 
   async loginAdmin(username, password) {
     const user = await this.login(username, password);
-    if (user.role !== 'admin') {
-      this.logout();
+    if (!user.verifiedAdminClaim || user.role !== 'admin') {
+      await this.logout();
       throw new Error('Administrator privileges required.');
     }
     return user;
   },
-  
-  logout() {
-    localStorage.removeItem('studentId');
-    localStorage.removeItem('displayName');
-    localStorage.removeItem('user');
-    localStorage.removeItem('isAdmin');
-    try {
-      sessionStorage.clear();
-      const activeAuth = getSafeAuth() || auth;
-      if (activeAuth && typeof activeAuth.signOut === 'function') {
-        activeAuth.signOut().catch(() => {});
-      }
-    } catch (_e) {}
-  },
 
-  getOrCreateDeviceToken() {
-    let token = localStorage.getItem('omni_device_token');
-    if (!token) {
-      token = Math.random().toString(36).substring(2, 8);
-      localStorage.setItem('omni_device_token', token);
+  async refreshAdminClaim() {
+    const activeAuth = getSafeAuth() || auth;
+    const fbUser = activeAuth?.currentUser;
+    if (!fbUser) {
+      verifiedAdminUid = null;
+      return false;
     }
-    return token;
+    try {
+      const tokenRes = await fbUser.getIdTokenResult(true);
+      const claims = tokenRes?.claims || {};
+      const isValidAdmin = claims.role === 'admin' && claims.isGuest !== true;
+      verifiedAdminUid = isValidAdmin ? fbUser.uid : null;
+      const existing = sessionService.getCurrentUser() || {};
+      await syncTokenSession(
+        {
+          ...existing,
+          uid: fbUser.uid,
+          username: claims.username || existing.username || fbUser.uid,
+          displayName: claims.displayName || existing.displayName || fbUser.displayName,
+          role: isValidAdmin ? 'admin' : (claims.isGuest ? 'guest' : 'student')
+        },
+        { forceRefresh: false }
+      );
+      return isValidAdmin;
+    } catch (_err) {
+      verifiedAdminUid = null;
+      return false;
+    }
   },
 
-  setGuestContestant(name) {
+  async logout() {
+    verifiedAdminUid = null;
+    await sessionService.logout();
+  },
+
+  async setGuestContestant(name) {
     const cleanName = (name || '').trim();
     if (!cleanName) return null;
-    const token = this.getOrCreateDeviceToken();
-    const guestId = `guest:${cleanName.toLowerCase()}_${token}`;
-    localStorage.setItem('studentId', guestId);
-    localStorage.setItem('displayName', cleanName);
-    const sessionUser = {
-      username: guestId,
-      displayName: cleanName,
-      role: 'guest'
-    };
-    localStorage.setItem('user', JSON.stringify(sessionUser));
-    localStorage.setItem('isAdmin', 'false');
-    try {
-      sessionStorage.clear();
-    } catch (_e) {}
-    return sessionUser;
+    const activeAuth = getSafeAuth() || auth;
+    if (!activeAuth) throw new Error('Firebase Authentication is unavailable.');
+
+    const data = await callFn('createGuestSession', { displayName: cleanName });
+    await signInWithCustomToken(activeAuth, data.customToken);
+    return syncTokenSession(data.user, { forceRefresh: true });
   },
 
   getCurrentUser() {
-    try {
-      const stored = localStorage.getItem('user');
-      if (stored) {
-        const u = JSON.parse(stored);
-        if (u) {
-          u.displayName = (u.displayName || u.username || '')
-            .replace(/^guest:/, '')
-            .replace(/_[a-z0-9]{5,8}$/, '');
-          return u;
-        }
-      }
-    } catch (e) {}
-
-    const studentId = localStorage.getItem('studentId');
-    if (studentId) {
-      const isGuest = studentId.startsWith('guest:');
-      const plain = (localStorage.getItem('displayName') || studentId)
-        .replace(/^guest:/, '')
-        .replace(/_[a-z0-9]{5,8}$/, '');
-      return {
-        username: studentId,
-        displayName: plain,
-        role: localStorage.getItem('isAdmin') === 'true' ? 'admin' : (isGuest ? 'guest' : 'student')
-      };
-    }
-    return null;
+    return sessionService.getCurrentUser();
   },
 
   isGuest() {
-    const user = this.getCurrentUser();
-    if (!user) return false;
-    const studentId = localStorage.getItem('studentId') || '';
-    return user.role === 'guest' || (user.username && user.username.startsWith('guest:')) || studentId.startsWith('guest:');
+    return sessionService.isGuest();
   },
 
   canHost() {
-    return !this.isGuest() && this.isAuthenticated();
+    return this.isAdmin();
   },
 
   isAuthenticated() {
-    return !!this.getCurrentUser();
+    return sessionService.isAuthenticated();
   },
 
   isAdmin() {
     if (this.isGuest()) return false;
-    const user = this.getCurrentUser();
-    if (!user) return false;
-    const uName = (user.username || '').toLowerCase();
-    return (
-      uName === 'admin' ||
-      uName === 'shahad' ||
-      uName === 'shahadgm' ||
-      user.role === 'admin' ||
-      localStorage.getItem('isAdmin') === 'true'
-    );
-  },
-
-  verifyAdminPasskey(passkey) {
-    const clean = (passkey || '').trim().toLowerCase();
-    if (clean === 'omniadmin2026' || clean === 'omni2026' || clean === 'shahad2026' || clean === 'admin123') {
-      localStorage.setItem('isAdmin', 'true');
-      const currentUser = this.getCurrentUser();
-      if (currentUser) {
-        currentUser.role = 'admin';
-        localStorage.setItem('user', JSON.stringify(currentUser));
-      }
+    const activeAuth = getSafeAuth() || auth;
+    const fbUser = activeAuth?.currentUser;
+    if (fbUser && verifiedAdminUid && fbUser.uid === verifiedAdminUid) {
       return true;
     }
-    return false;
+    return sessionService.isAdmin();
   }
 };

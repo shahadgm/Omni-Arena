@@ -1,12 +1,14 @@
-import admin from 'firebase-admin';
+import { initializeApp, getApps, cert } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
+import crypto from 'crypto';
 import fs from 'fs';
 
-// Read service account key from environment variable
 const keyEnv = process.env.FIREBASE_SERVICE_ACCOUNT_KEY || process.env.GOOGLE_APPLICATION_CREDENTIALS;
 
 if (!keyEnv) {
   console.error('Error: Service account key environment variable not set.');
-  console.error('Please set FIREBASE_SERVICE_ACCOUNT_KEY or GOOGLE_APPLICATION_CREDENTIALS to your service account key path or JSON string.');
+  console.error('Set FIREBASE_SERVICE_ACCOUNT_KEY or GOOGLE_APPLICATION_CREDENTIALS to your service account key path or JSON string.');
   console.error('\nPowerShell Example:');
   console.error('  $env:FIREBASE_SERVICE_ACCOUNT_KEY = "C:\\path\\to\\serviceAccountKey.json"');
   console.error('  node scripts/create-admin.mjs <username> <password> [displayName]\n');
@@ -25,78 +27,86 @@ try {
   process.exit(1);
 }
 
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount)
+if (getApps().length === 0) {
+  initializeApp({
+    credential: cert(serviceAccount)
   });
 }
 
-const db = admin.firestore();
+const db = getFirestore();
+const authAdmin = getAuth();
 
-async function hashPassword(password, salt) {
-  const enc = new TextEncoder();
-  const keyMaterial = await crypto.subtle.importKey(
-    'raw',
-    enc.encode(password),
-    { name: 'PBKDF2' },
-    false,
-    ['deriveBits']
-  );
-  const derivedBits = await crypto.subtle.deriveBits(
-    {
-      name: 'PBKDF2',
-      salt: enc.encode(salt),
-      iterations: 100000,
-      hash: 'SHA-256'
-    },
-    keyMaterial,
-    256
-  );
-  const hashArray = Array.from(new Uint8Array(derivedBits));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+function hashPassword(password, salt) {
+  return crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256').toString('hex');
 }
 
 async function createAdmin() {
-  const [,, rawUsername, password, rawDisplayName] = process.argv;
+  const [, , rawUsername, password, rawDisplayName] = process.argv;
 
   if (!rawUsername || !password) {
     console.error('Usage: node scripts/create-admin.mjs <username> <password> [displayName]');
-    console.error('Example: node scripts/create-admin.mjs masteradmin MySecretPass123! "Master Admin"');
     process.exit(1);
   }
 
   const cleanUsername = rawUsername.toLowerCase().trim();
   const displayName = (rawDisplayName || rawUsername).trim();
 
-  if (cleanUsername.length < 3) {
-    console.error('Error: Username must be at least 3 characters.');
+  if (!/^[a-z0-9_-]{3,30}$/.test(cleanUsername)) {
+    console.error('Error: Username must be 3-30 lowercase alphanumeric characters, underscores, or hyphens.');
     process.exit(1);
   }
 
-  if (password.length < 4) {
-    console.error('Error: Password must be at least 4 characters.');
+  if (password.length < 8) {
+    console.error('Error: Admin password must be at least 8 characters.');
     process.exit(1);
   }
 
   try {
-    console.log(`Generating PBKDF2 hash for admin "${cleanUsername}"...`);
-    const passwordHash = await hashPassword(password, cleanUsername);
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = hashPassword(password, salt);
+    const now = new Date().toISOString();
 
-    const userDocRef = db.collection('users').doc(cleanUsername);
-    await userDocRef.set({
+    await db.collection('userCredentials').doc(cleanUsername).set({
+      uid: cleanUsername,
       username: cleanUsername,
-      displayName,
       passwordHash,
-      salt: cleanUsername,
-      role: 'admin',
-      createdAt: new Date().toISOString()
+      salt,
+      hashAlgo: 'pbkdf2-sha256-100k',
+      updatedAt: now
     }, { merge: true });
 
-    console.log(`\nSuccessfully created/updated admin account!`);
+    await db.collection('users').doc(cleanUsername).set({
+      uid: cleanUsername,
+      firebaseUid: cleanUsername,
+      username: cleanUsername,
+      displayName,
+      role: 'admin',
+      status: 'active',
+      passwordHash: FieldValue.delete(),
+      salt: FieldValue.delete(),
+      createdAt: now
+    }, { merge: true });
+
+    try {
+      await authAdmin.getUser(cleanUsername);
+    } catch (err) {
+      if (err?.code === 'auth/user-not-found') {
+        await authAdmin.createUser({ uid: cleanUsername, displayName });
+      } else {
+        throw err;
+      }
+    }
+
+    await authAdmin.setCustomUserClaims(cleanUsername, {
+      role: 'admin',
+      username: cleanUsername,
+      isGuest: false
+    });
+
+    console.log(`\nSuccessfully provisioned admin account & Firebase Custom Claims!`);
     console.log(`Username: ${cleanUsername}`);
     console.log(`Display Name: ${displayName}`);
-    console.log(`Role: admin`);
-    console.log(`\nYou can now log in at the Admin Login tab on the main page (/)`);
+    console.log(`Claims: { role: 'admin', username: '${cleanUsername}', isGuest: false }`);
     process.exit(0);
   } catch (err) {
     console.error('Failed to create admin account:', err);

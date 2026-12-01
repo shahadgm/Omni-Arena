@@ -51,17 +51,17 @@ const QuizArena = () => {
       }
 
       if (t && t.quizQuestions && t.quizQuestions.length > 0) {
-        // Shuffle questions within their sections
+        // Attach original index before shuffling within sections so server answer key grading stays exact
+        const indexedQuestions = t.quizQuestions.map((q, origIdx) => ({ ...q, origIdx }));
         const sectionsMap = {};
-        t.quizQuestions.forEach(q => {
+        indexedQuestions.forEach(q => {
           const sec = q.section || 'General';
           if (!sectionsMap[sec]) sectionsMap[sec] = [];
           sectionsMap[sec].push(q);
         });
 
         const shuffledQuestions = [];
-        // Preserve the order of sections as they first appear in the original list
-        const uniqueSections = [...new Set(t.quizQuestions.map(q => q.section || 'General'))];
+        const uniqueSections = [...new Set(indexedQuestions.map(q => q.section || 'General'))];
         
         uniqueSections.forEach(sec => {
           const sectionQs = sectionsMap[sec];
@@ -220,17 +220,25 @@ const QuizArena = () => {
 
     if (studentId) {
       try {
-        await dbService.saveResult(id, {
+        const saved = await dbService.saveResult(id, {
           studentId,
           score: totalScore,
           accuracy,
           correctAnswers: correctCount,
           totalQuestions: tournament.quizQuestions.length,
-          progress: 100, // completed
-          wpm: 0, // to satisfy leaderboard tiebreakers gracefully
-          quizDetails: details,
-          sectionDetails
+          progress: 100,
+          wpm: 0,
+          answers: tournament.quizQuestions.map((q, qIdx) => ({
+            origIdx: q.origIdx ?? qIdx,
+            answer: answers[qIdx]
+          })),
+          quizDetails: id.startsWith('practice-') ? details : undefined,
+          sectionDetails: id.startsWith('practice-') ? sectionDetails : undefined
         });
+        if (!id.startsWith('practice-') && saved) {
+          if (typeof saved.score === 'number') setFinalScore(saved.score);
+          if (Array.isArray(saved.quizDetails)) setQuizDetails(saved.quizDetails);
+        }
       } catch (err) {
         console.error('Failed to save quiz result:', err);
       }

@@ -6,7 +6,7 @@ import Button from '../../components/ui/Button';
 import { ConfirmModal, AlertModal } from '../../components/ui/Modal';
 import NewMapSetModal from '../../components/map/NewMapSetModal';
 import { dbService, authService } from '../../services/db';
-import { Plus, Trash2, Globe, Lock, Key, RefreshCw, UserPlus, LogIn, MapPin, Navigation, BookOpen } from 'lucide-react';
+import { Plus, Trash2, Globe, Lock, Key, RefreshCw, MapPin, Navigation, BookOpen } from 'lucide-react';
 
 const MapPinPickerModal = React.lazy(() => import('../../components/map/MapPinPickerModal'));
 const MapPresetPickerModal = React.lazy(() => import('../../components/map/MapPresetPickerModal'));
@@ -90,30 +90,24 @@ const CreateTournament = () => {
   const [crosswordPreview, setCrosswordPreview] = useState(null);
 
   useEffect(() => {
-    if (!authService.isAuthenticated()) {
-      navigate('/');
-      return;
-    }
-    if (id) {
-      const fetchT = async () => {
-        const t = await dbService.getTournament(id);
+    const checkAccessAndLoad = async () => {
+      if (!authService.isAuthenticated()) {
+        navigate('/admin/dashboard');
+        return;
+      }
+      const verifiedAdmin = await authService.refreshAdminClaim();
+      if (!verifiedAdmin) {
+        showAlert("Administrator custom claim privileges are required to create or edit tournaments.", "Administrator Required", "warning", () => navigate('/dashboard'));
+        return;
+      }
+      if (id) {
+        const t = await dbService.getAdminTournament(id);
         if (!t) {
-          showAlert("Tournament not found.", "Tournament Missing", "danger", () => navigate('/dashboard'));
+          showAlert("Tournament not found.", "Tournament Missing", "danger", () => navigate('/admin/dashboard'));
           return;
         }
         setTournamentData(t);
-
-        const currentUser = authService.getCurrentUser();
-        const isAdmin = authService.isAdmin();
-        const isGuest = authService.isGuest();
-        const isRegisteredOwner = !isGuest && currentUser?.username && typeof t.createdBy === 'string' && !t.createdBy.startsWith('guest:') && t.createdBy.toLowerCase() === currentUser.username.toLowerCase();
-
-        if (isAdmin || isRegisteredOwner) {
-          setIsUnlocked(true);
-        } else {
-          showAlert("Only the tournament organizer can edit this tournament.", "Access Denied", "warning", () => navigate('/dashboard'));
-          return;
-        }
+        setIsUnlocked(true);
 
         setName(t.name);
           setGameType(t.gameType || 'typing');
@@ -174,12 +168,12 @@ const CreateTournament = () => {
           if (t.crosswordText) {
             setCrosswordText(t.crosswordText);
           }
-        };
-        fetchT();
       } else {
         setIsUnlocked(true);
       }
-    }, [navigate, id]);
+    };
+    checkAccessAndLoad();
+  }, [navigate, id]);
 
   const handleAddSection = () => {
     setCustomSections([...customSections, { language: 'English', text: '', dir: 'ltr' }]);
@@ -480,8 +474,8 @@ const CreateTournament = () => {
         tournament.crosswordLayout = flatLayout;
       }
 
-      if (!id && authService.isGuest()) {
-        showAlert("Hosting tournaments requires an Organizer account. Please log in or register.", "Organizer Required", "warning", () => navigate('/?tab=account&mode=register'));
+      if (!(await authService.refreshAdminClaim())) {
+        showAlert("Administrator authentication required to publish or edit tournaments.", "Administrator Required", "warning", () => navigate('/admin/dashboard'));
         return;
       }
 
@@ -491,11 +485,7 @@ const CreateTournament = () => {
         await dbService.createTournament(tournament);
       }
       
-      if (authService.isAdmin()) {
-        navigate('/admin/dashboard');
-      } else {
-        navigate('/dashboard');
-      }
+      navigate('/admin/dashboard');
     } catch (err) {
       showAlert("Error saving tournament: " + err.message, "Save Error", "danger");
       console.error(err);
@@ -505,16 +495,9 @@ const CreateTournament = () => {
   const handleDeleteTournament = async () => {
     if (!id) return;
     try {
-      const tournament = tournamentData || await dbService.getTournament(id);
-      if (!tournament) return;
-
-      const currentUser = authService.getCurrentUser();
-      const isAdmin = authService.isAdmin();
-      const isGuest = authService.isGuest();
-      const isRegisteredOwner = !isGuest && currentUser?.username && typeof tournament?.createdBy === 'string' && !tournament.createdBy.startsWith('guest:') && tournament.createdBy.toLowerCase() === currentUser.username.toLowerCase();
-
-      if (!isAdmin && !isRegisteredOwner) {
-        showAlert("Only the tournament organizer can delete this tournament.", "Access Denied", "warning");
+      const isAdmin = await authService.refreshAdminClaim();
+      if (!isAdmin) {
+        showAlert("Only an authorized administrator can delete this tournament.", "Access Denied", "warning");
         return;
       }
 
@@ -528,51 +511,17 @@ const CreateTournament = () => {
     try {
       await dbService.deleteTournament(id);
       setPendingDeleteModal(false);
-      if (authService.isAdmin()) {
-        navigate('/admin/dashboard');
-      } else {
-        navigate('/dashboard');
-      }
+      navigate('/admin/dashboard');
     } catch (err) {
       showAlert("Error deleting tournament: " + err.message, "Delete Error", "danger");
       setPendingDeleteModal(false);
     }
   };
 
-  if (!id && authService.isGuest()) {
-    return (
-      <div className="container" style={{ maxWidth: '540px', margin: '4rem auto', padding: '1rem' }}>
-        <Card style={{ padding: '2.5rem 2rem', textAlign: 'center' }}>
-          <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'var(--surface-2)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem' }}>
-            <Lock size={30} style={{ color: 'var(--primary-text)' }} />
-          </div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: '800', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-            Organizer Account Required
-          </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: '1.6', marginBottom: '1.75rem' }}>
-            Hosting and administering tournaments requires an Organizer account. This ensures you can securely manage rules, inspect hidden leaderboards, and grade candidate submissions.
-          </p>
-
-          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-            <Button onClick={() => { authService.logout(); navigate('/?tab=account&mode=register'); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-              <UserPlus size={16} /> Create Free Account
-            </Button>
-            <Button variant="secondary" onClick={() => { authService.logout(); navigate('/?tab=account&mode=login'); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-              <LogIn size={16} /> Log In as Organizer
-            </Button>
-            <Button variant="secondary" onClick={() => navigate('/dashboard')}>
-              Back to Arena
-            </Button>
-          </div>
-        </Card>
-      </div>
-    );
-  }
-
-  if (id && !isUnlocked) {
+  if (!isUnlocked) {
     return (
       <div className="container" style={{ maxWidth: '480px', margin: '4rem auto', textAlign: 'center', color: 'var(--text-secondary)' }}>
-        Loading tournament details...
+        Verifying administrator access...
       </div>
     );
   }

@@ -46,7 +46,7 @@
       "destination": "https://mr-typist.firebaseapp.com/__/auth/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|__/auth/).*)",
       "destination": "/index.html"
     }
   ]
