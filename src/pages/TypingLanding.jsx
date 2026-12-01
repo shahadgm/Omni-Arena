@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import { toast } from '../components/ui/Toast';
 import {
   Keyboard, Trophy, Zap, Shield, BarChart3, Clock, Languages, ChevronRight, Lock
 } from 'lucide-react';
@@ -9,14 +10,24 @@ import { sessionService } from '../services/session';
 
 const TypingLanding = () => {
   const navigate = useNavigate();
+  const [starting, setStarting] = useState(false);
 
-  const startPlaying = (targetPath = '/arena/practice-english?duration=1') => {
-    const isLoggedIn = sessionService.isAuthenticated();
-    if (!isLoggedIn) {
-      const finalName = `Typist-${Math.floor(1000 + Math.random() * 9000)}`;
-      sessionService.setGuestContestant(finalName);
+  const startPlaying = async (targetPath = '/arena/practice-english?duration=1') => {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const isLoggedIn = sessionService.isAuthenticated();
+      if (!isLoggedIn) {
+        const { authService } = await import('../services/db');
+        const finalName = `Typist-${Math.floor(1000 + Math.random() * 9000)}`;
+        await authService.setGuestContestant(finalName);
+      }
+      navigate(targetPath);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to start practice session.');
+    } finally {
+      setStarting(false);
     }
-    navigate(targetPath);
   };
 
   return (

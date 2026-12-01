@@ -3,10 +3,12 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
+import { SkeletonCardGrid } from '../components/ui/Skeleton';
+import EmptyState from '../components/ui/EmptyState';
 import {
   Trophy, Zap, Gamepad2, Shield, Lock, User, AlertCircle, UserPlus,
   Keyboard, HelpCircle, MapPin, Sparkles, Grid, ChevronDown, ChevronRight,
-  Award, Calendar, ArrowRight, CheckCircle2, Globe
+  Award, Calendar, ArrowRight, CheckCircle2, Globe, Radio
 } from 'lucide-react';
 import { sessionService } from '../services/session';
 
@@ -259,48 +261,53 @@ const LandingPage = () => {
   const isAdminSession = sessionService.isAdmin();
 
   return (
-    <div className="container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', maxWidth: '1080px', padding: '2rem 1rem 3rem' }}>
-      <style>{`
-        .hero-title {
-          font-size: clamp(2.1rem, 5.5vw, 3.5rem);
-          line-height: 1.12;
-          margin-bottom: 1rem;
-          font-weight: 700;
-          letter-spacing: -0.025em;
-        }
-      `}</style>
+    <div className="container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', maxWidth: '1120px', padding: '1.5rem 1rem 3.5rem' }}>
+      {/* Two-Column Hero + Instant Entry */}
+      <section className="hero-split" aria-label="Introduction and Arena Entry" style={{ marginBottom: '1rem' }}>
+        <header style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', gap: '1.15rem' }}>
+          <div className="eyebrow-pill">
+            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'var(--success)' }} aria-hidden="true"></span>
+            Omni Arena · Competitive Skill Platform
+          </div>
 
-      {/* Hero Section */}
-      <header style={{ textAlign: 'center', marginBottom: '2.5rem', maxWidth: '760px' }}>
-        <div style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          padding: '0.35rem 0.9rem',
-          borderRadius: '999px',
-          background: 'rgba(99, 102, 241, 0.1)',
-          border: '1px solid rgba(99, 102, 241, 0.28)',
-          marginBottom: '1.15rem',
-          fontSize: '0.825rem',
-          color: 'var(--primary-text)',
-          fontWeight: '600'
-        }}>
-          <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'var(--success)' }}></span>
-          Omni Arena · Competitive Gaming &amp; Skill Platform
-        </div>
+          <h1
+            style={{
+              fontFamily: 'var(--font-display)',
+              fontSize: 'clamp(2rem, 4.4vw, 3.2rem)',
+              lineHeight: 1.1,
+              fontWeight: '800',
+              letterSpacing: '-0.03em',
+              margin: 0
+            }}
+          >
+            Think Fast. Play Smart. <br />
+            <span className="text-gradient">Dominate the Arena.</span>
+          </h1>
 
-        <h1 className="hero-title" style={{ fontFamily: 'var(--font-display)' }}>
-          Think Fast. Play Smart. <br />
-          <span className="text-gradient">Dominate the Arena.</span>
-        </h1>
+          <p style={{ fontSize: '1.05rem', color: 'var(--text-secondary)', maxWidth: '540px', margin: 0, lineHeight: 1.6 }}>
+            Challenge your mind, sharpen your speed and accuracy, and compete across live school tournaments—featuring multilingual typing, vector geography maps, quizzes, crosswords, and logic grids.
+          </p>
 
-        <p style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', maxWidth: '640px', margin: '0 auto', lineHeight: 1.6 }}>
-          Challenge your mind, sharpen your skills and compete across multiple disciplines on the official <strong>Omni Arena</strong> platform—featuring speed typing, geography maps, crosswords, quizzes, and logic puzzles.
-        </p>
-      </header>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+            <Link to="/typing" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none' }}>
+              <Keyboard size={16} color="var(--disc-typing)" /> Try Practice Drills
+            </Link>
+            <Link to="/leaderboard" className="btn-ui btn-ui-ghost" style={{ textDecoration: 'none', border: '1px solid var(--border)' }}>
+              <Trophy size={16} color="var(--gold)" /> Standings Directory
+            </Link>
+          </div>
 
-      {/* Primary Entry Card */}
-      <Card style={{ width: '100%', maxWidth: '470px', padding: '1.85rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', paddingTop: '0.25rem' }}>
+            <span className="badge-disc badge-disc-typing"><Keyboard size={12} /> Typing</span>
+            <span className="badge-disc badge-disc-quiz"><HelpCircle size={12} /> Quiz</span>
+            <span className="badge-disc badge-disc-map"><MapPin size={12} /> Maps</span>
+            <span className="badge-disc badge-disc-crossword"><Sparkles size={12} /> Crossword</span>
+            <span className="badge-disc badge-disc-puzzle"><Grid size={12} /> Logic Grids</span>
+          </div>
+        </header>
+
+        {/* Primary Entry Card */}
+        <Card style={{ width: '100%', padding: '1.65rem', boxShadow: 'var(--shadow-md)' }}>
         {activeSession ? (
           <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
             <div style={{
@@ -362,14 +369,9 @@ const LandingPage = () => {
               role="tablist"
               aria-label="Arena Entry Mode"
               onKeyDown={handleTabKeyDown}
+              className="segmented-tabs"
               style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                backgroundColor: 'var(--surface-2)',
-                padding: '0.35rem',
-                borderRadius: '10px',
-                marginBottom: '1.25rem',
-                border: '1px solid var(--border)'
+                marginBottom: '1.25rem'
               }}
             >
               <button
@@ -379,23 +381,10 @@ const LandingPage = () => {
                 aria-selected={tab === 'contestant'}
                 aria-controls="contestant-panel"
                 onClick={() => { setTab('contestant'); setError(''); }}
-                style={{
-                  padding: '0.65rem 0.75rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  background: tab === 'contestant' ? 'var(--primary-solid)' : 'transparent',
-                  color: tab === 'contestant' ? '#ffffff' : 'var(--text-secondary)',
-                  fontWeight: '600',
-                  fontSize: '0.9rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.45rem',
-                  transition: 'all 0.15s ease'
-                }}
+                className={`segmented-tab ${tab === 'contestant' ? 'is-active' : ''}`}
+                style={{ flex: '1 1 118px' }}
               >
-                <User size={16} /> Contestant
+                <User size={15} /> Contestant
               </button>
               <button
                 type="button"
@@ -404,23 +393,10 @@ const LandingPage = () => {
                 aria-selected={tab === 'account'}
                 aria-controls="account-panel"
                 onClick={() => { setTab('account'); setError(''); }}
-                style={{
-                  padding: '0.65rem 0.75rem',
-                  borderRadius: '7px',
-                  border: 'none',
-                  background: tab === 'account' ? 'var(--primary-solid)' : 'transparent',
-                  color: tab === 'account' ? '#ffffff' : 'var(--text-secondary)',
-                  fontWeight: '600',
-                  fontSize: '0.9rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.45rem',
-                  transition: 'all 0.15s ease'
-                }}
+                className={`segmented-tab ${tab === 'account' ? 'is-active' : ''}`}
+                style={{ flex: '1 1 118px' }}
               >
-                <Shield size={16} /> Account / Host
+                <Shield size={15} /> Account / Host
               </button>
             </div>
 
@@ -625,13 +601,14 @@ const LandingPage = () => {
             )}
           </>
         )}
-      </Card>
+        </Card>
+      </section>
 
       {/* Live & Upcoming Public Competitions (Real Firestore Data) */}
-      <section style={{ marginTop: '4rem', width: '100%' }}>
+      <section style={{ marginTop: '3.25rem', width: '100%' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
           <div>
-            <h2 style={{ fontSize: '1.65rem', fontWeight: '800', fontFamily: 'var(--font-display)', marginBottom: '0.35rem' }}>
+            <h2 className="section-heading" style={{ marginBottom: '0.35rem' }}>
               Available Public Competitions
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: 0 }}>
@@ -640,15 +617,13 @@ const LandingPage = () => {
                 : 'Practice arenas are open 24/7 while new scheduled tournaments appear here.'}
             </p>
           </div>
-          <Link to="/leaderboard" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none', padding: '0.55rem 1rem', fontSize: '0.85rem' }}>
-            <Award size={16} color="var(--gold)" /> View Standings Directory
+          <Link to="/leaderboard" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>
+            <Award size={15} color="var(--gold)" /> View Standings Directory
           </Link>
         </div>
 
         {!competitionsLoaded ? (
-          <Card style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-            Loading available competitions...
-          </Card>
+          <SkeletonCardGrid count={3} minWidth="280px" />
         ) : publicCompetitions.length > 0 ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.15rem' }}>
             {publicCompetitions.map((t) => {
@@ -661,15 +636,9 @@ const LandingPage = () => {
                       <span className={`badge-disc badge-disc-${t.gameType === 'quiz' ? 'quiz' : t.gameType === 'map' ? 'map' : t.gameType === 'crossword' ? 'crossword' : ['nonogram', 'shikaku', 'sudoku'].includes(t.gameType) ? 'puzzle' : 'typing'}`}>
                         {(t.gameType || 'typing').toUpperCase()}
                       </span>
-                      <span style={{
-                        fontSize: '0.72rem',
-                        fontWeight: '700',
-                        padding: '0.2rem 0.55rem',
-                        borderRadius: '6px',
-                        background: isLive ? 'rgba(16, 185, 129, 0.14)' : 'rgba(99, 102, 241, 0.14)',
-                        color: isLive ? 'var(--success)' : 'var(--primary-text)'
-                      }}>
-                        {isLive ? 'LIVE NOW' : 'UPCOMING'}
+                      <span className={`status-pill ${isLive ? 'status-pill-live' : 'status-pill-upcoming'}`}>
+                        {isLive ? <Radio size={12} /> : <Calendar size={12} />}
+                        {isLive ? 'Live Now' : 'Upcoming'}
                       </span>
                     </div>
                     <h3 style={{ fontSize: '1.1rem', fontWeight: '700', marginBottom: '0.4rem' }}>{t.name}</h3>
@@ -680,15 +649,16 @@ const LandingPage = () => {
                   <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
                     <Button
                       variant="primary"
+                      size="sm"
                       onClick={() => navigate(activeSession ? `/arena/${t.id}` : '/dashboard')}
-                      style={{ flex: 1, padding: '0.55rem 0.85rem', fontSize: '0.85rem' }}
+                      style={{ flex: 1 }}
                     >
                       {isLive ? 'Join Match' : 'View Lobby'} <ChevronRight size={15} />
                     </Button>
                     <Button
                       variant="secondary"
+                      size="sm"
                       onClick={() => navigate(`/leaderboard/${t.id}`)}
-                      style={{ padding: '0.55rem 0.75rem', fontSize: '0.85rem' }}
                       aria-label={`View standings for ${t.name}`}
                     >
                       <Trophy size={15} />
@@ -699,24 +669,22 @@ const LandingPage = () => {
             })}
           </div>
         ) : (
-          <Card style={{ padding: '1.5rem', background: 'var(--surface-2)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-              <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: '700', marginBottom: '0.25rem' }}>No Scheduled Public Tournaments Right Now</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>
-                  Jump into an unranked solo practice arena or check past tournament results on the Standings directory.
-                </p>
-              </div>
-              <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
-                <Link to="/typing" className="btn-ui btn-ui-primary" style={{ textDecoration: 'none', padding: '0.55rem 1rem', fontSize: '0.85rem' }}>
+          <EmptyState
+            icon={<Trophy size={26} />}
+            title="No Scheduled Public Tournaments Right Now"
+            description="Jump into an unranked solo practice arena or explore past tournament results in the Standings directory."
+            padding="2rem 1.5rem"
+            actions={
+              <>
+                <Link to="/typing" className="btn-ui btn-ui-primary btn-ui-sm" style={{ textDecoration: 'none' }}>
                   Practice Typing
                 </Link>
-                <Link to="/geography" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none', padding: '0.55rem 1rem', fontSize: '0.85rem' }}>
+                <Link to="/geography" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>
                   Explore Maps
                 </Link>
-              </div>
-            </div>
-          </Card>
+              </>
+            }
+          />
         )}
       </section>
 

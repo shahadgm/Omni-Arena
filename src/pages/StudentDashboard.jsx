@@ -4,17 +4,24 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import { ConfirmModal, AlertModal } from '../components/ui/Modal';
+import { SkeletonCardGrid } from '../components/ui/Skeleton';
+import EmptyState from '../components/ui/EmptyState';
+import { toast } from '../components/ui/Toast';
 import { dbService, authService } from '../services/db';
 import { 
   Play, Trophy, Keyboard, Grid, Square, Grid3X3, HelpCircle, 
   Globe, Copy, Check, Key, Plus, Trash2, Edit, Gamepad2,
-  Sparkles, ShieldCheck, ArrowRight, MapPin, UserPlus, Clock, Flame, Compass
+  Sparkles, ShieldCheck, ArrowRight, MapPin, UserPlus, Clock, Compass, CheckCircle2, Calendar, Radio
 } from 'lucide-react';
 
 const NewMapSetModal = lazy(() => import('../components/map/NewMapSetModal'));
 
 const StudentDashboard = () => {
-  const [publicTournaments, setPublicTournaments] = useState([]);
+  const [liveTournaments, setLiveTournaments] = useState([]);
+  const [upcomingTournaments, setUpcomingTournaments] = useState([]);
+  const [endedTournaments, setEndedTournaments] = useState([]);
+  const [compTab, setCompTab] = useState('live'); // 'live' | 'upcoming' | 'completed'
+  const [practiceFilter, setPracticeFilter] = useState('all'); // 'all' | 'Typing' | 'Quiz' | 'Map' | 'Puzzles'
   const [myTournaments, setMyTournaments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showNewMapSetModal, setShowNewMapSetModal] = useState(false);
@@ -28,6 +35,8 @@ const StudentDashboard = () => {
   const [pendingDeleteModal, setPendingDeleteModal] = useState(null);
   const [actionAlert, setActionAlert] = useState(null);
   const [recentHistory, setRecentHistory] = useState([]);
+  const [participatedIds, setParticipatedIds] = useState(new Set());
+  const [perfStats, setPerfStats] = useState(null);
 
   const navigate = useNavigate();
   const currentUser = authService.getCurrentUser();
@@ -41,10 +50,24 @@ const StudentDashboard = () => {
     try {
       const data = await dbService.getTournaments();
       const now = new Date();
-      
-      // 1. Only show public, active tournaments in the live public feed
-      const activePublic = data.filter(t => !t.isPrivate && new Date(t.startTime) <= now && new Date(t.endTime) >= now);
-      setPublicTournaments(activePublic);
+      const publicDocs = (data || []).filter(t => !t.isPrivate);
+
+      const live = publicDocs
+        .filter(t => new Date(t.startTime) <= now && new Date(t.endTime) >= now)
+        .sort((a, b) => new Date(a.endTime) - new Date(b.endTime));
+      const upcoming = publicDocs
+        .filter(t => new Date(t.startTime) > now)
+        .sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
+      const ended = publicDocs
+        .filter(t => new Date(t.endTime) < now)
+        .sort((a, b) => new Date(b.endTime) - new Date(a.endTime));
+
+      setLiveTournaments(live);
+      setUpcomingTournaments(upcoming);
+      setEndedTournaments(ended);
+      if (live.length === 0 && upcoming.length > 0) {
+        setCompTab('upcoming');
+      }
 
       // 2. Fetch tournaments hosted by Admin only when current session is cached as admin (avoid Auth token refresh for every student/guest)
       if (currentUser?.role === 'admin' && await authService.refreshAdminClaim()) {
@@ -58,13 +81,32 @@ const StudentDashboard = () => {
         setMyTournaments([]);
       }
 
-      // 3. Fetch recent personal participation for registered users
+      // 3. Fetch personal participation & real summary metrics for registered users
       if (!authService.isGuest() && currentUser?.username) {
         try {
           const hist = await dbService.getStudentHistory(currentUser.username);
           const nameMap = {};
           data.forEach(t => { nameMap[t.id] = t.name; });
-          setRecentHistory((hist || []).slice(0, 3).map(h => ({ ...h, tournamentName: nameMap[h.competitionId] || h.competitionId })));
+          const cleanHist = hist || [];
+          const doneIds = new Set(cleanHist.map(h => h.competitionId).filter(Boolean));
+          setParticipatedIds(doneIds);
+          setRecentHistory(cleanHist.slice(0, 3).map(h => ({ ...h, tournamentName: nameMap[h.competitionId] || h.competitionId })));
+
+          if (cleanHist.length > 0) {
+            const validAcc = cleanHist.filter(h => typeof h.accuracy === 'number' && !h.abandoned);
+            const avgAcc = validAcc.length > 0
+              ? Math.round(validAcc.reduce((s, h) => s + h.accuracy, 0) / validAcc.length)
+              : null;
+            const wpmMatches = cleanHist.filter(h => typeof h.wpm === 'number' && h.wpm > 0 && !h.abandoned);
+            const bestWpm = wpmMatches.length > 0 ? Math.max(...wpmMatches.map(h => Math.round(h.wpm))) : null;
+            setPerfStats({
+              matches: cleanHist.length,
+              avgAccuracy: avgAcc,
+              bestWpm
+            });
+          } else {
+            setPerfStats(null);
+          }
         } catch (_histErr) {
           // Ignore non-critical history preview fetch error
         }
@@ -139,6 +181,7 @@ const StudentDashboard = () => {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(code);
         setCopiedId(id);
+        toast.success(`Copied room code ${code}`);
         setTimeout(() => setCopiedId(null), 2000);
       } else {
         setActionAlert({ title: 'Copy Code', message: `Share this tournament code manually: ${code}`, variant: 'primary' });
@@ -312,77 +355,188 @@ const StudentDashboard = () => {
         </div>
       )}
 
-      {/* SECTION 1: Live Now (Public Tournaments) */}
-      <div style={{ marginBottom: '3.5rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Globe size={22} color="var(--accent-primary)" /> Live Competitions
-            </h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>Public tournaments currently active and open to all candidates</p>
-          </div>
-          {authService.isAdmin() && (
-            <Button onClick={() => navigate('/tournament/create')} variant="secondary" style={{ padding: '0.55rem 1rem', fontSize: '0.875rem' }}>
-              <Plus size={16} /> Host Tournament
-            </Button>
-          )}
-        </div>
-
-        {loading ? (
-          <Card style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-secondary)' }}>
-            Loading active competitions...
-          </Card>
-        ) : publicTournaments.length === 0 ? (
-          <Card style={{ textAlign: 'center', padding: '3rem 1.5rem', background: 'var(--surface)' }}>
-            <Trophy size={40} style={{ color: 'var(--text-tertiary)', margin: '0 auto 1rem', opacity: 0.5 }} />
-            <h3 style={{ fontSize: '1.2rem', fontWeight: '600', marginBottom: '0.4rem' }}>No Public Competitions Live Right Now</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', maxWidth: '480px', margin: '0 auto 1.5rem' }}>
-              Have an access code for a private room? Enter it in the box above, or train in any solo practice arena below.
-            </p>
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-              {authService.isAdmin() && (
-                <Button onClick={() => navigate('/tournament/create')} style={{ fontSize: '0.9rem' }}>
-                  <Plus size={16} /> Host Competition
-                </Button>
-              )}
-              <Button variant="secondary" onClick={() => practiceRef.current?.scrollIntoView({ behavior: 'smooth' })} style={{ fontSize: '0.9rem' }}>
-                Solo Practice
-              </Button>
+      {/* Performance Snapshot (Registered Accounts with real match data) */}
+      {!isGuest && perfStats && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.85rem', marginBottom: '2rem' }}>
+          <Card padding="1rem 1.15rem" style={{ gap: '0.2rem' }}>
+            <span style={{ fontSize: '0.72rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-tertiary)' }}>
+              Matches Completed
+            </span>
+            <div className="font-mono-numbers" style={{ fontSize: '1.65rem', fontWeight: '800', color: 'var(--text-primary)' }}>
+              {perfStats.matches}
             </div>
           </Card>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
-            {publicTournaments.map(t => (
-              <Card key={t.id} hoverEffect={true} style={{ display: 'flex', flexDirection: 'column', padding: '1.5rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
-                  <span className={getBadgeClass(t.gameType || 'typing')}>
-                    {(t.gameType || 'typing').toUpperCase()}
-                  </span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--success)', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.4rem', letterSpacing: '0.04em' }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--success)', boxShadow: '0 0 8px var(--success)' }}></span> LIVE
-                  </span>
-                </div>
+          {perfStats.avgAccuracy !== null && (
+            <Card padding="1rem 1.15rem" style={{ gap: '0.2rem' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-tertiary)' }}>
+                Avg Accuracy
+              </span>
+              <div className="font-mono-numbers" style={{ fontSize: '1.65rem', fontWeight: '800', color: 'var(--success)' }}>
+                {perfStats.avgAccuracy}%
+              </div>
+            </Card>
+          )}
+          {perfStats.bestWpm !== null && (
+            <Card padding="1rem 1.15rem" style={{ gap: '0.2rem' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-tertiary)' }}>
+                Personal Best Speed
+              </span>
+              <div className="font-mono-numbers" style={{ fontSize: '1.65rem', fontWeight: '800', color: 'var(--disc-typing)' }}>
+                {perfStats.bestWpm} WPM
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
 
-                <h3 style={{ fontSize: '1.2rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
-                  {t.name}
-                </h3>
-                
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.25rem', flex: 1 }}>
-                  Host: <strong>{t.creatorName || t.createdBy || 'Host'}</strong> • Limit: {t.timeLimit ? `${t.timeLimit} mins` : 'No limit'}
-                </p>
-
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: 'auto' }}>
-                  <Button onClick={() => handleJoin(t)} style={{ flex: 1, padding: '0.65rem', fontSize: '0.9rem' }}>
-                    Join Arena <Play size={15} />
-                  </Button>
-                  <Button variant="secondary" onClick={() => navigate(`/leaderboard/${t.id}`)} style={{ padding: '0.65rem 0.85rem' }} title="Standings">
-                    <Trophy size={16} />
-                  </Button>
-                </div>
-              </Card>
-            ))}
+      {/* SECTION 1: Competitions Hub (Live / Upcoming / Ended) */}
+      <div style={{ marginBottom: '3.25rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div>
+            <h2 className="section-heading" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Globe size={21} color="var(--primary)" /> Public Competitions
+            </h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: '0.2rem 0 0' }}>
+              Filter active matches, scheduled upcoming rounds, and concluded tournaments.
+            </p>
           </div>
-        )}
+          <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            {authService.isAdmin() && (
+              <Button onClick={() => navigate('/tournament/create')} variant="secondary" size="sm">
+                <Plus size={15} /> Host Tournament
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="segmented-tabs" role="tablist" aria-label="Competition status filter" style={{ marginBottom: '1.25rem', width: 'fit-content', maxWidth: '100%' }}>
+          {[
+            { id: 'live', label: `Live Now (${liveTournaments.length})` },
+            { id: 'upcoming', label: `Upcoming (${upcomingTournaments.length})` },
+            { id: 'completed', label: `Ended (${endedTournaments.length})` }
+          ].map(tItem => (
+            <button
+              key={tItem.id}
+              type="button"
+              role="tab"
+              aria-selected={compTab === tItem.id}
+              onClick={() => setCompTab(tItem.id)}
+              className={`segmented-tab ${compTab === tItem.id ? 'is-active' : ''}`}
+            >
+              {tItem.label}
+            </button>
+          ))}
+        </div>
+
+        {(() => {
+          const displayed = compTab === 'live'
+            ? liveTournaments
+            : compTab === 'upcoming'
+              ? upcomingTournaments
+              : endedTournaments.slice(0, 12);
+
+          if (loading) {
+            return <SkeletonCardGrid count={3} minWidth="290px" />;
+          }
+
+          if (displayed.length === 0) {
+            return (
+              <EmptyState
+                icon={<Trophy size={28} />}
+                title={
+                  compTab === 'live'
+                    ? 'No Public Competitions Live Right Now'
+                    : compTab === 'upcoming'
+                      ? 'No Scheduled Upcoming Tournaments'
+                      : 'No Concluded Public Tournaments Yet'
+                }
+                description="Have a private room code? Enter it above to unlock a private match—or jump into any Solo Practice arena below."
+                actions={
+                  <>
+                    {authService.isAdmin() && (
+                      <Button onClick={() => navigate('/tournament/create')} size="sm">
+                        <Plus size={15} /> Host Competition
+                      </Button>
+                    )}
+                    <Button variant="secondary" size="sm" onClick={() => practiceRef.current?.scrollIntoView({ behavior: 'smooth' })}>
+                      Explore Solo Practice
+                    </Button>
+                  </>
+                }
+              />
+            );
+          }
+
+          return (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.15rem' }}>
+              {displayed.map(t => {
+                const alreadyAttempted = participatedIds.has(t.id);
+                return (
+                  <Card key={t.id} hoverEffect={true} style={{ display: 'flex', flexDirection: 'column', padding: '1.35rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <span className={getBadgeClass(t.gameType || 'typing')}>
+                        {(t.gameType || 'typing').toUpperCase()}
+                      </span>
+                      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                        {alreadyAttempted && (
+                          <span className="status-pill status-pill-completed" style={{ background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'var(--primary-text)', border: '1px solid color-mix(in srgb, var(--primary) 28%, transparent)' }}>
+                            <CheckCircle2 size={11} /> Attempted
+                          </span>
+                        )}
+                        {compTab === 'live' && (
+                          <span className="status-pill status-pill-live"><Radio size={11} /> Live</span>
+                        )}
+                        {compTab === 'upcoming' && (
+                          <span className="status-pill status-pill-upcoming"><Calendar size={11} /> Upcoming</span>
+                        )}
+                        {compTab === 'completed' && (
+                          <span className="status-pill status-pill-ended">Ended</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <h3 style={{ fontSize: '1.12rem', fontWeight: '700', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>
+                      {t.name}
+                    </h3>
+
+                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginBottom: '1rem', flex: 1 }}>
+                      Host: <strong>{t.creatorName || t.createdBy || 'Host'}</strong> · {t.timeLimit ? `${t.timeLimit}m limit` : 'Untimed'}
+                      <br />
+                      <span style={{ color: 'var(--text-tertiary)', fontSize: '0.78rem' }}>
+                        {compTab === 'upcoming'
+                          ? `Starts ${new Date(t.startTime).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                          : compTab === 'live'
+                            ? `Closes ${new Date(t.endTime).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                            : `Ended ${new Date(t.endTime).toLocaleDateString()}`}
+                      </span>
+                    </p>
+
+                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: 'auto' }}>
+                      {compTab === 'live' && !alreadyAttempted ? (
+                        <Button onClick={() => handleJoin(t)} size="sm" style={{ flex: 1 }}>
+                          Join Arena <Play size={14} />
+                        </Button>
+                      ) : compTab === 'upcoming' ? (
+                        <Button variant="secondary" onClick={() => handleJoin(t)} size="sm" style={{ flex: 1 }}>
+                          View Schedule
+                        </Button>
+                      ) : (
+                        <Button variant="secondary" onClick={() => navigate(`/leaderboard/${t.id}`)} size="sm" style={{ flex: 1 }}>
+                          <Trophy size={14} /> {alreadyAttempted ? 'View My Standing' : 'View Standings'}
+                        </Button>
+                      )}
+                      {compTab === 'live' && !alreadyAttempted && (
+                        <Button variant="secondary" size="sm" onClick={() => navigate(`/leaderboard/${t.id}`)} title="Standings" aria-label={`Standings for ${t.name}`}>
+                          <Trophy size={15} />
+                        </Button>
+                      )}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
 
       {/* SECTION 1B: Recent Participation (Registered Users) */}
@@ -610,8 +764,35 @@ const StudentDashboard = () => {
           </div>
         </div>
 
+        <div className="segmented-tabs" role="tablist" aria-label="Filter practice arenas" style={{ marginBottom: '1.25rem', width: 'fit-content', maxWidth: '100%' }}>
+          {[
+            { id: 'all', label: 'All Drills' },
+            { id: 'Typing', label: 'Typing' },
+            { id: 'Quiz', label: 'Quiz' },
+            { id: 'Map', label: 'Geography' },
+            { id: 'Puzzles', label: 'Crosswords & Logic' }
+          ].map(pf => (
+            <button
+              key={pf.id}
+              type="button"
+              role="tab"
+              aria-selected={practiceFilter === pf.id}
+              onClick={() => setPracticeFilter(pf.id)}
+              className={`segmented-tab ${practiceFilter === pf.id ? 'is-active' : ''}`}
+            >
+              {pf.label}
+            </button>
+          ))}
+        </div>
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '1.25rem' }}>
-          {practiceList.map(item => (
+          {practiceList
+            .filter(item => {
+              if (practiceFilter === 'all') return true;
+              if (practiceFilter === 'Puzzles') return item.format === 'Logic' || item.format === 'Crossword';
+              return item.format === practiceFilter;
+            })
+            .map(item => (
             <Card key={item.id} hoverEffect={true} style={{ display: 'flex', flexDirection: 'column', padding: '1.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
                 <div style={{ padding: '0.6rem', borderRadius: '10px', background: 'var(--surface-2)', color: 'var(--accent-primary)' }}>

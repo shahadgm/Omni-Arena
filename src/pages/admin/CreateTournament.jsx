@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import Card from '../../components/ui/Card';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
+import PageHeader from '../../components/ui/PageHeader';
+import { SkeletonCardGrid } from '../../components/ui/Skeleton';
 import { ConfirmModal, AlertModal } from '../../components/ui/Modal';
 import NewMapSetModal from '../../components/map/NewMapSetModal';
 import { dbService, authService } from '../../services/db';
@@ -520,30 +522,33 @@ const CreateTournament = () => {
 
   if (!isUnlocked) {
     return (
-      <div className="container" style={{ maxWidth: '480px', margin: '4rem auto', textAlign: 'center', color: 'var(--text-secondary)' }}>
-        Verifying administrator access...
+      <div className="container" style={{ maxWidth: '820px', margin: '0 auto', paddingTop: '2.5rem' }}>
+        <SkeletonCardGrid count={2} />
       </div>
     );
   }
 
   return (
-    <div className="container" style={{ maxWidth: '800px' }}>
-      <h1 style={{ fontSize: '2.5rem', marginBottom: '2rem' }}>{id ? 'Edit Tournament' : 'Create Tournament'}</h1>
+    <div className="container" style={{ maxWidth: '820px', paddingBottom: '4rem' }}>
+      <PageHeader
+        backTo="/admin/dashboard"
+        backLabel="Back to Admin Console"
+        eyebrow="Tournament Builder"
+        title={id ? 'Edit Tournament' : 'Create Tournament'}
+        subtitle="Configure live schedule, privacy PINs, and discipline content."
+      />
       
       <form onSubmit={handleCreate}>
         <Card style={{ marginBottom: '2rem' }}>
           <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>General Details</h2>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '1.25rem' }}>
-            <label style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Format / Game Type</label>
+            <label htmlFor="tournament-game-type" style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Format / Game Type</label>
             <select 
+              id="tournament-game-type"
+              className="select-ui"
               value={gameType} 
               onChange={e => setGameType(e.target.value)}
-              style={{
-                padding: '0.75rem 1rem', borderRadius: '8px', background: 'var(--surface-2)',
-                border: '1px solid var(--border)', color: 'var(--text-primary)', outline: 'none',
-                fontSize: '1rem', fontFamily: 'inherit'
-              }}
             >
               <option value="typing">⌨️ Typing Competition</option>
               <option value="quiz">❓ Quiz Competition (MCQ & Text)</option>
@@ -1162,20 +1167,9 @@ const CreateTournament = () => {
                   Target Map Category
                 </label>
                 <select
+                  className="select-ui"
                   value={mapCategory}
                   onChange={(e) => setMapCategory(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '0.6rem 0.85rem',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border)',
-                    background: 'var(--surface)',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.85rem',
-                    fontWeight: '600',
-                    outline: 'none',
-                    cursor: 'pointer'
-                  }}
                 >
                   <option value="india-states">🇮🇳 India: states and union territories</option>
                   <option value="india-cities">🏙️ India: Major Cities (60+)</option>

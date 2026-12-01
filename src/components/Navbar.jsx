@@ -63,7 +63,7 @@ const Navbar = ({ theme, toggleTheme }) => {
     top: 0,
     zIndex: 100,
     backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
+    WebkitBackdropFilter: 'blur(12px)'
   };
 
   const logoStyle = {
@@ -72,22 +72,19 @@ const Navbar = ({ theme, toggleTheme }) => {
     gap: '0.65rem',
     textDecoration: 'none',
     color: 'var(--text-primary)',
-    fontWeight: '700',
-    fontSize: '1.2rem',
+    fontWeight: '800',
+    fontSize: '1.15rem',
+    fontFamily: 'var(--font-display)',
     flexShrink: 0
   };
 
-  const linkItemStyle = {
-    textDecoration: 'none',
-    color: 'var(--text-secondary)',
-    fontWeight: '500',
-    transition: 'color 0.2s',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.35rem',
-    fontSize: '0.9rem',
-    whiteSpace: 'nowrap'
+  const isPathActive = (target, prefixMatch = false) => {
+    if (prefixMatch) return location.pathname.startsWith(target);
+    return location.pathname === target;
   };
+
+  const getDesktopLinkClass = (target, prefixMatch = false) =>
+    `nav-link-pill ${isPathActive(target, prefixMatch) ? 'is-active' : ''}`.trim();
 
   const mobileLinkItemStyle = {
     textDecoration: 'none',
@@ -96,12 +93,13 @@ const Navbar = ({ theme, toggleTheme }) => {
     display: 'flex',
     alignItems: 'center',
     gap: '0.75rem',
-    padding: '0.75rem 1rem',
+    padding: '0.78rem 1rem',
+    minHeight: '46px',
     borderRadius: '8px',
     background: 'var(--surface-2)',
     border: '1px solid var(--border)',
     fontSize: '0.95rem',
-    transition: 'background-color 0.15s ease, border-color 0.15s ease',
+    transition: 'background-color 0.15s ease, border-color 0.15s ease'
   };
 
   const logoLink = '/';
@@ -117,76 +115,78 @@ const Navbar = ({ theme, toggleTheme }) => {
         </Link>
         
         {/* Desktop Links */}
-        <div className="desktop-nav-links" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+        <div className="desktop-nav-links" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
           <button 
             type="button"
             className="theme-toggle-btn"
             onClick={toggleTheme}
             style={{
-              background: 'none', border: 'none', color: 'var(--text-primary)',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem',
-              padding: '0.5rem', borderRadius: '50%'
+              background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--text-primary)',
+              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              width: '38px', height: '38px', borderRadius: '8px'
             }}
             aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
             title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
           >
-            {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
+            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
           </button>
 
           <button 
             type="button"
             onClick={() => soundEngine.toggleMute()}
             style={{
-              background: 'none', border: 'none', color: isMuted ? 'var(--text-tertiary)' : 'var(--primary)',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem',
-              padding: '0.5rem', borderRadius: '50%',
+              background: 'var(--surface-2)', border: '1px solid var(--border)',
+              color: isMuted ? 'var(--text-tertiary)' : 'var(--primary-text)',
+              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              width: '38px', height: '38px', borderRadius: '8px',
+              marginRight: '0.35rem',
               transition: 'color 0.15s ease'
             }}
             aria-label={isMuted ? 'Unmute game sounds' : 'Mute game sounds'}
             title={isMuted ? 'Unmute game sounds' : 'Mute game sounds'}
           >
-            {isMuted ? <VolumeX size={19} /> : <Volume2 size={19} />}
+            {isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
           </button>
 
           {/* Quick Arena Navigation Links */}
-          <Link to="/geography" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--disc-map)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
-            <MapPin size={15} /> Geography
+          <Link to="/geography" className={getDesktopLinkClass('/geography')} aria-current={isPathActive('/geography') ? 'page' : undefined}>
+            <MapPin size={15} color="var(--disc-map)" /> Geography
           </Link>
-          <Link to="/typing" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--disc-typing)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
-            <Keyboard size={15} /> Typing
+          <Link to="/typing" className={getDesktopLinkClass('/typing')} aria-current={isPathActive('/typing') ? 'page' : undefined}>
+            <Keyboard size={15} color="var(--disc-typing)" /> Typing
           </Link>
-          <Link to="/puzzles" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--disc-puzzle)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
-            <Grid size={15} /> Puzzles
+          <Link to="/puzzles" className={getDesktopLinkClass('/puzzles')} aria-current={isPathActive('/puzzles') ? 'page' : undefined}>
+            <Grid size={15} color="var(--disc-puzzle)" /> Puzzles
           </Link>
 
           {isAuthenticated ? (
             <>
-              <Link to="/dashboard" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
+              <Link to="/dashboard" className={getDesktopLinkClass('/dashboard')} aria-current={isPathActive('/dashboard') ? 'page' : undefined}>
                 <Trophy size={15} /> Tournaments
               </Link>
 
-              <Link to="/leaderboard" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--gold)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
-                <Award size={15} /> Standings
+              <Link to="/leaderboard" className={getDesktopLinkClass('/leaderboard', true)} aria-current={isPathActive('/leaderboard', true) ? 'page' : undefined}>
+                <Award size={15} color="var(--gold)" /> Standings
               </Link>
               
               {isAdmin && (
-                <Link to="/tournament/create" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
+                <Link to="/tournament/create" className={getDesktopLinkClass('/tournament/create')} aria-current={isPathActive('/tournament/create') ? 'page' : undefined}>
                   <PlusCircle size={15} /> Create
                 </Link>
               )}
 
               {!isGuest && (
-                <Link to="/history" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
+                <Link to="/history" className={getDesktopLinkClass('/history')} aria-current={isPathActive('/history') ? 'page' : undefined}>
                   <Clock size={15} /> History
                 </Link>
               )}
 
-              <Link to="/feedback" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
+              <Link to="/feedback" className={getDesktopLinkClass('/feedback')} aria-current={isPathActive('/feedback') ? 'page' : undefined}>
                 <MessageSquare size={15} /> Feedback
               </Link>
 
               {isAdmin && (
-                <Link to="/admin/dashboard" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
+                <Link to="/admin/dashboard" className={getDesktopLinkClass('/admin', true)} aria-current={isPathActive('/admin', true) ? 'page' : undefined}>
                   <Shield size={15} /> Admin
                 </Link>
               )}
@@ -196,15 +196,16 @@ const Navbar = ({ theme, toggleTheme }) => {
                 alignItems: 'center', 
                 gap: '0.4rem', 
                 background: 'var(--surface-2)', 
-                padding: '0.3rem 0.65rem', 
-                borderRadius: '20px',
+                padding: '0.32rem 0.65rem', 
+                borderRadius: '8px',
                 border: '1px solid var(--border)',
                 fontSize: '0.825rem',
                 color: 'var(--text-primary)',
+                marginLeft: '0.25rem',
                 whiteSpace: 'nowrap'
               }}>
                 <User size={13} color="var(--primary-text)" />
-                <span style={{ fontWeight: '600', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
+                <span style={{ fontWeight: '600', maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
                 {isAdmin ? (
                   <span style={{ fontSize: '0.625rem', padding: '0.1rem 0.35rem', background: 'var(--primary-solid)', color: '#fff', borderRadius: '4px', fontWeight: '700' }}>
                     ADMIN
@@ -223,25 +224,22 @@ const Navbar = ({ theme, toggleTheme }) => {
               <button 
                 type="button"
                 onClick={handleLogout}
-                style={{
-                  background: 'none', border: 'none', color: 'var(--danger)', 
-                  cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.35rem',
-                  fontWeight: '600', fontSize: '0.875rem', fontFamily: 'inherit', whiteSpace: 'nowrap'
-                }}
+                className="btn-ui btn-ui-danger btn-ui-sm"
+                style={{ marginLeft: '0.15rem', whiteSpace: 'nowrap' }}
                 title={isGuest ? "Exit guest session" : "Log out of account"}
               >
-                <LogOut size={15} /> {isGuest ? 'Exit' : 'Logout'}
+                <LogOut size={14} /> {isGuest ? 'Exit' : 'Logout'}
               </button>
             </>
           ) : (
             <>
-              <Link to="/leaderboard" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--gold)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
-                <Award size={15} /> Standings
+              <Link to="/leaderboard" className={getDesktopLinkClass('/leaderboard', true)} aria-current={isPathActive('/leaderboard', true) ? 'page' : undefined}>
+                <Award size={15} color="var(--gold)" /> Standings
               </Link>
-              <Link to="/feedback" style={linkItemStyle} onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}>
+              <Link to="/feedback" className={getDesktopLinkClass('/feedback')} aria-current={isPathActive('/feedback') ? 'page' : undefined}>
                 <MessageSquare size={15} /> Feedback
               </Link>
-              <Link to="/" className="btn-ui btn-ui-primary" style={{ padding: '0.45rem 0.9rem', fontSize: '0.85rem', textDecoration: 'none' }}>
+              <Link to="/" className="btn-ui btn-ui-primary btn-ui-sm" style={{ textDecoration: 'none', marginLeft: '0.25rem' }}>
                 Enter Arena
               </Link>
             </>
@@ -257,15 +255,18 @@ const Navbar = ({ theme, toggleTheme }) => {
             aria-controls="omni-mobile-nav"
             style={{
               display: 'none',
-              background: 'none',
-              border: 'none',
+              background: 'var(--surface-2)',
+              border: '1px solid var(--border)',
               color: 'var(--text-primary)',
               cursor: 'pointer',
-              padding: '0.35rem',
-              borderRadius: '6px'
+              width: '40px',
+              height: '40px',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '8px'
             }}
           >
-            {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
+            {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
         </div>
       </nav>

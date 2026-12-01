@@ -1,46 +1,48 @@
 import React, { forwardRef, useId } from 'react';
 
-const Input = forwardRef(({ label, error, id, className = '', style: externalStyle = {}, ...props }, ref) => {
-  const generatedId = useId();
-  const inputId = id || `input-${generatedId}`;
-  const errorId = error ? `error-${inputId}` : undefined;
+const Input = forwardRef(
+  ({ label, hint, error, id, className = '', style: externalStyle = {}, required, ...props }, ref) => {
+    const generatedId = useId();
+    const inputId = id || `input-${generatedId}`;
+    const errorId = error ? `error-${inputId}` : undefined;
+    const hintId = hint && !error ? `hint-${inputId}` : undefined;
 
-  const containerStyle = {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.4rem',
-    width: '100%',
-  };
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', width: '100%' }} className={className}>
+        {label && (
+          <label
+            htmlFor={inputId}
+            style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}
+          >
+            {label}
+            {required && <span style={{ color: 'var(--danger)', marginLeft: '0.2rem' }} aria-hidden="true">*</span>}
+          </label>
+        )}
+        <input
+          id={inputId}
+          ref={ref}
+          className={`input-ui ${error ? 'has-error' : ''}`.trim()}
+          style={externalStyle}
+          required={required}
+          aria-invalid={Boolean(error)}
+          aria-describedby={errorId || hintId}
+          {...props}
+        />
+        {error && (
+          <span id={errorId} role="alert" style={{ fontSize: '0.78rem', color: 'var(--danger)', marginTop: '0.1rem' }}>
+            {error}
+          </span>
+        )}
+        {!error && hint && (
+          <span id={hintId} style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
+            {hint}
+          </span>
+        )}
+      </div>
+    );
+  }
+);
 
-  const labelStyle = {
-    fontSize: '0.875rem',
-    fontWeight: '500',
-    color: 'var(--text-secondary)',
-  };
-
-  const errorStyle = {
-    fontSize: '0.75rem',
-    color: 'var(--error)',
-    marginTop: '0.2rem',
-  };
-
-  const inputClasses = `input-ui ${error ? 'has-error' : ''}`.trim();
-
-  return (
-    <div style={containerStyle} className={className}>
-      {label && <label htmlFor={inputId} style={labelStyle}>{label}</label>}
-      <input 
-        id={inputId}
-        ref={ref}
-        className={inputClasses}
-        style={externalStyle}
-        aria-invalid={Boolean(error)}
-        aria-describedby={errorId}
-        {...props} 
-      />
-      {error && <span id={errorId} role="alert" style={errorStyle}>{error}</span>}
-    </div>
-  );
-});
+Input.displayName = 'Input';
 
 export default Input;

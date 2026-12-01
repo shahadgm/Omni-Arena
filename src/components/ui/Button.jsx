@@ -1,13 +1,23 @@
 import React from 'react';
 
-const Button = ({ children, variant = 'primary', type = 'button', className = '', style = {}, disabled = false, ...props }) => {
+const Button = ({
+  children,
+  variant = 'primary',
+  size = 'md',
+  type = 'button',
+  className = '',
+  style = {},
+  disabled = false,
+  ...props
+}) => {
   const variantClass = `btn-ui-${variant}`;
-  const combinedClass = `btn-ui ${variantClass} ${className}`.trim();
+  const sizeClass = size === 'sm' ? 'btn-ui-sm' : size === 'lg' ? 'btn-ui-lg' : '';
+  const combinedClass = `btn-ui ${variantClass} ${sizeClass} ${className}`.trim();
 
   return (
-    <button 
+    <button
       type={type}
-      style={style} 
+      style={style}
       className={combinedClass}
       disabled={disabled}
       {...props}

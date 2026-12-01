@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import { SkeletonRows } from '../components/ui/Skeleton';
 import { dbService } from '../services/db';
 import { 
   generateCompetitionText, 
@@ -400,7 +401,13 @@ const CompetitionArena = () => {
     }
   }, isPractice);
   
-  if (sections.length === 0) return <div className="page-wrapper" style={{ paddingTop: '4rem', textAlign: 'center' }}>Loading Typing Arena...</div>;
+  if (sections.length === 0) {
+    return (
+      <div className="container" style={{ maxWidth: '820px', padding: '3rem 1rem' }}>
+        <Card padding="0"><SkeletonRows count={4} /></Card>
+      </div>
+    );
+  }
 
   // Active drill preset details
   const activePreset = getDrillPreset(drillMinutes);

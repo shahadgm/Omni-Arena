@@ -3,13 +3,16 @@ import { useNavigate, Link } from 'react-router-dom';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
+import EmptyState from '../../components/ui/EmptyState';
+import { SkeletonCardGrid, SkeletonRows } from '../../components/ui/Skeleton';
+import { toast } from '../../components/ui/Toast';
 import { ConfirmModal } from '../../components/ui/Modal';
 import { dbService, authService } from '../../services/db';
 import { 
   Plus, Users, Calendar, Keyboard, Edit, Trash2, 
-  RotateCcw, Square, MapPin, Hash, Lock, Search, Copy, Check, Eye, EyeOff, Filter,
-  MessageSquare, Star, Bug, Lightbulb, Ban, UserCheck, Clock, Shield, Settings,
-  Trophy, Globe, Link2, ArrowLeft
+  RotateCcw, Lock, Search, Copy, Check, Eye, EyeOff, Filter,
+  MessageSquare, Star, Bug, Lightbulb, Ban, UserCheck, Clock, Shield,
+  Trophy, Link2, ArrowLeft
 } from 'lucide-react';
 
 const AdminDashboard = () => {
@@ -230,6 +233,7 @@ const AdminDashboard = () => {
         try {
           await dbService.deleteTournament(id);
           setGenericConfirm(null);
+          toast.success(`Deleted tournament "${name}".`);
           fetchTournaments();
         } catch (err) {
           console.error("Failed to delete tournament:", err);
@@ -257,6 +261,7 @@ const AdminDashboard = () => {
         try {
           await dbService.resetLeaderboard(id);
           setGenericConfirm(null);
+          toast.success(`Leaderboard reset for "${name}".`);
         } catch (err) {
           console.error("Failed to reset leaderboard:", err);
           setGenericConfirm({
@@ -306,6 +311,7 @@ const AdminDashboard = () => {
     const ok = await copyToClipboard(code);
     if (ok) {
       setCopiedId(id);
+      toast.success(`Access code "${code}" copied.`);
       setTimeout(() => setCopiedId(null), 2000);
     } else {
       setGenericConfirm({
@@ -325,6 +331,7 @@ const AdminDashboard = () => {
     const ok = await copyToClipboard(link);
     if (ok) {
       setCopiedLinkId(id);
+      toast.success('Arena invite link copied.');
       setTimeout(() => setCopiedLinkId(null), 2000);
     } else {
       setGenericConfirm({
@@ -371,24 +378,10 @@ const AdminDashboard = () => {
           return;
         }
         await dbService.suspendUser(user.username, hours, actionReason);
-        setGenericConfirm({
-          title: "Account Suspended",
-          message: `User @${user.username} has been suspended for ${hours} hours.`,
-          confirmText: "Done",
-          cancelText: null,
-          variant: "primary",
-          onConfirm: () => setGenericConfirm(null)
-        });
+        toast.warning(`Suspended @${user.username} for ${hours}h.`);
       } else if (type === 'ban') {
         await dbService.banUser(user.username, actionReason);
-        setGenericConfirm({
-          title: "User Banned",
-          message: `User @${user.username} has been permanently banned.`,
-          confirmText: "Done",
-          cancelText: null,
-          variant: "danger",
-          onConfirm: () => setGenericConfirm(null)
-        });
+        toast.warning(`Banned @${user.username}.`);
       }
       setUserActionModal(null);
       fetchUsers();
@@ -417,6 +410,7 @@ const AdminDashboard = () => {
         try {
           await dbService.reactivateUser(username);
           setGenericConfirm(null);
+          toast.success(`Reactivated @${username}.`);
           fetchUsers();
         } catch (err) {
           console.error("Error reactivating user:", err);
@@ -444,6 +438,7 @@ const AdminDashboard = () => {
         try {
           await dbService.deleteUser(username);
           setGenericConfirm(null);
+          toast.success(`Deleted user @${username}.`);
           fetchUsers();
         } catch (err) {
           console.error("Error deleting user:", err);
@@ -551,8 +546,8 @@ const AdminDashboard = () => {
 
   if (checkingClaim) {
     return (
-      <div className="container" style={{ maxWidth: '480px', margin: '0 auto', paddingTop: '4rem', paddingBottom: '4rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-        Verifying administrator credentials...
+      <div className="container" style={{ maxWidth: '1040px', margin: '0 auto', paddingTop: '2.5rem', paddingBottom: '4rem' }}>
+        <SkeletonCardGrid count={2} />
       </div>
     );
   }
@@ -729,49 +724,26 @@ const AdminDashboard = () => {
       </div>
 
       {/* Main Navigation Tabs */}
-      <div style={{ 
-        display: 'flex', 
-        gap: '0.4rem', 
-        marginBottom: '2rem', 
-        background: 'var(--surface-2)', 
-        padding: '0.35rem', 
-        borderRadius: '10px', 
-        border: '1px solid var(--border)',
-        overflowX: 'auto',
-        scrollbarWidth: 'none'
-      }}>
+      <div className="segmented-tabs" style={{ marginBottom: '1.75rem', width: 'fit-content', maxWidth: '100%', overflowX: 'auto' }}>
         {mainTabs.map(tab => {
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                padding: '0.65rem 1.15rem',
-                borderRadius: '7px',
-                border: 'none',
-                background: isActive ? 'var(--primary)' : 'transparent',
-                color: isActive ? '#FFFFFF' : 'var(--text-secondary)',
-                fontWeight: '700',
-                fontSize: '0.9rem',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease'
-              }}
+              className={`segmented-tab${isActive ? ' is-active' : ''}`}
             >
               {tab.icon}
               <span>{tab.label}</span>
               <span style={{
-                fontSize: '0.75rem',
+                fontSize: '0.72rem',
                 padding: '0.1rem 0.45rem',
                 borderRadius: '12px',
-                background: isActive ? 'rgba(255, 255, 255, 0.25)' : 'var(--surface)',
+                background: isActive ? 'rgba(255, 255, 255, 0.24)' : 'var(--surface)',
                 color: isActive ? '#FFFFFF' : 'var(--text-tertiary)',
                 fontWeight: '700',
-                marginLeft: '0.15rem'
+                marginLeft: '0.1rem'
               }}>
                 {tab.badge}
               </span>
@@ -827,23 +799,14 @@ const AdminDashboard = () => {
 
           {/* Search & Status Filter Bar */}
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ position: 'relative', flex: '1', minWidth: '240px', maxWidth: '420px' }}>
-              <Search size={16} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-tertiary)' }} />
+            <div className="search-input-wrap" style={{ flex: '1', minWidth: '240px', maxWidth: '420px' }}>
+              <Search size={16} />
               <input 
                 type="text"
+                className="input-ui"
                 placeholder="Search tournament name, 6-digit PIN, host..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.65rem 0.85rem 0.65rem 2.4rem',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border)',
-                  background: 'var(--surface-2)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.875rem',
-                  outline: 'none'
-                }}
               />
             </div>
 
@@ -903,21 +866,19 @@ const AdminDashboard = () => {
                 </div>
 
                 {loading ? (
-                  <div style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                    Loading tournaments...
+                  <div style={{ padding: '1.25rem' }}>
+                    <SkeletonRows rows={5} />
                   </div>
                 ) : filteredTournaments.length === 0 ? (
-                  <div style={{ padding: '3.5rem 1.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                    <Calendar size={36} style={{ color: 'var(--text-tertiary)', margin: '0 auto 0.75rem', opacity: 0.6 }} />
-                    <p style={{ fontSize: '1.05rem', fontWeight: '700', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>
-                      No matching tournaments found
-                    </p>
-                    <p style={{ fontSize: '0.875rem', margin: 0 }}>
-                      {searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all'
-                        ? 'Try clearing your search terms or adjusting the format filter.' 
-                        : 'No tournaments have been created yet.'}
-                    </p>
-                  </div>
+                  <EmptyState
+                    icon={<Calendar size={30} />}
+                    title="No matching tournaments found"
+                    description={
+                      searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all'
+                        ? 'Try clearing your search terms or adjusting the format filter.'
+                        : 'No tournaments have been created yet.'
+                    }
+                  />
                 ) : (
                   <div>
                     {filteredTournaments.map((t, idx) => {
@@ -1107,19 +1068,16 @@ const AdminDashboard = () => {
             {/* Mobile Tournaments Cards View */}
             <div className="admin-mobile-cards" style={{ padding: '0.75rem' }}>
               {loading ? (
-                <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                  Loading tournaments...
+                <div style={{ padding: '0.5rem 0' }}>
+                  <SkeletonRows rows={4} />
                 </div>
               ) : filteredTournaments.length === 0 ? (
-                <div style={{ padding: '2rem 1rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                  <Calendar size={32} style={{ color: 'var(--text-tertiary)', margin: '0 auto 0.5rem', opacity: 0.6 }} />
-                  <p style={{ fontWeight: '700', fontSize: '0.95rem', color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
-                    No matching tournaments
-                  </p>
-                  <p style={{ fontSize: '0.8rem', margin: 0, color: 'var(--text-secondary)' }}>
-                    {searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all' ? 'Try adjusting filters.' : 'No tournaments created.'}
-                  </p>
-                </div>
+                <EmptyState
+                  icon={<Calendar size={28} />}
+                  title="No matching tournaments"
+                  description={searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all' ? 'Try adjusting filters.' : 'No tournaments created.'}
+                  padding="2rem 1rem"
+                />
               ) : (
                 filteredTournaments.map(t => {
                   const status = getStatus(t.startTime, t.endTime);
@@ -1357,23 +1315,14 @@ const AdminDashboard = () => {
 
             {/* Search & Status Filters */}
             <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ position: 'relative', flex: '1', minWidth: '240px', maxWidth: '380px' }}>
-                <Search size={16} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-tertiary)' }} />
+              <div className="search-input-wrap" style={{ flex: '1', minWidth: '240px', maxWidth: '380px' }}>
+                <Search size={16} />
                 <input 
                   type="text"
+                  className="input-ui"
                   placeholder="Search user by username or display name..."
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '0.65rem 0.85rem 0.65rem 2.4rem',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border)',
-                    background: 'var(--surface-2)',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.875rem',
-                    outline: 'none'
-                  }}
                 />
               </div>
 
@@ -1432,19 +1381,15 @@ const AdminDashboard = () => {
                   </div>
 
                   {userLoading ? (
-                    <div style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                      Loading registered users...
+                    <div style={{ padding: '1.25rem' }}>
+                      <SkeletonRows rows={5} />
                     </div>
                   ) : filteredUsers.length === 0 ? (
-                    <div style={{ padding: '3.5rem 1.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                      <Users size={36} style={{ color: 'var(--text-tertiary)', margin: '0 auto 0.75rem', opacity: 0.6 }} />
-                      <p style={{ fontSize: '1.05rem', fontWeight: '700', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>
-                        No matching users found
-                      </p>
-                      <p style={{ fontSize: '0.875rem', margin: 0 }}>
-                        {userSearch || userStatusFilter !== 'all' ? 'Try adjusting your search query or filter.' : 'No registered users found.'}
-                      </p>
-                    </div>
+                    <EmptyState
+                      icon={<Users size={30} />}
+                      title="No matching users found"
+                      description={userSearch || userStatusFilter !== 'all' ? 'Try adjusting your search query or filter.' : 'No registered users found.'}
+                    />
                   ) : (
                     <div>
                       {filteredUsers.map((u, idx) => {
@@ -1868,23 +1813,14 @@ const AdminDashboard = () => {
 
           {/* Search & Filter Bar */}
           <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ position: 'relative', flex: '1', minWidth: '240px', maxWidth: '380px' }}>
-              <Search size={16} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-tertiary)' }} />
+            <div className="search-input-wrap" style={{ flex: '1', minWidth: '240px', maxWidth: '380px' }}>
+              <Search size={16} />
               <input 
                 type="text"
+                className="input-ui"
                 placeholder="Search feedback message, user, or category..."
                 value={feedbackSearch}
                 onChange={(e) => setFeedbackSearch(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.65rem 0.85rem 0.65rem 2.4rem',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border)',
-                  background: 'var(--surface-2)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.875rem',
-                  outline: 'none'
-                }}
               />
             </div>
 
@@ -1921,9 +1857,9 @@ const AdminDashboard = () => {
 
           {/* Feedback Items Grid */}
           {feedbackLoading ? (
-            <div style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              Loading feedback submissions...
-            </div>
+            <Card padding="1.25rem">
+              <SkeletonRows rows={4} />
+            </Card>
           ) : (() => {
             const filteredFeedback = feedbackList.filter(fb => {
               if (feedbackTypeFilter !== 'all' && fb.type !== feedbackTypeFilter) {
@@ -1942,13 +1878,13 @@ const AdminDashboard = () => {
 
             if (filteredFeedback.length === 0) {
               return (
-                <div style={{ padding: '3.5rem 1.5rem', textAlign: 'center', color: 'var(--text-secondary)', background: 'var(--surface)', borderRadius: '12px', border: '1px solid var(--border)' }}>
-                  <MessageSquare size={36} style={{ color: 'var(--text-tertiary)', margin: '0 auto 0.75rem', opacity: 0.6 }} />
-                  <p style={{ fontSize: '1.05rem', fontWeight: '700', marginBottom: '0.35rem', color: 'var(--text-primary)' }}>No feedback items found</p>
-                  <p style={{ fontSize: '0.875rem', margin: 0 }}>
-                    {feedbackSearch || feedbackTypeFilter !== 'all' ? 'Try adjusting your search terms or filter.' : 'No community feedback submitted yet.'}
-                  </p>
-                </div>
+                <Card padding="0">
+                  <EmptyState
+                    icon={<MessageSquare size={30} />}
+                    title="No feedback items found"
+                    description={feedbackSearch || feedbackTypeFilter !== 'all' ? 'Try adjusting your search terms or filter.' : 'No community feedback submitted yet.'}
+                  />
+                </Card>
               );
             }
 

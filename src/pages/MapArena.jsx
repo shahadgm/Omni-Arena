@@ -714,16 +714,20 @@ const MapArena = () => {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <button
+            type="button"
             onClick={toggleSound}
+            aria-label={isMuted ? 'Unmute game sound' : 'Mute game sound'}
             style={{
               background: 'var(--surface-2)',
               border: '1px solid var(--border)',
               borderRadius: '8px',
-              padding: '0.4rem',
+              width: '38px',
+              height: '38px',
               color: 'var(--text-secondary)',
               cursor: 'pointer',
               display: 'flex',
-              alignItems: 'center'
+              alignItems: 'center',
+              justifyContent: 'center'
             }}
             title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
           >
@@ -731,16 +735,20 @@ const MapArena = () => {
           </button>
 
           <button
+            type="button"
             onClick={toggleFullscreen}
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
             style={{
               background: 'var(--surface-2)',
               border: '1px solid var(--border)',
               borderRadius: '8px',
-              padding: '0.4rem',
+              width: '38px',
+              height: '38px',
               color: 'var(--text-secondary)',
               cursor: 'pointer',
               display: 'flex',
-              alignItems: 'center'
+              alignItems: 'center',
+              justifyContent: 'center'
             }}
             title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
           >

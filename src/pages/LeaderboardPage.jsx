@@ -4,6 +4,8 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import { ConfirmModal } from '../components/ui/Modal';
+import { SkeletonCardGrid, SkeletonRows } from '../components/ui/Skeleton';
+import EmptyState from '../components/ui/EmptyState';
 import { dbService, authService } from '../services/db';
 import { 
   Trophy, ArrowLeft, RotateCcw, Search, Award, Eye, EyeOff, Lock, Crown,
@@ -387,27 +389,19 @@ const LeaderboardPage = () => {
 
         {/* Filter & Search Bar */}
         <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.75rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ position: 'relative', flex: '1', minWidth: '240px', maxWidth: '380px' }}>
-            <Search size={16} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-tertiary)' }} />
+          <div className="search-input-wrap" style={{ maxWidth: '380px' }}>
+            <Search size={16} />
             <input 
               type="text"
+              className="input-ui"
+              aria-label="Search competitions or practice standings"
               placeholder="Search tournament name, discipline, or host..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '0.65rem 0.85rem 0.65rem 2.4rem',
-                borderRadius: '8px',
-                border: '1px solid var(--border)',
-                background: 'var(--surface-2)',
-                color: 'var(--text-primary)',
-                fontSize: '0.875rem',
-                outline: 'none'
-              }}
             />
           </div>
 
-          <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', paddingBottom: '0.25rem', scrollbarWidth: 'none' }}>
+          <div className="segmented-tabs" role="tablist" aria-label="Filter leaderboards by discipline">
             {[
               { id: 'all', label: 'All' },
               { id: 'typing', label: 'Typing' },
@@ -418,18 +412,12 @@ const LeaderboardPage = () => {
             ].map(f => (
               <button
                 key={f.id}
+                type="button"
+                role="tab"
+                aria-selected={dirCategoryFilter === f.id}
                 onClick={() => setDirCategoryFilter(f.id)}
-                style={{
-                  padding: '0.4rem 0.8rem',
-                  borderRadius: '6px',
-                  border: dirCategoryFilter === f.id ? '1px solid var(--primary)' : '1px solid var(--border)',
-                  background: dirCategoryFilter === f.id ? 'var(--primary)' : 'var(--surface-2)',
-                  color: dirCategoryFilter === f.id ? '#FFFFFF' : 'var(--text-secondary)',
-                  fontSize: '0.8rem',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap'
-                }}
+                className={`segmented-tab ${dirCategoryFilter === f.id ? 'is-active' : ''}`}
+                style={{ minHeight: '36px', padding: '0.38rem 0.8rem', fontSize: '0.82rem' }}
               >
                 {f.label}
               </button>
@@ -444,11 +432,20 @@ const LeaderboardPage = () => {
           </h2>
 
           {loading ? (
-            <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading competition leaderboards...</div>
+            <SkeletonCardGrid count={3} minWidth="280px" />
           ) : filteredTourneys.length === 0 ? (
-            <Card padding="2rem" style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>
-              No tournaments matching your search filter.
-            </Card>
+            <EmptyState
+              icon={<Trophy size={26} />}
+              title="No matching tournaments"
+              description="Try clearing your search or choosing another discipline filter."
+              actions={
+                (searchQuery || dirCategoryFilter !== 'all') && (
+                  <Button variant="secondary" size="sm" onClick={() => { setSearchQuery(''); setDirCategoryFilter('all'); }}>
+                    Clear Filters
+                  </Button>
+                )
+              }
+            />
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '1rem' }}>
               {filteredTourneys.map(t => (
@@ -590,43 +587,24 @@ const LeaderboardPage = () => {
 
       {/* Organizer Controls Tab Bar */}
       {!id.startsWith('practice-') && isManager && (
-        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => setActiveTab('standings')}
-              style={{
-                padding: '0.45rem 0.9rem',
-                background: activeTab === 'standings' ? 'var(--surface-2)' : 'transparent',
-                border: '1px solid ' + (activeTab === 'standings' ? 'var(--border)' : 'transparent'),
-                borderRadius: '8px',
-                color: activeTab === 'standings' ? 'var(--text-primary)' : 'var(--text-secondary)',
-                fontWeight: '700',
-                cursor: 'pointer',
-                fontSize: '0.85rem'
-              }}
-            >
-              🏆 Standings Table
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('manage')}
-              style={{
-                padding: '0.45rem 0.9rem',
-                background: activeTab === 'manage' ? 'var(--surface-2)' : 'transparent',
-                border: '1px solid ' + (activeTab === 'manage' ? 'var(--border)' : 'transparent'),
-                borderRadius: '8px',
-                color: activeTab === 'manage' ? 'var(--text-primary)' : 'var(--text-secondary)',
-                fontWeight: '700',
-                cursor: 'pointer',
-                fontSize: '0.85rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem'
-              }}
-            >
-              <RotateCcw size={14} /> Retake Control
-            </button>
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.75rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div className="segmented-tabs">
+              <button
+                type="button"
+                onClick={() => setActiveTab('standings')}
+                className={`segmented-tab${activeTab === 'standings' ? ' is-active' : ''}`}
+              >
+                <Trophy size={14} /> Standings Table
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('manage')}
+                className={`segmented-tab${activeTab === 'manage' ? ' is-active' : ''}`}
+              >
+                <RotateCcw size={14} /> Retake Control
+              </button>
+            </div>
             <button
               type="button"
               onClick={handleToggleHideLeaderboard}
@@ -866,13 +844,16 @@ const LeaderboardPage = () => {
               <Card padding="0">
                 {/* Search Header Bar */}
                 <div style={{ padding: '0.85rem 1.25rem', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-                  <div style={{ position: 'relative', width: '100%', maxWidth: '320px' }}>
-                    <Search size={15} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-tertiary)' }} />
-                    <Input 
+                  <div className="search-input-wrap" style={{ maxWidth: '320px' }}>
+                    <Search size={15} />
+                    <input 
+                      type="text"
+                      className="input-ui"
+                      aria-label="Search leaderboard candidates"
                       placeholder="Search candidate name or ID..."
                       value={searchQuery}
                       onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-                      style={{ paddingLeft: '2.25rem', padding: '0.5rem 0.75rem 0.5rem 2.25rem', fontSize: '0.85rem' }}
+                      style={{ paddingTop: '0.5rem', paddingBottom: '0.5rem', fontSize: '0.85rem' }}
                     />
                   </div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
@@ -881,9 +862,9 @@ const LeaderboardPage = () => {
                 </div>
 
                 {loading ? (
-                  <div style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading leaderboard scores...</div>
+                  <SkeletonRows count={6} />
                 ) : filtered.length === 0 ? (
-                  <div style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                  <div style={{ padding: '3rem 1.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
                     {searchQuery ? `No candidates found matching "${searchQuery}".` : 'No scores recorded yet. Be the first to compete!'}
                   </div>
                 ) : (

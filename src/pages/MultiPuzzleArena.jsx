@@ -4,6 +4,7 @@ import { dbService } from '../services/db';
 import { generateNonogram, generateShikaku, generateSudoku, solveSudoku, generateClues } from '../utils/puzzleGenerators';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import { SkeletonCardGrid } from '../components/ui/Skeleton';
 import { Trophy, RotateCcw, Home, Award } from 'lucide-react';
 import { useAntiCheat } from '../hooks/useAntiCheat';
 
@@ -242,7 +243,13 @@ const MultiPuzzleArena = () => {
     }
   }, isPractice);
 
-  if (loading) return <div className="page-wrapper">Loading Puzzles...</div>;
+  if (loading) {
+    return (
+      <div className="container" style={{ maxWidth: '720px', padding: '3rem 1rem' }}>
+        <SkeletonCardGrid count={1} minWidth="280px" />
+      </div>
+    );
+  }
 
   if (completed) {
     return (

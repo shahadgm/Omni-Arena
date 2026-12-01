@@ -133,25 +133,13 @@ const FeedbackPage = () => {
 
       {/* Header */}
       <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
-        <div style={{ 
-          display: 'inline-flex', 
-          alignItems: 'center', 
-          gap: '0.5rem', 
-          padding: '0.35rem 0.85rem', 
-          borderRadius: '20px', 
-          background: 'var(--surface-2)', 
-          border: '1px solid var(--border)',
-          fontSize: '0.85rem',
-          color: 'var(--primary-text)',
-          marginBottom: '0.75rem',
-          fontWeight: '600'
-        }}>
+        <span className="eyebrow-pill" style={{ marginBottom: '0.75rem' }}>
           <MessageSquare size={14} /> Community & Support
-        </div>
-        <h1 style={{ fontSize: '2.25rem', fontWeight: '800', margin: 0, letterSpacing: '-0.02em', color: 'var(--text)' }}>
+        </span>
+        <h1 className="page-title" style={{ margin: '0.25rem auto 0', textAlign: 'center' }}>
           Help Shape <span className="text-gradient">OmniArena</span>
         </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', marginTop: '0.5rem', maxWidth: '580px', margin: '0.5rem auto 0', lineHeight: 1.5 }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '1.02rem', maxWidth: '580px', margin: '0.6rem auto 0', lineHeight: 1.55 }}>
           Encountered a bug, have an idea for a new game mode, or want to leave a review? We read every submission.
         </p>
       </div>
@@ -324,7 +312,7 @@ const FeedbackPage = () => {
                     id="feedback-category"
                     value={category}
                     onChange={e => setCategory(e.target.value)}
-                    className="input-ui"
+                    className="select-ui"
                   >
                     {(feedbackType === 'bug' ? bugCategories : suggestionCategories).map(cat => (
                       <option key={cat.id} value={cat.id}>
@@ -373,11 +361,7 @@ const FeedbackPage = () => {
                   }
                   value={message}
                   onChange={e => setMessage(e.target.value)}
-                  className="input-ui"
-                  style={{
-                    resize: 'vertical',
-                    lineHeight: '1.5'
-                  }}
+                  className="textarea-ui"
                 />
               </div>
 

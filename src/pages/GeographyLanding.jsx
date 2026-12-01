@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import { toast } from '../components/ui/Toast';
 import {
   MapPin, Globe, Compass, Mountain, Waves, Sun, Trees,
   Landmark, Trophy, ChevronRight, Zap, Shield, Eye
@@ -10,14 +11,24 @@ import { sessionService } from '../services/session';
 
 const GeographyLanding = () => {
   const navigate = useNavigate();
+  const [starting, setStarting] = useState(false);
 
-  const startPlaying = (targetPath = '/arena/practice-map') => {
-    const isLoggedIn = sessionService.isAuthenticated();
-    if (!isLoggedIn) {
-      const finalName = `Explorer-${Math.floor(1000 + Math.random() * 9000)}`;
-      sessionService.setGuestContestant(finalName);
+  const startPlaying = async (targetPath = '/arena/practice-map') => {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const isLoggedIn = sessionService.isAuthenticated();
+      if (!isLoggedIn) {
+        const { authService } = await import('../services/db');
+        const finalName = `Explorer-${Math.floor(1000 + Math.random() * 9000)}`;
+        await authService.setGuestContestant(finalName);
+      }
+      navigate(targetPath);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to start map session.');
+    } finally {
+      setStarting(false);
     }
-    navigate(targetPath);
   };
 
   return (

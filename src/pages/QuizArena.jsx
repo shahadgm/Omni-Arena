@@ -362,18 +362,30 @@ const QuizArena = () => {
       onPaste={e => e.preventDefault()}
       onContextMenu={e => e.preventDefault()}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
-        <h1 style={{ fontSize: '1.65rem', margin: 0, fontFamily: 'var(--font-display)' }}>Quiz Arena</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.75rem' }}>
+        <h1 style={{ fontSize: '1.55rem', margin: 0, fontFamily: 'var(--font-display)' }}>Quiz Arena</h1>
         <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--glass-bg)', padding: '0.4rem 0.8rem', borderRadius: '20px', border: '1px solid var(--glass-border)' }}>
-            <Target size={18} className="text-gradient" /> Q {currentQuestionIdx + 1} of {tournament.quizQuestions.length}
+          <div className="font-mono-numbers" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', background: 'var(--glass-bg)', padding: '0.4rem 0.85rem', borderRadius: '8px', border: '1px solid var(--glass-border)', fontWeight: '700', fontSize: '0.88rem' }}>
+            <Target size={16} color="var(--disc-quiz)" /> Q {currentQuestionIdx + 1} / {tournament.quizQuestions.length}
           </div>
           {timeLeft !== null && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--surface-2)', padding: '0.4rem 0.85rem', borderRadius: '20px', border: '1px solid var(--border)', color: timeLeft < 10 && timeLeft > 0 ? 'var(--danger)' : 'inherit' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', background: timeLeft < 10 && timeLeft > 0 ? 'var(--danger-bg)' : 'var(--surface-2)', padding: '0.4rem 0.85rem', borderRadius: '8px', border: `1px solid ${timeLeft < 10 && timeLeft > 0 ? 'var(--danger-border)' : 'var(--border)'}`, color: timeLeft < 10 && timeLeft > 0 ? 'var(--danger)' : 'var(--text-primary)', minWidth: '76px', justifyContent: 'center' }}>
               <Clock size={16} /> <span className="font-mono-numbers" style={{ fontWeight: '700' }}>{timeLeft}s</span>
             </div>
           )}
         </div>
+      </div>
+
+      {/* Question Progress Track */}
+      <div style={{ width: '100%', height: '6px', background: 'var(--surface-2)', borderRadius: '999px', overflow: 'hidden', marginBottom: '1rem', border: '1px solid var(--border)' }} aria-hidden="true">
+        <div
+          style={{
+            width: `${Math.round(((currentQuestionIdx + 1) / tournament.quizQuestions.length) * 100)}%`,
+            height: '100%',
+            background: 'var(--disc-quiz)',
+            transition: 'width 0.25s ease'
+          }}
+        />
       </div>
 
       <Card style={{ marginBottom: '1rem', padding: '1.5rem', flex: 1, display: 'flex', flexDirection: 'column' }}>

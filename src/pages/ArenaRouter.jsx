@@ -5,7 +5,8 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import { AlertModal } from '../components/ui/Modal';
-import { Lock, Key, AlertCircle, Clock, Maximize2, Minimize2 } from 'lucide-react';
+import { SkeletonCardGrid } from '../components/ui/Skeleton';
+import { Lock, Clock, Maximize2, Minimize2, ShieldAlert, Info } from 'lucide-react';
 import { TYPING_DRILL_PRESETS, parseDrillParams } from '../utils/typingDrills';
 
 const CompetitionArena = lazy(() => import('./CompetitionArena'));
@@ -309,25 +310,66 @@ const ArenaRouter = () => {
     );
   }
 
-  if (!gameType) return <div className="page-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>Loading...</div>;
+  if (!gameType) {
+    return (
+      <div className="container" style={{ maxWidth: '520px', padding: '3rem 1rem' }}>
+        <SkeletonCardGrid count={1} minWidth="280px" />
+      </div>
+    );
+  }
   
   if (!hasStarted) {
     const isPractice = id.startsWith('practice-');
+    const instructionsMap = {
+      typing: 'Type the displayed passage accurately. Speed (Net WPM) and accuracy update in real time.',
+      quiz: 'Answer each timed question before moving to the next. Once submitted, answers lock automatically.',
+      map: 'Click directly on the interactive vector map or choose the matching region name for each prompt.',
+      crossword: 'Select any cell or clue in the Across / Down list to navigate and fill intersecting words.',
+      'logic-puzzle': 'Solve each grid using deduction rules. Completed puzzles auto-advance cleanly to the final round.',
+      nonogram: 'Shade cells matching each row and column clue count.',
+      shikaku: 'Divide the grid into non-overlapping rectangles matching each numbered area.',
+      sudoku: 'Fill every row, column, and 3x3 box with digits 1–9 without repeating.'
+    };
+    const arenaGuide = instructionsMap[gameType] || instructionsMap.typing;
     return (
-      <div className="container" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '70vh' }}>
-        <Card style={{ padding: '2.5rem 2rem', textAlign: 'center', maxWidth: '480px', width: '100%' }}>
-          <h2 style={{ fontSize: '1.75rem', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-            Ready to begin?
-          </h2>
-          <div style={{ display: 'inline-block', padding: '0.25rem 0.75rem', borderRadius: '20px', background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: '0.85rem', fontWeight: '600', color: 'var(--primary-text)', margin: '0 auto 1.25rem' }}>
-            {(gameType || 'competition').toUpperCase()}
+      <div className="container" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '72vh', padding: '1.5rem 1rem' }}>
+        <Card style={{ padding: '2.25rem 1.75rem', textAlign: 'center', maxWidth: '520px', width: '100%', boxShadow: 'var(--shadow-md)' }}>
+          <div style={{ marginBottom: '0.25rem' }}>
+            <span className="badge-disc badge-disc-typing" style={{ marginBottom: '0.65rem' }}>
+              {(gameType || 'competition').toUpperCase()}
+            </span>
+            <h1 className="page-title" style={{ fontSize: 'clamp(1.45rem, 3vw, 1.85rem)', marginTop: '0.35rem' }}>
+              {tournamentName}
+            </h1>
           </div>
-          <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '1rem', lineHeight: '1.6' }}>
-            You are about to enter <strong>{tournamentName}</strong>.
-          </p>
+
+          <div style={{
+            padding: '0.95rem 1.1rem',
+            background: 'var(--surface-2)',
+            border: '1px solid var(--border)',
+            borderRadius: '10px',
+            textAlign: 'left',
+            fontSize: '0.88rem',
+            color: 'var(--text-secondary)',
+            display: 'flex',
+            gap: '0.65rem',
+            alignItems: 'flex-start',
+            lineHeight: 1.5
+          }}>
+            <Info size={18} color="var(--primary-text)" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <strong style={{ color: 'var(--text-primary)', display: 'block', marginBottom: '0.2rem' }}>How to Play</strong>
+              {arenaGuide}
+              {!isPractice && tournamentObj?.timeLimit > 0 && (
+                <div style={{ marginTop: '0.35rem', color: 'var(--primary-text)', fontWeight: '600' }}>
+                  Time Limit: {tournamentObj.timeLimit} minutes
+                </div>
+              )}
+            </div>
+          </div>
 
           {isPractice && gameType === 'typing' && (
-            <div style={{ marginBottom: '1.25rem', textAlign: 'left', background: 'var(--surface-2)', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
+            <div style={{ textAlign: 'left', background: 'var(--surface-2)', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                 <Clock size={15} color="var(--primary)" /> Drill Duration:
               </div>
@@ -344,13 +386,13 @@ const ArenaRouter = () => {
                         setSearchParams({ duration: preset.durationMinutes.toString() });
                       }}
                       style={{
-                        padding: '0.35rem 0.65rem',
+                        padding: '0.38rem 0.68rem',
                         borderRadius: '8px',
                         fontSize: '0.8rem',
                         fontWeight: isCurrent ? '700' : '500',
-                        background: isCurrent ? 'var(--primary)' : 'var(--surface)',
+                        background: isCurrent ? 'var(--primary-solid)' : 'var(--surface)',
                         color: isCurrent ? '#ffffff' : 'var(--text-secondary)',
-                        border: isCurrent ? '1px solid var(--primary)' : '1px solid var(--border)',
+                        border: isCurrent ? '1px solid var(--primary-solid)' : '1px solid var(--border)',
                         cursor: 'pointer',
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -366,17 +408,18 @@ const ArenaRouter = () => {
           )}
 
           {isPractice ? (
-            <div style={{ padding: '0.85rem 1rem', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '8px', color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1.5rem', textAlign: 'left' }}>
-              🎯 <strong>Practice Mode:</strong> No anti-cheat or disqualification rules apply. Take your time to train and explore.
+            <div style={{ padding: '0.85rem 1rem', background: 'color-mix(in srgb, var(--success) 10%, transparent)', border: '1px solid color-mix(in srgb, var(--success) 28%, transparent)', borderRadius: '8px', color: 'var(--success)', fontSize: '0.86rem', textAlign: 'left', fontWeight: '500' }}>
+              <strong>Practice Mode:</strong> No anti-cheat lockout applies. Experiment and train freely.
             </div>
           ) : (
-            <div style={{ padding: '0.85rem 1rem', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.3)', borderRadius: '8px', color: 'var(--warning)', fontSize: '0.85rem', marginBottom: '1.5rem', textAlign: 'left' }}>
-              ⚠️ <strong>Competition Rules:</strong> Full screen is required. Exiting fullscreen or switching tabs will automatically lock and submit your attempt.
+            <div style={{ padding: '0.85rem 1rem', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', borderRadius: '8px', color: 'var(--warning)', fontSize: '0.85rem', textAlign: 'left', display: 'flex', gap: '0.55rem', alignItems: 'flex-start' }}>
+              <ShieldAlert size={17} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span><strong>Competition Rules:</strong> Full screen is required on desktop. Switching tabs or refreshing locks and submits your attempt.</span>
             </div>
           )}
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <Button onClick={handleStart} disabled={isStarting} style={{ fontSize: '1.05rem', padding: '0.85rem', width: '100%' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem', marginTop: '0.25rem' }}>
+            <Button onClick={handleStart} disabled={isStarting} size="lg" style={{ width: '100%' }}>
               {isStarting ? 'Starting Match...' : (isPractice ? 'Start Practice' : 'Enter Full Screen & Start')}
             </Button>
             <Button variant="secondary" onClick={() => navigate('/dashboard')} style={{ width: '100%' }}>

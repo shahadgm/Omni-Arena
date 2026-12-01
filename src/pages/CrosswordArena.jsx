@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { ConfirmModal } from '../components/ui/Modal';
+import { SkeletonRows } from '../components/ui/Skeleton';
 import { dbService, authService } from '../services/db';
 import { useAntiCheat } from '../hooks/useAntiCheat';
 import { Sparkles, Clock } from 'lucide-react';
@@ -362,7 +363,13 @@ const CrosswordArena = () => {
     if (!isFinished && !isSubmitting.current) handleSubmit(true); // Call with force = true
   }, id.startsWith('practice-'));
 
-  if (!tournament || grid.length === 0) return <div className="container" style={{ padding: '2rem', textAlign: 'center' }}>Loading Crossword Arena...</div>;
+  if (!tournament || grid.length === 0) {
+    return (
+      <div className="container" style={{ maxWidth: '820px', padding: '3rem 1rem' }}>
+        <Card padding="0"><SkeletonRows count={4} /></Card>
+      </div>
+    );
+  }
 
   const activeClueObj = activeWord ? clues[activeWord.orientation]?.find(w => w.position === activeWord.position) : null;
   const isPracticeMode = id.startsWith('practice-');

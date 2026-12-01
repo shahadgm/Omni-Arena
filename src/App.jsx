@@ -4,6 +4,8 @@ import Navbar from './components/Navbar';
 import RouteSEO from './components/RouteSEO';
 import Footer from './components/Footer';
 import ErrorBoundary from './components/ErrorBoundary';
+import { ToastContainer } from './components/ui/Toast';
+import { SkeletonCardGrid } from './components/ui/Skeleton';
 import LandingPage from './pages/LandingPage';
 import { sessionService } from './services/session';
 
@@ -37,8 +39,8 @@ const TypingLanding = lazyWithRetry(() => import('./pages/TypingLanding'));
 const PuzzlesLanding = lazyWithRetry(() => import('./pages/PuzzlesLanding'));
 
 const PageLoader = () => (
-  <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh', color: 'var(--text-secondary)' }}>
-    Loading Omni Arena...
+  <div className="container" style={{ maxWidth: '1040px', padding: '2.5rem 1rem' }}>
+    <SkeletonCardGrid count={3} minWidth="260px" />
   </div>
 );
 
@@ -72,10 +74,11 @@ const AppContent = ({ theme, toggleTheme }) => {
 
   return (
     <>
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <RouteSEO />
       <Navbar theme={theme} toggleTheme={toggleTheme} />
       <div className="page-wrapper" style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 64px)' }}>
-        <main style={{ flex: 1, width: '100%' }}>
+        <main id="main-content" tabIndex={-1} style={{ flex: 1, width: '100%', outline: 'none' }}>
           <ErrorBoundary>
             <Suspense fallback={<PageLoader />}>
               <Routes>
@@ -105,6 +108,7 @@ const AppContent = ({ theme, toggleTheme }) => {
         </main>
         {!isLiveMatch && <Footer />}
       </div>
+      <ToastContainer />
     </>
   );
 };
