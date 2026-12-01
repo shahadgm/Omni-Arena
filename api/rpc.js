@@ -1,5 +1,3 @@
-import { handlers, verifyBearerAuth, ApiError } from './_lib/handlers.js';
-
 function getCorsOrigin(origin) {
   if (!origin) return 'https://omni-arena.vercel.app';
   if (
@@ -28,10 +26,20 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: { code: 'method-not-allowed', message: 'Method not allowed.' } });
   }
 
+  let ApiErrorClass = null;
   try {
+    const { handlers, verifyBearerAuth, ApiError } = await import('./_lib/handlers.js');
+    ApiErrorClass = ApiError;
+
     let body = req.body;
     if (typeof body === 'string') {
       body = JSON.parse(body);
+    } else if (!body && typeof req.on === 'function') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      if (chunks.length > 0) {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      }
     }
     const action = body?.action;
     const data = body?.data || {};
@@ -48,7 +56,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ ok: true, result });
   } catch (err) {
-    if (err instanceof ApiError) {
+    if (ApiErrorClass && err instanceof ApiErrorClass) {
       return res.status(err.statusCode || 400).json({
         ok: false,
         error: { code: err.code, message: err.message }
@@ -57,7 +65,7 @@ export default async function handler(req, res) {
     console.error('Vercel RPC Error:', err);
     return res.status(500).json({
       ok: false,
-      error: { code: 'internal', message: err?.message || 'Internal server error.' }
+      error: { code: err?.code || 'internal', message: err?.message || 'Internal server error.' }
     });
   }
 }

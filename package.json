@@ -16,7 +16,7 @@
     "d3-selection": "^3.0.0",
     "d3-zoom": "^3.0.0",
     "firebase": "^12.19.0",
-    "firebase-admin": "^14.5.0",
+    "firebase-admin": "^13.10.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.46.0",
     "react": "^19.2.8",

@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/rpc.js": {
+      "includeFiles": "api/_lib/**"
+    }
+  },
   "headers": [
     {
       "source": "/assets/(.*)",
