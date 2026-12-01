@@ -29,14 +29,14 @@ export function scoreTypingSubmission(tournament, submission, serverElapsedSec) 
     ? tournament.customText
     : null;
 
-  const clientElapsedSec = Math.max(1, Number(submission?.timeElapsedSecs) || 0);
-  const limitSecs = tournament?.timeLimit > 0 ? tournament.timeLimit * 60 : 3600;
+  const clientElapsedSec = clamp(Math.round(Number(submission?.timeElapsedSecs) || 0), 2, 86400);
   const effectiveSecs = serverElapsedSec > 0
-    ? Math.max(serverElapsedSec, Math.min(clientElapsedSec, limitSecs + 30))
-    : Math.max(2, clientElapsedSec);
+    ? Math.max(1, serverElapsedSec)
+    : clientElapsedSec;
   const timeMins = Math.max(effectiveSecs / 60, 0.05);
 
-  if (sections && Array.isArray(submission?.sectionInputs)) {
+  if (sections) {
+    const rawInputs = Array.isArray(submission?.sectionInputs) ? submission.sectionInputs : [];
     let totalScore = 0;
     let totalErrs = 0;
     let totalChars = 0;
@@ -45,8 +45,8 @@ export function scoreTypingSubmission(tournament, submission, serverElapsedSec) 
 
     sections.forEach((sec, idx) => {
       const target = typeof sec.text === 'string' ? sec.text : '';
-      const rawInput = typeof submission.sectionInputs[idx] === 'string'
-        ? submission.sectionInputs[idx].slice(0, target.length + 250)
+      const rawInput = typeof rawInputs[idx] === 'string'
+        ? rawInputs[idx].slice(0, target.length + 250)
         : '';
 
       const secChars = rawInput.length;
@@ -282,8 +282,8 @@ export function scoreCrosswordSubmission(tournament, secretDoc, submission, serv
   const totalWords = layout.result.length || 1;
   const accuracy = total > 0 ? Math.round((correctLetters / total) * 100) : 0;
   const progress = Math.round((correctWords / totalWords) * 100);
-  const clientSecs = Math.max(1, Math.round(Number(submission?.timeElapsed) || 0));
-  const timeElapsed = serverElapsedSec > 0 ? Math.max(serverElapsedSec, clientSecs) : clientSecs;
+  const clientSecs = clamp(Math.round(Number(submission?.timeElapsed) || 0), 1, 86400);
+  const timeElapsed = serverElapsedSec > 0 ? Math.max(1, serverElapsedSec) : clientSecs;
   const score = correctWords > 0 ? Math.max(1, (correctWords * 100000) - timeElapsed) : 0;
 
   return {
@@ -332,8 +332,8 @@ export function scoreMapSubmission(tournament, submission, serverElapsedSec) {
     });
   });
 
-  const clientSecs = Math.max(1, Math.round(Number(submission?.timeElapsed) || 0));
-  const timeElapsed = serverElapsedSec > 0 ? Math.max(serverElapsedSec, clientSecs) : clientSecs;
+  const clientSecs = clamp(Math.round(Number(submission?.timeElapsed) || 0), 1, 86400);
+  const timeElapsed = serverElapsedSec > 0 ? Math.max(1, serverElapsedSec) : clientSecs;
   const score = clamp(validOkCount, 0, expectedTotal);
   const accuracy = Math.round((score / Math.max(expectedTotal, 1)) * 100);
 
@@ -368,8 +368,8 @@ export function scoreLogicPuzzleSubmission(tournament, submission, serverElapsed
     time: clamp(Math.round(Number(p?.time) || 0), 0, 86400)
   }));
 
-  const clientSecs = Math.max(1, Math.round(Number(submission?.timeElapsed) || 0));
-  const timeElapsed = serverElapsedSec > 0 ? Math.max(serverElapsedSec, clientSecs) : clientSecs;
+  const clientSecs = clamp(Math.round(Number(submission?.timeElapsed) || 0), 1, 86400);
+  const timeElapsed = serverElapsedSec > 0 ? Math.max(1, serverElapsedSec) : clientSecs;
 
   let avgPoints = 0;
   let avgAccuracy = 0;
@@ -377,9 +377,6 @@ export function scoreLogicPuzzleSubmission(tournament, submission, serverElapsed
   if (sanitizedPuzzles.length > 0) {
     avgPoints = Math.round(sanitizedPuzzles.reduce((s, p) => s + p.points, 0) / expectedCount);
     avgAccuracy = Math.round(sanitizedPuzzles.reduce((s, p) => s + p.accuracy, 0) / expectedCount);
-  } else if (expectedCount === 1) {
-    avgAccuracy = clamp(Math.round(submission?.accuracy !== undefined && submission?.accuracy !== null ? Number(submission.accuracy) : 100), 0, 100);
-    avgPoints = avgAccuracy;
   }
 
   const score = avgPoints > 0 ? Math.max(1, (avgPoints * 100000) - timeElapsed) : 0;

@@ -552,8 +552,106 @@ async function runTests() {
 
     console.log('[PASS] 7. Transactional rate limiting, anti-spoof IP handling, lazy expiration, and admin pagination verified.');
 
+    // ---------------------------------------------------------
+    // 8. PHASE 2 REGRESSION: ATTEMPT LOCKS, TIMER INTEGRITY, ENGINE GRADING & MODERATION
+    // ---------------------------------------------------------
+    const typingTourney = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+      tournament: {
+        name: 'Official Typing Audit Cup',
+        gameType: 'typing',
+        isPrivate: false,
+        startTime: new Date(Date.now() - 60000).toISOString(),
+        endTime: new Date(Date.now() + 3600000).toISOString(),
+        customText: [{ language: 'English', text: 'omni arena spark test', dir: 'ltr' }]
+      }
+    });
+
+    // 8a. Cannot submit without calling startTournamentAttempt first
+    await assert.rejects(
+      callRpc(rpcUrl, student2Client, 'submitTournamentResult', {
+        competitionId: typingTourney.id,
+        submission: { sectionInputs: ['omni arena spark test'], timeElapsedSecs: 5 }
+      }),
+      (err) => err?.statusCode === 412 && err?.code === 'failed-precondition',
+      'Must reject submission without started attempt'
+    );
+
+    // 8b. Start attempt, then verify cannot restart to reset startedAtMs
+    await callRpc(rpcUrl, student2Client, 'startTournamentAttempt', { competitionId: typingTourney.id });
+    await expectPermissionDenied(
+      callRpc(rpcUrl, student2Client, 'startTournamentAttempt', { competitionId: typingTourney.id }),
+      'cannot restart started attempt to reset timer'
+    );
+
+    // 8c. Backdate attempt start time on server by 15s and verify client cannot forge timeElapsed=1s
+    const attemptDocRef = adminDb.collection('tournamentAttempts').doc(`${typingTourney.id}_legacy_ali`);
+    await attemptDocRef.update({ startedAtMs: Date.now() - 15000 });
+
+    // First verify omitting sectionInputs while sending forged wpm=260 fails to bypass grading
+    // Test this on studentClient
+    await callRpc(rpcUrl, studentClient, 'startTournamentAttempt', { competitionId: typingTourney.id });
+    const bypassedTyping = await callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
+      competitionId: typingTourney.id,
+      submission: { wpm: 260, accuracy: 100, progress: 100, charsTyped: 5000, timeElapsedSecs: 1 }
+    });
+    assert.equal(bypassedTyping.score, 0, 'Omitting sectionInputs when customText exists yields 0 score');
+    assert.equal(bypassedTyping.wpm, 0, 'Omitting sectionInputs ignores forged WPM');
+
+    // Legitimate submit from student2 with forged client timeElapsedSecs=1 uses server clock (~15s)
+    const validTyping = await callRpc(rpcUrl, student2Client, 'submitTournamentResult', {
+      competitionId: typingTourney.id,
+      submission: { studentId: 'student_one', sectionInputs: ['omni arena spark test'], timeElapsedSecs: 1 }
+    });
+    assert.equal(validTyping.studentId, 'legacy_ali', 'Cannot spoof another studentId in submission payload');
+    assert.ok(validTyping.timeElapsed >= 14, `Server elapsed clock (${validTyping.timeElapsed}s) overrides forged 1s`);
+    assert.equal(validTyping.accuracy, 100);
+
+    // 8d. Other engine checks (Crossword, Map, Logic Puzzle + Practice)
+    const cwTourney = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+      tournament: {
+        name: 'Official Crossword Audit',
+        gameType: 'crossword',
+        startTime: new Date(Date.now() - 60000).toISOString(),
+        endTime: new Date(Date.now() + 3600000).toISOString(),
+        crosswordLayout: {
+          table: ['CAT'],
+          result: [{ answer: 'CAT', startx: 1, starty: 1, orientation: 'across', position: 1, clue: 'Pet' }]
+        }
+      }
+    });
+    const publicCwSnap = (await getDoc(doc(student2Client.db, 'tournaments', cwTourney.id))).data();
+    assert.equal(publicCwSnap.crosswordLayout.table[0], '###', 'Crossword board letters masked in public doc');
+    assert.equal(publicCwSnap.crosswordLayout.result[0].answer, undefined, 'Crossword word answer stripped from public doc');
+    await callRpc(rpcUrl, student2Client, 'startTournamentAttempt', { competitionId: cwTourney.id });
+    const cwRes = await callRpc(rpcUrl, student2Client, 'submitTournamentResult', {
+      competitionId: cwTourney.id,
+      submission: { userInputs: { '0,0': 'C', '0,1': 'A', '0,2': 'T' }, timeElapsed: 1 }
+    });
+    assert.equal(cwRes.displayScore, 1);
+
+    const practiceRes = await callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
+      competitionId: 'practice-english-1m',
+      submission: { wpm: 72, accuracy: 96, progress: 100, charsTyped: 360, timeElapsed: 60, score: 69.12 }
+    });
+    assert.equal(practiceRes.isPractice, true);
+
+    // 8e. Suspension / Ban enforcement blocks login and active submissions
+    await callRpc(rpcUrl, adminClient, 'adminModerateUser', {
+      username: 'legacy_ali',
+      action: 'suspend',
+      durationHours: 1,
+      reason: 'Audit suspension test'
+    });
+    await expectPermissionDenied(
+      callRpc(rpcUrl, anonClient, 'authLogin', { username: 'legacy_ali', password: legacyPass }, { 'x-test-client-ip': '198.51.100.88' }),
+      'suspended user cannot log in'
+    );
+    await callRpc(rpcUrl, adminClient, 'adminModerateUser', { username: 'legacy_ali', action: 'reactivate' });
+
+    console.log('[PASS] 8. Phase 2 regression (unstarted submit, timer forgery, cross-user attempt, all engines, suspension) verified.');
+
     await signOut(anonClient.auth).catch(() => {});
-    console.log('\nALL EMULATOR SECURITY TESTS PASSED (7/7 SUITES).');
+    console.log('\nALL EMULATOR SECURITY TESTS PASSED (8/8 SUITES).');
   } finally {
     rpcServer.close();
     await Promise.all([

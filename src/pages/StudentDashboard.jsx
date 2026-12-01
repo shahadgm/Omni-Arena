@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -10,7 +10,8 @@ import {
   Globe, Copy, Check, Key, Plus, Trash2, Edit, Gamepad2,
   Sparkles, ShieldCheck, ArrowRight, MapPin, UserPlus, Clock, Flame, Compass
 } from 'lucide-react';
-import NewMapSetModal from '../components/map/NewMapSetModal';
+
+const NewMapSetModal = lazy(() => import('../components/map/NewMapSetModal'));
 
 const StudentDashboard = () => {
   const [publicTournaments, setPublicTournaments] = useState([]);
@@ -45,8 +46,8 @@ const StudentDashboard = () => {
       const activePublic = data.filter(t => !t.isPrivate && new Date(t.startTime) <= now && new Date(t.endTime) >= now);
       setPublicTournaments(activePublic);
 
-      // 2. Fetch tournaments hosted by Admin when current session is verified admin
-      if (await authService.refreshAdminClaim()) {
+      // 2. Fetch tournaments hosted by Admin only when current session is cached as admin (avoid Auth token refresh for every student/guest)
+      if (currentUser?.role === 'admin' && await authService.refreshAdminClaim()) {
         try {
           const adminTourneys = await dbService.getAdminTournaments();
           setMyTournaments(adminTourneys.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
@@ -751,14 +752,18 @@ const StudentDashboard = () => {
         icon={<Trash2 size={26} />}
       />
       {/* Interactive New Map Set Builder Modal (SIBAQ Tracker Model) */}
-      <NewMapSetModal
-        isOpen={showNewMapSetModal}
-        onClose={() => setShowNewMapSetModal(false)}
-        onSaveSet={(newSet) => {
-          sessionStorage.setItem('omni_custom_map_set', JSON.stringify(newSet));
-          navigate('/arena/practice-map?custom=true');
-        }}
-      />
+      {showNewMapSetModal && (
+        <Suspense fallback={null}>
+          <NewMapSetModal
+            isOpen={showNewMapSetModal}
+            onClose={() => setShowNewMapSetModal(false)}
+            onSaveSet={(newSet) => {
+              sessionStorage.setItem('omni_custom_map_set', JSON.stringify(newSet));
+              navigate('/arena/practice-map?custom=true');
+            }}
+          />
+        </Suspense>
+      )}
 
       <AlertModal
         isOpen={!!actionAlert}

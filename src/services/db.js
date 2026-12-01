@@ -18,6 +18,11 @@ import { signInWithPopup, signInWithCustomToken } from 'firebase/auth';
 import { sessionService } from './session';
 
 let verifiedAdminUid = null;
+let tournamentsCache = null;
+
+export function invalidateTournamentsCache() {
+  tournamentsCache = null;
+}
 
 async function callFn(name, payload = {}) {
   const activeAuth = getSafeAuth() || auth;
@@ -100,14 +105,23 @@ async function syncTokenSession(userObj, { forceRefresh = true } = {}) {
 }
 
 export const dbService = {
-  async getTournaments(maxItems = 100) {
+  async getTournaments(maxItems = 100, { forceRefresh = false } = {}) {
     try {
+      if (
+        !forceRefresh &&
+        tournamentsCache &&
+        tournamentsCache.maxItems >= maxItems &&
+        Date.now() - tournamentsCache.ts < 30000
+      ) {
+        return tournamentsCache.data.slice(0, maxItems);
+      }
       const q = query(collection(db, 'tournaments'), limit(maxItems));
       const snapshot = await getDocs(q);
       const tournaments = [];
       snapshot.forEach((docSnap) => {
         tournaments.push({ id: docSnap.id, ...docSnap.data() });
       });
+      tournamentsCache = { data: tournaments, maxItems, ts: Date.now() };
       return tournaments;
     } catch (error) {
       console.error('Error fetching tournaments:', error);
@@ -143,22 +157,27 @@ export const dbService = {
   },
 
   async createTournament(tournament) {
+    invalidateTournamentsCache();
     return callFn('adminCreateTournament', { tournament });
   },
 
   async updateTournament(id, updatedData) {
+    invalidateTournamentsCache();
     return callFn('adminUpdateTournament', { tournamentId: id, updates: updatedData });
   },
 
   async deleteTournament(id) {
+    invalidateTournamentsCache();
     return callFn('adminDeleteTournament', { tournamentId: id });
   },
 
   async resetLeaderboard(competitionId) {
+    invalidateTournamentsCache();
     return callFn('adminResetLeaderboard', { competitionId });
   },
 
   async allowStudentRetake(competitionId, studentId) {
+    invalidateTournamentsCache();
     return callFn('adminAllowStudentRetake', { competitionId, studentId });
   },
 
@@ -243,7 +262,7 @@ export const dbService = {
     }
   },
 
-  async getLeaderboard(competitionId, maxEntries = 200) {
+  async getLeaderboard(competitionId, maxEntries = 200, { includeOwnDetails = true } = {}) {
     try {
       const q = query(
         collection(db, 'leaderboardEntries'),
@@ -256,12 +275,12 @@ export const dbService = {
         rawData.push({ id: docSnap.id, ...docSnap.data() });
       });
 
-      // Optionally enrich with detail fields for managers (all rows) or current authenticated user (own row)
+      // Optionally enrich with detail fields for managers (all rows) or current authenticated user (own quiz row)
       const activeAuth = getSafeAuth() || auth;
       const fbUser = activeAuth?.currentUser;
       const isManager = authService.isAdmin();
 
-      if (fbUser) {
+      if (fbUser && (isManager || includeOwnDetails)) {
         try {
           if (isManager) {
             const detailSnap = await getDocs(

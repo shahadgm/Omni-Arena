@@ -182,31 +182,36 @@ const LeaderboardPage = () => {
         return;
       }
 
-      const data = await dbService.getLeaderboard(id);
-      setLeaderboard(data);
-      
+      let detectedGameType = 'typing';
       if (id.startsWith('practice-')) {
         const type = id.replace('practice-', '');
         setTitle(`${type.charAt(0).toUpperCase() + type.slice(1)} Practice Mode`);
-        if (id.startsWith('practice-quiz')) setGameType('quiz');
-        else if (id.startsWith('practice-nonogram')) setGameType('nonogram');
-        else if (id.startsWith('practice-shikaku')) setGameType('shikaku');
-        else if (id.startsWith('practice-sudoku')) setGameType('sudoku');
-        else if (id.startsWith('practice-map')) setGameType('map');
-        else if (id.startsWith('practice-crossword')) setGameType('crossword');
-        else setGameType('typing');
+        if (id.startsWith('practice-quiz')) detectedGameType = 'quiz';
+        else if (id.startsWith('practice-nonogram')) detectedGameType = 'nonogram';
+        else if (id.startsWith('practice-shikaku')) detectedGameType = 'shikaku';
+        else if (id.startsWith('practice-sudoku')) detectedGameType = 'sudoku';
+        else if (id.startsWith('practice-map')) detectedGameType = 'map';
+        else if (id.startsWith('practice-crossword')) detectedGameType = 'crossword';
+        else detectedGameType = 'typing';
+        setGameType(detectedGameType);
       } else {
         const t = await dbService.getTournament(id);
         if (t) {
           setTournament(t);
           setTitle(t.name);
-          setGameType(t.gameType || 'typing');
+          detectedGameType = t.gameType || 'typing';
+          setGameType(detectedGameType);
         } else {
           setNotFound(true);
           setLoading(false);
           return;
         }
       }
+
+      const data = await dbService.getLeaderboard(id, 200, {
+        includeOwnDetails: detectedGameType === 'quiz'
+      });
+      setLeaderboard(data);
       setLoading(false);
     };
     

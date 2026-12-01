@@ -19,6 +19,7 @@ const QuizArena = () => {
   
   const [completed, setCompleted] = useState(false);
   const [finalScore, setFinalScore] = useState(0);
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     if (!studentId && !id.startsWith('practice-')) {
@@ -241,6 +242,7 @@ const QuizArena = () => {
         }
       } catch (err) {
         console.error('Failed to save quiz result:', err);
+        setSaveError(err?.message || 'Unable to save your quiz submission. Please check your connection or contact an organizer.');
       }
     }
   };
@@ -266,6 +268,11 @@ const QuizArena = () => {
           <Trophy size={64} color="var(--accent-primary)" style={{ margin: '0 auto 1.5rem' }} />
           <h2 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>Quiz Complete!</h2>
           <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>Great job, {studentId}!</p>
+          {saveError && (
+            <div role="alert" style={{ padding: '0.85rem 1rem', marginBottom: '1.5rem', borderRadius: '8px', background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.35)', color: 'var(--danger)', fontSize: '0.9rem' }}>
+              {saveError}
+            </div>
+          )}
           
           <div style={{ display: 'flex', justifyContent: 'center', gap: '4rem', marginBottom: '2rem' }}>
             <div>

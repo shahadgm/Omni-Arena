@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { promisify } from 'node:util';
+
+const pbkdf2Async = promisify(crypto.pbkdf2);
 import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
@@ -67,8 +70,9 @@ const ALLOWED_GAME_TYPES = new Set([
   'sudoku'
 ]);
 
-function pbkdf2Hex(password, salt) {
-  return crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256').toString('hex');
+async function pbkdf2Hex(password, salt) {
+  const derived = await pbkdf2Async(password, salt, 100000, 32, 'sha256');
+  return derived.toString('hex');
 }
 
 function legacySha256Hex(password) {
@@ -107,10 +111,10 @@ async function deleteQueryInBatches(db, queryRef) {
   }
 }
 
-async function assertActiveAccount(db, username) {
+async function assertActiveAccount(db, username, prefetchedSnap = null) {
   if (!username || String(username).startsWith('guest:')) return null;
   const clean = String(username).trim().toLowerCase();
-  const snap = await db.collection('users').doc(clean).get();
+  const snap = prefetchedSnap || await db.collection('users').doc(clean).get();
   if (!snap.exists) return null;
   const data = snap.data();
 
@@ -302,7 +306,7 @@ export const handlers = {
     const credRef = db.collection('userCredentials').doc(cleanUsername);
 
     const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = pbkdf2Hex(password, salt);
+    const passwordHash = await pbkdf2Hex(password, salt);
     const createdAt = new Date().toISOString();
 
     await db.runTransaction(async (tx) => {
@@ -313,6 +317,7 @@ export const handlers = {
 
       tx.set(userRef, {
         uid: cleanUsername,
+        firebaseUid: cleanUsername,
         username: cleanUsername,
         displayName: cleanDisplayName,
         role: 'student',
@@ -360,13 +365,21 @@ export const handlers = {
       db,
       [
         { bucket: 'login_ip_acct', key: `${clientIp}:${cleanUsername}`, max: 8, windowMs: 15 * 60 * 1000 },
-        { bucket: 'login_acct', key: cleanUsername, max: 15, windowMs: 15 * 60 * 1000 },
-        { bucket: 'login_ip', key: clientIp, max: 80, windowMs: 15 * 60 * 1000 }
+        { bucket: 'login_acct', key: cleanUsername, max: 15, windowMs: 15 * 60 * 1000 }
       ],
       ApiError
     );
 
+    const recordFailedLoginAttempt = async () => {
+      await enforceRateLimits(
+        db,
+        [{ bucket: 'login_ip_fail', key: clientIp, max: 40, windowMs: 15 * 60 * 1000 }],
+        ApiError
+      );
+    };
+
     if (!isSafeDocId(cleanUsername)) {
+      await recordFailedLoginAttempt();
       throw new ApiError('unauthenticated', 'Invalid username or password.', 401);
     }
 
@@ -375,35 +388,46 @@ export const handlers = {
     const [userSnap, credSnap] = await Promise.all([userRef.get(), credRef.get()]);
 
     if (!userSnap.exists) {
+      await recordFailedLoginAttempt();
       throw new ApiError('unauthenticated', 'Invalid username or password.', 401);
     }
 
     const userData = userSnap.data();
-    await assertActiveAccount(db, cleanUsername);
+    await assertActiveAccount(db, cleanUsername, userSnap);
 
     const credData = credSnap.exists ? credSnap.data() : null;
     const storedHash = credData?.passwordHash || userData.passwordHash || '';
     const storedSalt = credData?.salt || userData.salt || cleanUsername;
 
     if (!storedHash || storedHash === 'google_oauth_auth') {
+      await recordFailedLoginAttempt();
       throw new ApiError('unauthenticated', 'Invalid username or password.', 401);
     }
 
-    const modernCandidate = pbkdf2Hex(password, storedSalt);
-    const legacyPbkdf2Candidate = pbkdf2Hex(password, cleanUsername);
-    const legacyShaCandidate = legacySha256Hex(password);
-
+    const modernCandidate = await pbkdf2Hex(password, storedSalt);
     const matchedModern = timingSafeHexEqual(storedHash, modernCandidate);
-    const matchedLegacyPbkdf2 = !matchedModern && timingSafeHexEqual(storedHash, legacyPbkdf2Candidate);
-    const matchedLegacySha = !matchedModern && !matchedLegacyPbkdf2 && timingSafeHexEqual(storedHash, legacyShaCandidate);
+
+    let matchedLegacyPbkdf2 = false;
+    let matchedLegacySha = false;
+    if (!matchedModern) {
+      const legacyPbkdf2Candidate = storedSalt === cleanUsername
+        ? modernCandidate
+        : await pbkdf2Hex(password, cleanUsername);
+      matchedLegacyPbkdf2 = timingSafeHexEqual(storedHash, legacyPbkdf2Candidate);
+      if (!matchedLegacyPbkdf2) {
+        const legacyShaCandidate = legacySha256Hex(password);
+        matchedLegacySha = timingSafeHexEqual(storedHash, legacyShaCandidate);
+      }
+    }
 
     if (!matchedModern && !matchedLegacyPbkdf2 && !matchedLegacySha) {
+      await recordFailedLoginAttempt();
       throw new ApiError('unauthenticated', 'Invalid username or password.', 401);
     }
 
     if (!credData || userData.passwordHash || matchedLegacySha) {
       const newSalt = matchedLegacySha ? crypto.randomBytes(16).toString('hex') : storedSalt;
-      const newHash = matchedLegacySha ? pbkdf2Hex(password, newSalt) : storedHash;
+      const newHash = matchedLegacySha ? await pbkdf2Hex(password, newSalt) : storedHash;
       await credRef.set({
         uid: userData.uid || cleanUsername,
         username: cleanUsername,
@@ -426,7 +450,10 @@ export const handlers = {
     const displayName = userData.displayName || cleanUsername;
     const claims = { role, username: cleanUsername, isGuest: false };
 
-    await ensureAuthUserWithClaims(authAdmin, firebaseUid, { displayName }, claims);
+    if (!userData.firebaseUid) {
+      await ensureAuthUserWithClaims(authAdmin, firebaseUid, { displayName }, claims);
+      await userRef.update({ firebaseUid }).catch(() => {});
+    }
     const customToken = await authAdmin.createCustomToken(firebaseUid, claims);
 
     return {
@@ -585,7 +612,7 @@ export const handlers = {
 
     await enforceRateLimits(
       db,
-      [{ bucket: 'guest_ip', key: clientIp, max: 35, windowMs: 15 * 60 * 1000 }],
+      [{ bucket: 'guest_ip', key: clientIp, max: 250, windowMs: 15 * 60 * 1000 }],
       ApiError
     );
 
@@ -639,7 +666,7 @@ export const handlers = {
 
     await enforceRateLimits(
       db,
-      [{ bucket: 'uname_check_ip', key: clientIp, max: 60, windowMs: 5 * 60 * 1000 }],
+      [{ bucket: 'uname_check_ip', key: clientIp, max: 120, windowMs: 5 * 60 * 1000 }],
       ApiError
     );
     if (!isSafeDocId(clean)) {
@@ -1068,10 +1095,7 @@ export const handlers = {
 
     await enforceRateLimits(
       db,
-      [
-        { bucket: 'join_code_uid', key: auth.uid, max: 10, windowMs: 10 * 60 * 1000 },
-        { bucket: 'join_code_ip', key: clientIp, max: 60, windowMs: 10 * 60 * 1000 }
-      ],
+      [{ bucket: 'join_code_uid', key: auth.uid, max: 10, windowMs: 10 * 60 * 1000 }],
       ApiError
     );
 
@@ -1138,10 +1162,7 @@ export const handlers = {
     const uid = auth.uid;
     await enforceRateLimits(
       db,
-      [
-        { bucket: 'start_attempt_uid', key: uid, max: 15, windowMs: 5 * 60 * 1000 },
-        { bucket: 'start_attempt_ip', key: clientIp, max: 80, windowMs: 5 * 60 * 1000 }
-      ],
+      [{ bucket: 'start_attempt_uid', key: uid, max: 15, windowMs: 5 * 60 * 1000 }],
       ApiError
     );
     const isAdmin = auth.token?.role === 'admin';
@@ -1157,43 +1178,52 @@ export const handlers = {
     const resultRef = db.collection('results').doc(`${competitionId}_${safeStudentKey}`);
     const attemptRef = db.collection('tournamentAttempts').doc(`${competitionId}_${uid}`);
 
+    // Pre-read shared tournament config & legacy check outside transaction to eliminate cross-student lock contention
+    const [tSnap, accessSnap, legacyResultSnap] = await Promise.all([
+      tRef.get(),
+      accessRef.get(),
+      db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1).get()
+    ]);
+
+    if (!tSnap.exists) {
+      throw new ApiError('not-found', 'Tournament not found.', 404);
+    }
+
+    const t = tSnap.data();
+    const now = Date.now();
+    if (t.startTime && now < new Date(t.startTime).getTime()) {
+      throw new ApiError('failed-precondition', 'This tournament has not started yet.', 412);
+    }
+    if (t.endTime && now > new Date(t.endTime).getTime()) {
+      throw new ApiError('failed-precondition', 'This tournament has already concluded.', 412);
+    }
+
+    if (t.isPrivate && !isAdmin && !accessSnap.exists) {
+      throw new ApiError('permission-denied', 'Private tournament access code has not been verified.', 403);
+    }
+
+    const allowedRetakes = Array.isArray(t.allowedRetakes) ? t.allowedRetakes : [];
+    const hasRetake = allowedRetakes.includes(studentId);
+    if (!legacyResultSnap.empty && !hasRetake) {
+      throw new ApiError('already-exists', 'You have already submitted an attempt for this tournament.', 409);
+    }
+
     await db.runTransaction(async (tx) => {
-      const [tSnap, accessSnap, resultSnap, legacyResultSnap] = await Promise.all([
-        tx.get(tRef),
-        tx.get(accessRef),
-        tx.get(resultRef),
-        tx.get(db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1))
+      const [attemptSnap, resultSnap] = await Promise.all([
+        tx.get(attemptRef),
+        tx.get(resultRef)
       ]);
 
-      if (!tSnap.exists) {
-        throw new ApiError('not-found', 'Tournament not found.', 404);
-      }
-
-      const t = tSnap.data();
-      const now = Date.now();
-      if (t.startTime && now < new Date(t.startTime).getTime()) {
-        throw new ApiError('failed-precondition', 'This tournament has not started yet.', 412);
-      }
-      if (t.endTime && now > new Date(t.endTime).getTime()) {
-        throw new ApiError('failed-precondition', 'This tournament has already concluded.', 412);
-      }
-
-      if (t.isPrivate && !isAdmin && !accessSnap.exists) {
-        throw new ApiError('permission-denied', 'Private tournament access code has not been verified.', 403);
-      }
-
-      const allowedRetakes = Array.isArray(t.allowedRetakes) ? t.allowedRetakes : [];
-      const hasRetake = allowedRetakes.includes(studentId);
-      const hasExistingResult = resultSnap.exists || !legacyResultSnap.empty;
-
-      if (hasExistingResult && !hasRetake) {
+      if (resultSnap.exists && !hasRetake) {
         throw new ApiError('already-exists', 'You have already submitted an attempt for this tournament.', 409);
       }
 
-      if (hasRetake) {
-        tx.update(tRef, {
-          allowedRetakes: FieldValue.arrayRemove(studentId)
-        });
+      if (attemptSnap.exists && !hasRetake) {
+        throw new ApiError(
+          'already-exists',
+          'An attempt for this tournament has already been started or completed. Contact an administrator for a retake.',
+          409
+        );
       }
 
       tx.set(attemptRef, {
@@ -1205,6 +1235,12 @@ export const handlers = {
         retakeUsed: hasRetake
       });
     });
+
+    if (hasRetake) {
+      await tRef.update({
+        allowedRetakes: FieldValue.arrayRemove(studentId)
+      });
+    }
 
     return { ok: true };
   },
@@ -1224,10 +1260,7 @@ export const handlers = {
     const uid = auth.uid;
     await enforceRateLimits(
       db,
-      [
-        { bucket: 'submit_res_uid', key: uid, max: 20, windowMs: 5 * 60 * 1000 },
-        { bucket: 'submit_res_ip', key: clientIp, max: 100, windowMs: 5 * 60 * 1000 }
-      ],
+      [{ bucket: 'submit_res_uid', key: uid, max: 20, windowMs: 5 * 60 * 1000 }],
       ApiError
     );
     const isGuest = auth.token?.isGuest === true;
@@ -1294,50 +1327,65 @@ export const handlers = {
     const resultRef = db.collection('results').doc(resultDocId);
     const lbRef = db.collection('leaderboardEntries').doc(resultDocId);
 
+    // Pre-read tournament, secrets, access, and legacy result checks OUTSIDE transaction so all 200+ concurrent submissions touch 100% disjoint per-student documents
+    const [tSnap, sSnap, accessSnap, legacyResSnap] = await Promise.all([
+      tRef.get(),
+      sRef.get(),
+      accessRef.get(),
+      db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1).get()
+    ]);
+
+    if (!tSnap.exists) {
+      throw new ApiError('not-found', 'Tournament not found.', 404);
+    }
+
+    const tournament = tSnap.data();
+    const secretDoc = sSnap.exists ? sSnap.data() : {};
+    const now = Date.now();
+
+    if (tournament.startTime && now < new Date(tournament.startTime).getTime()) {
+      throw new ApiError('failed-precondition', 'Tournament has not started yet.', 412);
+    }
+    if (tournament.endTime && now > new Date(tournament.endTime).getTime() + 120000) {
+      throw new ApiError('failed-precondition', 'Tournament submission window has closed.', 412);
+    }
+
+    if (tournament.isPrivate && !isAdmin && !accessSnap.exists) {
+      throw new ApiError('permission-denied', 'Private tournament access verification required.', 403);
+    }
+
+    const allowedRetakes = Array.isArray(tournament.allowedRetakes) ? tournament.allowedRetakes : [];
+    const hasLegacyConflict = !legacyResSnap.empty && !allowedRetakes.includes(studentId);
+
     const savedResult = await db.runTransaction(async (tx) => {
-      const [tSnap, sSnap, accessSnap, attemptSnap, existingResSnap, legacyResSnap] = await Promise.all([
-        tx.get(tRef),
-        tx.get(sRef),
-        tx.get(accessRef),
+      const [attemptSnap, existingResSnap] = await Promise.all([
         tx.get(attemptRef),
-        tx.get(resultRef),
-        tx.get(db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1))
+        tx.get(resultRef)
       ]);
 
-      if (!tSnap.exists) {
-        throw new ApiError('not-found', 'Tournament not found.', 404);
+      if (!attemptSnap.exists) {
+        throw new ApiError(
+          'failed-precondition',
+          'No active started attempt found. Please start the tournament properly before submitting.',
+          412
+        );
       }
 
-      const tournament = tSnap.data();
-      const secretDoc = sSnap.exists ? sSnap.data() : {};
-      const now = Date.now();
-
-      if (tournament.startTime && now < new Date(tournament.startTime).getTime()) {
-        throw new ApiError('failed-precondition', 'Tournament has not started yet.', 412);
+      const attempt = attemptSnap.data();
+      if (attempt.uid !== uid) {
+        throw new ApiError('permission-denied', 'Attempt ownership verification failed.', 403);
       }
-      if (tournament.endTime && now > new Date(tournament.endTime).getTime() + 120000) {
-        throw new ApiError('failed-precondition', 'Tournament submission window has closed.', 412);
+      if (attempt.status !== 'started') {
+        throw new ApiError('already-exists', 'You have already submitted a result for this attempt.', 409);
       }
 
-      if (tournament.isPrivate && !isAdmin && !accessSnap.exists) {
-        throw new ApiError('permission-denied', 'Private tournament access verification required.', 403);
-      }
+      const hasRetakeToken = allowedRetakes.includes(studentId) || attempt.retakeUsed === true;
 
-      const attempt = attemptSnap.exists ? attemptSnap.data() : null;
-      const allowedRetakes = Array.isArray(tournament.allowedRetakes) ? tournament.allowedRetakes : [];
-      const hasRetakeToken = allowedRetakes.includes(studentId) || attempt?.retakeUsed === true;
-
-      const alreadySubmitted = existingResSnap.exists || !legacyResSnap.empty;
-      if (alreadySubmitted && attempt?.status === 'completed' && !allowedRetakes.includes(studentId)) {
-        throw new ApiError('already-exists', 'You have already submitted a result for this tournament.', 409);
-      }
-      if (alreadySubmitted && !hasRetakeToken) {
+      if ((existingResSnap.exists || hasLegacyConflict) && !hasRetakeToken) {
         throw new ApiError('already-exists', 'Duplicate submission rejected.', 409);
       }
 
-      const serverElapsedSec = attempt?.startedAtMs
-        ? Math.max(1, Math.floor((now - attempt.startedAtMs) / 1000))
-        : 0;
+      const serverElapsedSec = Math.max(1, Math.floor((now - (Number(attempt.startedAtMs) || now)) / 1000));
 
       let validatedMetrics;
       const gType = tournament.gameType || 'typing';
@@ -1371,29 +1419,32 @@ export const handlers = {
 
       tx.set(resultRef, fullResult);
       tx.set(lbRef, buildPublicLeaderboardProjection(competitionId, fullResult));
-
-      if (allowedRetakes.includes(studentId)) {
-        tx.update(tRef, {
-          allowedRetakes: FieldValue.arrayRemove(studentId)
-        });
-      }
-
-      if (attemptSnap.exists) {
-        tx.update(attemptRef, { status: 'completed', completedAtMs: now });
-      }
-
-      legacyResSnap.docs.forEach((docSnap) => {
-        if (docSnap.id !== resultDocId) {
-          tx.delete(docSnap.ref);
-          tx.delete(db.collection('leaderboardEntries').doc(docSnap.id));
-        }
-      });
+      tx.update(attemptRef, { status: 'completed', completedAtMs: now });
 
       return {
         fullResult,
         canReturnQuizKey: Boolean(tournament.showQuizAnswers || isAdmin)
       };
     });
+
+    if (allowedRetakes.includes(studentId) || !legacyResSnap.empty) {
+      const cleanupBatch = db.batch();
+      let hasCleanup = false;
+      if (allowedRetakes.includes(studentId)) {
+        cleanupBatch.update(tRef, { allowedRetakes: FieldValue.arrayRemove(studentId) });
+        hasCleanup = true;
+      }
+      legacyResSnap.docs.forEach((docSnap) => {
+        if (docSnap.id !== resultDocId) {
+          cleanupBatch.delete(docSnap.ref);
+          cleanupBatch.delete(db.collection('leaderboardEntries').doc(docSnap.id));
+          hasCleanup = true;
+        }
+      });
+      if (hasCleanup) {
+        await cleanupBatch.commit();
+      }
+    }
 
     const clientPayload = { id: resultDocId, ...savedResult.fullResult };
     if (!savedResult.canReturnQuizKey && Array.isArray(clientPayload.quizDetails)) {

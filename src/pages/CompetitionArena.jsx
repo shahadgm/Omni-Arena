@@ -42,6 +42,7 @@ const CompetitionArena = () => {
   const [endTime, setEndTime] = useState(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [completed, setCompleted] = useState(false);
+  const [saveError, setSaveError] = useState('');
   
   const inputRef = useRef(null);
   const containerRef = useRef(null);
@@ -358,6 +359,7 @@ const CompetitionArena = () => {
 
     const activeInputs = Array.isArray(overrideInputs) ? overrideInputs : inputsRef.current;
 
+    let savedSuccessfully = true;
     try {
       await dbService.saveResult(id, {
         studentId,
@@ -373,11 +375,13 @@ const CompetitionArena = () => {
         drillMinutes: isPractice ? drillMinutes : undefined
       });
     } catch (err) {
+      savedSuccessfully = false;
       console.error('Failed to save result:', err);
+      setSaveError(err?.message || 'Unable to save your result to the server. Please check your connection or contact an organizer.');
     }
 
-    // Only auto-redirect for tournaments; practice mode keeps player on drill summary!
-    if (!isPractice) {
+    // Only auto-redirect for tournaments if saved cleanly; keep player on page if an error needs attention
+    if (!isPractice && savedSuccessfully) {
       setTimeout(() => {
         navigate(`/leaderboard/${id}`);
       }, 2000);
@@ -426,6 +430,11 @@ const CompetitionArena = () => {
           <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.95rem' }}>
             Great endurance and focus, {cleanDisplayName}!
           </p>
+          {saveError && (
+            <div role="alert" style={{ padding: '0.85rem 1rem', marginBottom: '1.25rem', borderRadius: '8px', background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.35)', color: 'var(--danger)', fontSize: '0.9rem' }}>
+              {saveError}
+            </div>
+          )}
           
           {/* Main Key Metrics */}
           <div className="responsive-2col" style={{ gap: '1rem', marginBottom: '1.25rem' }}>

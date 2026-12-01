@@ -41,6 +41,7 @@ const MapArena = () => {
   // Sound & Display
   const [isMuted, setIsMuted] = useState(soundEngine.isMuted());
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   // Practice Category & Mode
   const urlParams = new URLSearchParams(window.location.search);
@@ -368,6 +369,9 @@ const MapArena = () => {
   useAntiCheat(() => {
     if (!completed && !isSubmitting.current) {
       isSubmitting.current = true;
+      try {
+        localStorage.removeItem(`started_${id}_${studentId}`);
+      } catch (_e) {}
       setCompleted(true);
       const score = results.filter(r => r.ok).length;
       if (!isPractice) {
@@ -509,7 +513,11 @@ const MapArena = () => {
   const finishArena = async (finalResults) => {
     if (isSubmitting.current) return;
     isSubmitting.current = true;
+    try {
+      localStorage.removeItem(`started_${id}_${studentId}`);
+    } catch (_e) {}
     setCompleted(true);
+    setSaveError('');
     soundEngine.playVictory();
 
     const score = finalResults.filter(r => r.ok).length;
@@ -528,6 +536,7 @@ const MapArena = () => {
         });
       } catch (err) {
         console.error('Failed to save map result:', err);
+        setSaveError(err?.message || 'Unable to submit your result to the server. Please check your connection or contact an organizer.');
       }
     }
   };
@@ -562,6 +571,11 @@ const MapArena = () => {
           <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>
             Great effort in geographical identification, {cleanDisplayName}!
           </p>
+          {saveError && (
+            <div role="alert" style={{ padding: '0.85rem 1rem', marginBottom: '1.5rem', borderRadius: '8px', background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.35)', color: 'var(--danger)', fontSize: '0.9rem' }}>
+              {saveError}
+            </div>
+          )}
           
           <div style={{ display: 'flex', justifyContent: 'center', gap: '2.5rem', marginBottom: '2.5rem', flexWrap: 'wrap' }}>
             <div>

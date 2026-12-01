@@ -29,6 +29,7 @@ const ArenaRouter = () => {
   const [accessCodeInput, setAccessCodeInput] = useState('');
   const [accessCodeError, setAccessCodeError] = useState('');
   const [routeModal, setRouteModal] = useState(null);
+  const [isStarting, setIsStarting] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(() => {
     return !!(
       document.fullscreenElement ||
@@ -230,12 +231,15 @@ const ArenaRouter = () => {
   };
 
   const handleStart = async () => {
+    if (isStarting) return;
     if (studentId && !isPractice) {
+      setIsStarting(true);
       try {
         await dbService.startTournamentAttempt(id);
         setIsRetakeEntry(false);
         localStorage.setItem(antiCheatKey, 'true');
       } catch (err) {
+        setIsStarting(false);
         setRouteModal({
           title: "Cannot Enter Match",
           message: err?.message || "Unable to start this tournament attempt.",
@@ -244,6 +248,7 @@ const ArenaRouter = () => {
         });
         return;
       }
+      setIsStarting(false);
     }
 
     // Only tournaments mandate and enter full screen automatically
@@ -371,8 +376,8 @@ const ArenaRouter = () => {
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <Button onClick={handleStart} style={{ fontSize: '1.05rem', padding: '0.85rem', width: '100%' }}>
-              {isPractice ? 'Start Practice' : 'Enter Full Screen & Start'}
+            <Button onClick={handleStart} disabled={isStarting} style={{ fontSize: '1.05rem', padding: '0.85rem', width: '100%' }}>
+              {isStarting ? 'Starting Match...' : (isPractice ? 'Start Practice' : 'Enter Full Screen & Start')}
             </Button>
             <Button variant="secondary" onClick={() => navigate('/dashboard')} style={{ width: '100%' }}>
               Return to Dashboard

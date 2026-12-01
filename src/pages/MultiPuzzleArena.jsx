@@ -25,6 +25,7 @@ const MultiPuzzleArena = () => {
   const [loading, setLoading] = useState(true);
   const [puzzleScores, setPuzzleScores] = useState([]);
   const [finalStats, setFinalStats] = useState(null);
+  const [saveError, setSaveError] = useState('');
 
   const solvedIndicesRef = useRef(new Set());
   const isSubmitting = useRef(false);
@@ -157,6 +158,7 @@ const MultiPuzzleArena = () => {
 
       setFinalStats({ points: avgPoints, accuracy: avgAccuracy, time: timeElapsed });
 
+      let savedSuccessfully = true;
       if (studentId) {
         try {
           await dbService.saveResult(id, {
@@ -170,11 +172,13 @@ const MultiPuzzleArena = () => {
             wpm: 0
           });
         } catch (err) {
+          savedSuccessfully = false;
           console.error('Failed to save puzzle result:', err);
+          setSaveError(err?.message || 'Failed to record submission on the server.');
         }
       }
 
-      if (!isPractice) {
+      if (!isPractice && savedSuccessfully) {
         setTimeout(() => navigate(`/leaderboard/${id}`), 2500);
       }
     }
@@ -226,6 +230,8 @@ const MultiPuzzleArena = () => {
         accuracy: earnedPoints,
         timeElapsed,
         progress: Math.round((currentIdx / (puzzles.length || 1)) * 100),
+        puzzleDetails: puzzleScores,
+        abandoned: earnedPoints === 0,
         wpm: 0
       }).then(() => {
         navigate(`/leaderboard/${id}`);
@@ -247,8 +253,13 @@ const MultiPuzzleArena = () => {
             {isPractice ? 'Practice Complete!' : 'Tournament Complete!'}
           </h2>
           <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
-            {isPractice ? 'Well solved!' : 'Submission recorded.'}
+            {saveError ? 'Score could not be recorded automatically.' : (isPractice ? 'Well solved!' : 'Submission recorded.')}
           </p>
+          {saveError && (
+            <div role="alert" style={{ padding: '0.85rem 1rem', marginBottom: '1.25rem', borderRadius: '8px', background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.35)', color: 'var(--danger)', fontSize: '0.9rem' }}>
+              {saveError}
+            </div>
+          )}
           <div style={{ background: 'var(--surface-2)', padding: '1.35rem', borderRadius: '12px', marginBottom: '1.5rem', border: '1px solid var(--border)' }}>
             <div className="font-mono-numbers" style={{ fontSize: '2.4rem', fontWeight: 'bold', color: 'var(--primary-text)', marginBottom: '0.25rem' }}>
               {finalStats?.points ?? 100} <span style={{ fontSize: '1.1rem', color: 'var(--text-secondary)' }}>/ 100 pts</span>

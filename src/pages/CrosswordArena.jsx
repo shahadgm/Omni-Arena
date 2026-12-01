@@ -27,6 +27,7 @@ const CrosswordArena = () => {
   const [finalScoreWords, setFinalScoreWords] = useState(0);
   const [cellSize, setCellSize] = useState(36);
   const [pendingSubmitModal, setPendingSubmitModal] = useState(null);
+  const [saveError, setSaveError] = useState('');
 
   const inputRefs = useRef({});
   const isSubmitting = useRef(false);
@@ -352,6 +353,7 @@ const CrosswordArena = () => {
         }
       } catch (err) {
         console.error('Failed to save crossword result:', err);
+        setSaveError(err?.message || 'Unable to save your crossword submission. Please check your connection or contact an organizer.');
       }
     }
   };
@@ -399,6 +401,11 @@ const CrosswordArena = () => {
           <p style={{ fontSize: '1.1rem', marginBottom: '1.75rem', color: 'var(--text-secondary)' }}>
             You solved <strong style={{ color: 'var(--text-primary)' }}>{finalScoreWords} of {clues.across.length + clues.down.length} words</strong> in <strong style={{ color: 'var(--text-primary)' }}>{finalTime}s</strong>.
           </p>
+          {saveError && (
+            <div role="alert" style={{ padding: '0.85rem 1rem', marginBottom: '1.25rem', borderRadius: '8px', background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.35)', color: 'var(--danger)', fontSize: '0.9rem' }}>
+              {saveError}
+            </div>
+          )}
           <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
             <Button onClick={() => navigate('/dashboard')} variant="secondary">Back to Dashboard</Button>
             {isPracticeMode ? (
