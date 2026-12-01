@@ -10,7 +10,7 @@ import {
   doc,
   getDoc,
   getDocs,
-  setDoc,
+  limit,
   query,
   where
 } from 'firebase/firestore';
@@ -100,9 +100,9 @@ async function syncTokenSession(userObj, { forceRefresh = true } = {}) {
 }
 
 export const dbService = {
-  async getTournaments() {
+  async getTournaments(maxItems = 100) {
     try {
-      const q = query(collection(db, 'tournaments'));
+      const q = query(collection(db, 'tournaments'), limit(maxItems));
       const snapshot = await getDocs(q);
       const tournaments = [];
       snapshot.forEach((docSnap) => {
@@ -115,8 +115,26 @@ export const dbService = {
     }
   },
 
-  async getAdminTournaments() {
-    const res = await callFn('adminGetData', { scope: 'tournaments' });
+  async getAdminPage({ scope = 'tournaments', limit: pageLimit = 50, cursor = null } = {}) {
+    const res = await callFn('adminGetData', {
+      scope,
+      limit: pageLimit,
+      ...(cursor ? { cursor } : {})
+    });
+    const keyMap = {
+      tournaments: ['tournaments', 'tournamentsPage'],
+      users: ['users', 'usersPage'],
+      feedback: ['feedback', 'feedbackPage']
+    };
+    const [itemsKey, pageKey] = keyMap[scope] || ['tournaments', 'tournamentsPage'];
+    return {
+      items: res[itemsKey] || [],
+      page: res[pageKey] || { hasMore: false, nextCursor: null, limit: pageLimit }
+    };
+  },
+
+  async getAdminTournaments(pageLimit = 100) {
+    const res = await callFn('adminGetData', { scope: 'tournaments', limit: pageLimit });
     return res.tournaments || [];
   },
 
@@ -214,7 +232,8 @@ export const dbService = {
       const q = query(
         collection(db, 'leaderboardEntries'),
         where('competitionId', '==', competitionId),
-        where('studentId', '==', studentHandle)
+        where('studentId', '==', studentHandle),
+        limit(1)
       );
       const snapshot = await getDocs(q);
       return !snapshot.empty;
@@ -224,9 +243,13 @@ export const dbService = {
     }
   },
 
-  async getLeaderboard(competitionId) {
+  async getLeaderboard(competitionId, maxEntries = 200) {
     try {
-      const q = query(collection(db, 'leaderboardEntries'), where('competitionId', '==', competitionId));
+      const q = query(
+        collection(db, 'leaderboardEntries'),
+        where('competitionId', '==', competitionId),
+        limit(maxEntries)
+      );
       const snapshot = await getDocs(q);
       const rawData = [];
       snapshot.forEach((docSnap) => {
@@ -242,7 +265,7 @@ export const dbService = {
         try {
           if (isManager) {
             const detailSnap = await getDocs(
-              query(collection(db, 'results'), where('competitionId', '==', competitionId))
+              query(collection(db, 'results'), where('competitionId', '==', competitionId), limit(maxEntries))
             );
             const detailMap = new Map();
             detailSnap.forEach((d) => detailMap.set(d.id, d.data()));
@@ -258,7 +281,8 @@ export const dbService = {
               query(
                 collection(db, 'results'),
                 where('competitionId', '==', competitionId),
-                where('uid', '==', fbUser.uid)
+                where('uid', '==', fbUser.uid),
+                limit(5)
               )
             );
             const ownMap = new Map();
@@ -305,7 +329,7 @@ export const dbService = {
     }
   },
 
-  async getStudentHistory(studentId) {
+  async getStudentHistory(studentId, maxItems = 100) {
     if (!studentId || studentId.startsWith('guest:') || authService.isGuest()) {
       return [];
     }
@@ -314,13 +338,13 @@ export const dbService = {
     if (!fbUser) return [];
 
     try {
-      const qUid = query(collection(db, 'results'), where('uid', '==', fbUser.uid));
+      const qUid = query(collection(db, 'results'), where('uid', '==', fbUser.uid), limit(maxItems));
       const snapUid = await getDocs(qUid);
       const historyMap = new Map();
       snapUid.forEach((docSnap) => historyMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() }));
 
       if (historyMap.size === 0) {
-        const qLegacy = query(collection(db, 'results'), where('studentId', '==', studentId));
+        const qLegacy = query(collection(db, 'results'), where('studentId', '==', studentId), limit(maxItems));
         const snapLegacy = await getDocs(qLegacy);
         snapLegacy.forEach((docSnap) => historyMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() }));
       }
@@ -342,13 +366,13 @@ export const dbService = {
     }
   },
 
-  async getUserTournaments(username) {
+  async getUserTournaments(username, maxItems = 100) {
     if (!username) return [];
     try {
       const trimmed = username.trim();
       const lower = trimmed.toLowerCase();
       const variants = trimmed === lower ? [lower] : [trimmed, lower];
-      const q = query(collection(db, 'tournaments'), where('createdBy', 'in', variants));
+      const q = query(collection(db, 'tournaments'), where('createdBy', 'in', variants), limit(maxItems));
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (error) {
@@ -359,42 +383,25 @@ export const dbService = {
 
   async submitFeedback(data) {
     try {
-      const activeAuth = getSafeAuth() || auth;
-      if (!activeAuth?.currentUser) {
-        await authService.setGuestContestant(data.name && data.name !== 'Anonymous' ? data.name : 'Visitor');
-      }
-      const fbUser = (getSafeAuth() || auth)?.currentUser;
-      if (!fbUser) {
-        throw new Error('Authentication session is required to submit feedback.');
-      }
-
       const currentUser = sessionService.getCurrentUser();
-      const studentId = currentUser?.username || fbUser.uid;
       const plainName = cleanDisplayString(data.name || currentUser?.displayName || 'Anonymous', 'Anonymous').slice(0, 60);
-      const newRef = doc(collection(db, 'feedback'));
-      const payload = {
-        uid: fbUser.uid,
+      return await callFn('submitFeedback', {
         type: data.type || 'suggestion',
         category: String(data.category || 'general').slice(0, 50),
         title: data.title ? data.title.trim().slice(0, 200) : '',
-        message: data.message.trim().slice(0, 3000),
+        message: String(data.message || '').trim().slice(0, 3000),
         rating: data.rating ? parseInt(data.rating, 10) : null,
-        submittedBy: String(studentId).slice(0, 80),
-        displayName: plainName,
-        status: 'new',
-        createdAt: new Date().toISOString(),
+        name: plainName,
         deviceInfo: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 140) : ''
-      };
-      await setDoc(newRef, payload);
-      return { id: newRef.id, ...payload };
+      });
     } catch (error) {
       console.error('Error submitting feedback:', error);
       throw error;
     }
   },
 
-  async getFeedbackList() {
-    const res = await callFn('adminGetData', { scope: 'feedback' });
+  async getFeedbackList(pageLimit = 50) {
+    const res = await callFn('adminGetData', { scope: 'feedback', limit: pageLimit });
     return res.feedback || [];
   },
 
@@ -408,8 +415,8 @@ export const dbService = {
     }
   },
 
-  async getUsers() {
-    const res = await callFn('adminGetData', { scope: 'users' });
+  async getUsers(pageLimit = 50) {
+    const res = await callFn('adminGetData', { scope: 'users', limit: pageLimit });
     return res.users || [];
   },
 

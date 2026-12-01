@@ -32,6 +32,7 @@ const AUTH_HOST = '127.0.0.1:9099';
 
 process.env.FIRESTORE_EMULATOR_HOST = FIRESTORE_HOST;
 process.env.FIREBASE_AUTH_EMULATOR_HOST = AUTH_HOST;
+process.env.RATE_LIMIT_TEST_IP_HEADER = '1';
 
 if (getAdminApps().length === 0) {
   initAdminApp({ projectId: PROJECT_ID });
@@ -93,8 +94,8 @@ function startLocalRpcServer() {
   });
 }
 
-async function callRpc(rpcUrl, client, action, data = {}) {
-  const headers = { 'Content-Type': 'application/json' };
+async function callRpc(rpcUrl, client, action, data = {}, extraHeaders = {}) {
+  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
   if (client?.auth?.currentUser) {
     const token = await client.auth.currentUser.getIdToken();
     headers.Authorization = `Bearer ${token}`;
@@ -187,6 +188,8 @@ async function runTests() {
     // ---------------------------------------------------------
     await expectPermissionDenied(getDoc(doc(anonClient.db, 'users', 'master_admin')), 'anon read users');
     await expectPermissionDenied(getDoc(doc(anonClient.db, 'userCredentials', 'master_admin')), 'anon read userCredentials');
+    await expectPermissionDenied(getDoc(doc(anonClient.db, 'rateLimits', 'bucket_1')), 'anon read rateLimits');
+    await expectPermissionDenied(setDoc(doc(anonClient.db, 'rateLimits', 'bucket_1'), { count: 0 }), 'anon write rateLimits');
     await expectPermissionDenied(getDocs(collection(anonClient.db, 'results')), 'anon list results');
     await expectPermissionDenied(getDocs(collection(anonClient.db, 'feedback')), 'anon list feedback');
     await expectPermissionDenied(getDoc(doc(anonClient.db, 'tournamentSecrets', 't1')), 'anon read tournamentSecrets');
@@ -396,21 +399,34 @@ async function runTests() {
     // ---------------------------------------------------------
     // 6. HIDDEN LEADERBOARD RULES, ADMIN MARK GRANT, FEEDBACK & CLEANUP
     // ---------------------------------------------------------
-    const fbId = 'fb_student_one';
-    await setDoc(doc(studentClient.db, 'feedback', fbId), {
-      uid: studentClient.auth.currentUser.uid,
+    await expectPermissionDenied(
+      setDoc(doc(studentClient.db, 'feedback', 'direct_bypass'), {
+        uid: studentClient.auth.currentUser.uid,
+        type: 'review',
+        category: 'typing',
+        title: 'Direct Client Bypass Attempt',
+        message: 'Should be rejected by rules',
+        rating: 5,
+        status: 'new',
+        createdAt: new Date().toISOString()
+      }),
+      'student direct client create feedback'
+    );
+
+    const createdFb = await callRpc(rpcUrl, studentClient, 'submitFeedback', {
       type: 'review',
       category: 'typing',
       title: 'Great!',
       message: 'Really fast and smooth platform!',
       rating: 5,
-      submittedBy: 'student_one',
-      displayName: 'Student One',
-      status: 'new',
-      createdAt: new Date().toISOString(),
+      name: 'Student One',
       deviceInfo: 'Sensitive-UA-String'
     });
+    const fbId = createdFb.id;
+    const ownFbSnap = await getDoc(doc(studentClient.db, 'feedback', fbId));
+    assert.equal(ownFbSnap.exists(), true, 'Author should be able to read own feedback');
     await expectPermissionDenied(getDoc(doc(student2Client.db, 'feedback', fbId)), 'other student reading feedback');
+    await expectPermissionDenied(getDoc(doc(studentClient.db, 'rateLimits', 'any')), 'student read rateLimits');
     const pubReviews = (await callRpc(rpcUrl, anonClient, 'getPublicReviews', { limitCount: 3 })).reviews;
     assert.equal(pubReviews.length, 1);
     assert.equal(pubReviews[0].deviceInfo, undefined, 'getPublicReviews does not expose deviceInfo');
@@ -442,10 +458,99 @@ async function runTests() {
 
     await callRpc(rpcUrl, adminClient, 'adminDeleteTournament', { tournamentId: privateTournament.id });
     assert.equal((await adminDb.collection('tournaments').doc(privateTournament.id).get()).exists, false);
-    console.log('[PASS] 6. Hidden leaderboard rule, feedback privacy, admin mark/retake/delete verified.');
+    console.log('[PASS] 6. Hidden leaderboard rule, feedback privacy/RPC, admin mark/retake/delete verified.');
+
+    // ---------------------------------------------------------
+    // 7. SPARK TRANSACTIONAL RATE LIMITING & ADMIN PAGINATION
+    // ---------------------------------------------------------
+    const rlHeaders = { 'x-test-client-ip': '198.51.100.42' };
+
+    // Concurrent login burst test (limit per ip+account is 8 / 15m): fire 11 concurrent wrong logins
+    const burstOutcomes = await Promise.all(
+      Array.from({ length: 11 }, () =>
+        callRpc(
+          rpcUrl,
+          anonClient,
+          'authLogin',
+          { username: 'legacy_ali', password: 'wrong-password-123' },
+          rlHeaders
+        ).catch((err) => err)
+      )
+    );
+    const rateLimitedCount = burstOutcomes.filter((e) => e?.statusCode === 429 && e?.code === 'resource-exhausted').length;
+    const authRejectedCount = burstOutcomes.filter((e) => e?.statusCode === 401).length;
+    assert.equal(authRejectedCount, 8, 'Exactly 8 attempts allowed before transactional limit triggers');
+    assert.equal(rateLimitedCount, 3, 'Remaining 3 concurrent attempts atomically blocked with 429');
+
+    // Spoofed x-forwarded-for cannot bypass x-vercel-forwarded-for / socket limit
+    await assert.rejects(
+      callRpc(
+        rpcUrl,
+        anonClient,
+        'authLogin',
+        { username: 'legacy_ali', password: 'wrong-password-123' },
+        { ...rlHeaders, 'x-forwarded-for': '203.0.113.99' }
+      ),
+      (err) => err?.statusCode === 429 && err?.code === 'resource-exhausted',
+      'Spoofed x-forwarded-for must not bypass rate limit'
+    );
+
+    // Lazy expiration reset check without cron/Cloud Scheduler
+    const rlSnap = await adminDb.collection('rateLimits').where('bucket', '==', 'login_ip_acct').get();
+    await Promise.all(
+      rlSnap.docs.map((d) => d.ref.update({ resetAtMs: Date.now() - 1000 }))
+    );
+    const afterExpiryRes = await callRpc(
+      rpcUrl,
+      anonClient,
+      'authLogin',
+      { username: 'legacy_ali', password: legacyPass },
+      rlHeaders
+    );
+    assert.ok(afterExpiryRes.customToken, 'Expired rate limit window lazily reset in-place cleanly');
+
+    // Feedback rate limit check (uid limit is 5 / 15m; studentClient created 1 earlier)
+    for (let i = 0; i < 4; i++) {
+      await callRpc(
+        rpcUrl,
+        studentClient,
+        'submitFeedback',
+        { type: 'suggestion', message: `Test suggestion #${i}`, name: 'Student One' },
+        { 'x-test-client-ip': '198.51.100.77' }
+      );
+    }
+    await assert.rejects(
+      callRpc(
+        rpcUrl,
+        studentClient,
+        'submitFeedback',
+        { type: 'suggestion', message: '6th suggestion should be rate limited', name: 'Student One' },
+        { 'x-test-client-ip': '198.51.100.77' }
+      ),
+      (err) => err?.statusCode === 429 && err?.code === 'resource-exhausted',
+      '6th feedback submission within 15m must hit 429 rate limit'
+    );
+
+    // Admin pagination check (3 users total: master_admin, legacy_ali, student_one)
+    const page1 = await callRpc(rpcUrl, adminClient, 'adminGetData', { scope: 'users', limit: 2 });
+    assert.equal(page1.users.length, 2, 'First admin users page bounded to limit=2');
+    assert.equal(page1.usersPage.hasMore, true, 'First page reports hasMore=true');
+    assert.ok(page1.usersPage.nextCursor, 'First page returns nextCursor');
+
+    const page2 = await callRpc(rpcUrl, adminClient, 'adminGetData', {
+      scope: 'users',
+      limit: 2,
+      cursor: page1.usersPage.nextCursor
+    });
+    assert.equal(page2.users.length, 1, 'Second admin users page returns remaining 1 user');
+    assert.equal(page2.usersPage.hasMore, false, 'Second page reports hasMore=false');
+    const seenUsers = new Set([...page1.users, ...page2.users].map((u) => u.username));
+    assert.equal(seenUsers.size, 3, 'Paginated pages contain distinct non-overlapping records');
+
+    console.log('[PASS] 7. Transactional rate limiting, anti-spoof IP handling, lazy expiration, and admin pagination verified.');
 
     await signOut(anonClient.auth).catch(() => {});
-    console.log('\nALL EMULATOR SECURITY TESTS PASSED (6/6 SUITES).');
+    console.log('\nALL EMULATOR SECURITY TESTS PASSED (7/7 SUITES).');
   } finally {
     rpcServer.close();
     await Promise.all([

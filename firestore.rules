@@ -84,19 +84,29 @@ rules_version = '2';
 //
 // Collection: feedback
 // Document ID: {feedbackId}
-// Access: Owner or Admin read; Authenticated strict-schema create; Admin update/delete
+// Access: Owner or Admin read; Trusted backend (/api/rpc submitFeedback) create only (client create disabled); Admin update/delete
 // Fields:
 //   - type: string (required, 'bug' | 'suggestion' | 'review')
 //   - message: string (required, 2..3000 chars)
 //   - status: string (required on create: 'new')
 //   - createdAt: string (required, 1..64 chars)
-//   - uid: string (required, must match request.auth.uid on create)
+//   - uid: string (required)
 //   - category: string (optional, <= 50 chars)
 //   - title: string (optional, <= 200 chars)
 //   - rating: int | null (optional, 1..5 if int)
 //   - submittedBy: string (optional, <= 80 chars)
 //   - displayName: string (optional, <= 60 chars)
 //   - deviceInfo: string (optional, <= 200 chars)
+//
+// Collection: rateLimits
+// Document ID: {bucketId}
+// Access: Admin SDK / Vercel serverless backend only (allow read, write: if false)
+// Fields:
+//   - bucket: string
+//   - count: int
+//   - windowMs: int
+//   - resetAtMs: int
+//   - updatedAtMs: int
 //
 // ===============================================================
 
@@ -129,22 +139,6 @@ service cloud.firestore {
         request.auth.token.get('role', '') == 'admin';
     }
 
-    function hasRequiredFields(data, fields) {
-      return data.keys().hasAll(fields);
-    }
-
-    function hasOnlyAllowedFields(data, fields) {
-      return data.keys().hasOnly(fields);
-    }
-
-    function isValidString(val, minLen, maxLen) {
-      return val is string && val.size() >= minLen && val.size() <= maxLen;
-    }
-
-    function isValidOptionalString(data, field, minLen, maxLen) {
-      return !(field in data) || isValidString(data[field], minLen, maxLen);
-    }
-
     function canReadPublicLeaderboardEntry(compId) {
       return compId is string &&
         compId.size() > 0 &&
@@ -156,32 +150,6 @@ service cloud.firestore {
             get(/databases/$(database)/documents/tournaments/$(compId)).data.get('hideLeaderboard', false) != true
           )
         );
-    }
-
-    // ===============================================================
-    // Domain Validators
-    // ===============================================================
-
-    function isValidFeedbackCreate(data) {
-      return isSignedIn() &&
-        hasRequiredFields(data, ['type', 'message', 'status', 'createdAt', 'uid']) &&
-        hasOnlyAllowedFields(data, [
-          'type', 'category', 'title', 'message', 'rating',
-          'submittedBy', 'displayName', 'status', 'createdAt',
-          'deviceInfo', 'uid'
-        ]) &&
-        data.uid is string &&
-        data.uid == request.auth.uid &&
-        data.type in ['bug', 'suggestion', 'review'] &&
-        data.status == 'new' &&
-        isValidString(data.message, 2, 3000) &&
-        isValidOptionalString(data, 'title', 0, 200) &&
-        isValidOptionalString(data, 'category', 0, 50) &&
-        isValidOptionalString(data, 'displayName', 0, 60) &&
-        isValidOptionalString(data, 'submittedBy', 0, 80) &&
-        isValidOptionalString(data, 'deviceInfo', 0, 200) &&
-        (!('rating' in data) || data.rating == null || (data.rating is int && data.rating >= 1 && data.rating <= 5)) &&
-        isValidString(data.createdAt, 1, 64);
     }
 
     // ===============================================================
@@ -254,17 +222,22 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // 8. Community feedback (Owner/Admin read; strict client create; Admin update/delete)
+    // 8. Community feedback (Owner/Admin read; trusted backend /api/rpc submitFeedback create only; Admin update/delete)
     match /feedback/{feedbackId} {
       allow read: if isSignedIn() && (
         isAdmin() ||
         resource.data.get('uid', '') == request.auth.uid
       );
-      allow create: if isValidFeedbackCreate(request.resource.data);
+      allow create: if false;
       allow update, delete: if isAdmin();
     }
 
-    // 9. Default deny catch-all
+    // 9. Spark-plan rate limiting buckets (Admin SDK / Vercel serverless backend only)
+    match /rateLimits/{bucketId} {
+      allow read, write: if false;
+    }
+
+    // 10. Default deny catch-all
     match /{document=**} {
       allow read, write: if false;
     }

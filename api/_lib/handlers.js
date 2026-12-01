@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { initializeApp, getApps, cert } from 'firebase-admin/app';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { enforceRateLimits } from './rateLimiter.js';
 import {
   clamp,
   sanitizeText,
@@ -228,8 +229,41 @@ function buildTournamentSecrets(tournamentData) {
   return secrets;
 }
 
+async function fetchPaginatedDocs(db, collectionName, { orderByField = null, direction = 'desc', cursor = null, pageSize = 50 }) {
+  const safeLimit = clamp(Number(pageSize) || 50, 1, 100);
+  const colRef = db.collection(collectionName);
+  let q = orderByField
+    ? colRef.orderBy(orderByField, direction)
+    : colRef.orderBy(FieldPath.documentId());
+
+  if (cursor && typeof cursor === 'string') {
+    if (orderByField) {
+      const cursorSnap = await colRef.doc(cursor).get();
+      if (cursorSnap.exists) {
+        q = q.startAfter(cursorSnap);
+      }
+    } else {
+      q = q.startAfter(cursor);
+    }
+  }
+
+  const snap = await q.limit(safeLimit + 1).get();
+  const hasMore = snap.docs.length > safeLimit;
+  const docs = hasMore ? snap.docs.slice(0, safeLimit) : snap.docs;
+  const nextCursor = hasMore && docs.length > 0 ? docs[docs.length - 1].id : null;
+
+  return {
+    docs,
+    page: {
+      hasMore,
+      nextCursor,
+      limit: safeLimit
+    }
+  };
+}
+
 export const handlers = {
-  async authRegister({ data }) {
+  async authRegister({ data, clientIp }) {
     const { db, authAdmin } = getOrInitAdmin();
     const cleanUsername = String(data?.username || '').trim().toLowerCase();
     const password = String(data?.password || '');
@@ -245,6 +279,12 @@ export const handlers = {
     if (password.length < 8) {
       throw new ApiError('invalid-argument', 'Password must be at least 8 characters long.', 400);
     }
+
+    await enforceRateLimits(
+      db,
+      [{ bucket: 'register_ip', key: clientIp, max: 15, windowMs: 30 * 60 * 1000 }],
+      ApiError
+    );
 
     const userRef = db.collection('users').doc(cleanUsername);
     const credRef = db.collection('userCredentials').doc(cleanUsername);
@@ -295,7 +335,7 @@ export const handlers = {
     };
   },
 
-  async authLogin({ data }) {
+  async authLogin({ data, clientIp }) {
     const { db, authAdmin } = getOrInitAdmin();
     const cleanUsername = String(data?.username || '').trim().toLowerCase();
     const password = String(data?.password || '');
@@ -303,6 +343,16 @@ export const handlers = {
     if (!cleanUsername || !password) {
       throw new ApiError('invalid-argument', 'Please enter both username and password.', 400);
     }
+
+    await enforceRateLimits(
+      db,
+      [
+        { bucket: 'login_ip_acct', key: `${clientIp}:${cleanUsername}`, max: 8, windowMs: 15 * 60 * 1000 },
+        { bucket: 'login_acct', key: cleanUsername, max: 15, windowMs: 15 * 60 * 1000 },
+        { bucket: 'login_ip', key: clientIp, max: 80, windowMs: 15 * 60 * 1000 }
+      ],
+      ApiError
+    );
 
     const userRef = db.collection('users').doc(cleanUsername);
     const credRef = db.collection('userCredentials').doc(cleanUsername);
@@ -509,13 +559,19 @@ export const handlers = {
     };
   },
 
-  async createGuestSession({ data }) {
+  async createGuestSession({ data, clientIp }) {
     const { db, authAdmin } = getOrInitAdmin();
     const rawName = String(data?.displayName || '').trim();
     const cleanDisplayName = sanitizeDisplayName(rawName, '');
     if (cleanDisplayName.length < 2) {
       throw new ApiError('invalid-argument', 'Contestant name must be at least 2 characters.', 400);
     }
+
+    await enforceRateLimits(
+      db,
+      [{ bucket: 'guest_ip', key: clientIp, max: 35, windowMs: 15 * 60 * 1000 }],
+      ApiError
+    );
 
     const lowerName = cleanDisplayName.toLowerCase();
     if (/^[a-z0-9_-]{3,30}$/.test(lowerName)) {
@@ -560,10 +616,16 @@ export const handlers = {
     };
   },
 
-  async checkUsernameAvailability({ data }) {
+  async checkUsernameAvailability({ data, clientIp }) {
     const { db } = getOrInitAdmin();
     const clean = String(data?.username || '').trim().toLowerCase();
     if (!clean) return { exists: false };
+
+    await enforceRateLimits(
+      db,
+      [{ bucket: 'uname_check_ip', key: clientIp, max: 60, windowMs: 5 * 60 * 1000 }],
+      ApiError
+    );
     const snap = await db.collection('users').doc(clean).get();
     if (!snap.exists) return { exists: false, isBanned: false, isSuspended: false };
     const uData = snap.data();
@@ -881,17 +943,28 @@ export const handlers = {
     const { db } = getOrInitAdmin();
     await assertAdmin(db, auth);
     const scope = String(data?.scope || 'all');
+    const pageSize = clamp(Number(data?.limit) || 50, 1, 100);
+    const cursor = typeof data?.cursor === 'string' && data.cursor.trim() ? data.cursor.trim() : null;
 
     const out = {};
     if (scope === 'all' || scope === 'tournaments') {
-      const [tSnap, sSnap] = await Promise.all([
-        db.collection('tournaments').get(),
-        db.collection('tournamentSecrets').get()
-      ]);
-      const secretsMap = new Map();
-      sSnap.forEach((docSnap) => secretsMap.set(docSnap.id, docSnap.data()));
+      const { docs: tDocs, page: tPage } = await fetchPaginatedDocs(db, 'tournaments', {
+        orderByField: 'startTime',
+        direction: 'desc',
+        cursor: scope === 'tournaments' ? cursor : null,
+        pageSize
+      });
 
-      out.tournaments = tSnap.docs.map((docSnap) => {
+      const secretRefs = tDocs.map((d) => db.collection('tournamentSecrets').doc(d.id));
+      const secretSnaps = secretRefs.length > 0 ? await db.getAll(...secretRefs) : [];
+      const secretsMap = new Map();
+      secretSnaps.forEach((docSnap) => {
+        if (docSnap.exists) {
+          secretsMap.set(docSnap.id, docSnap.data());
+        }
+      });
+
+      out.tournaments = tDocs.map((docSnap) => {
         const s = secretsMap.get(docSnap.id) || {};
         return {
           id: docSnap.id,
@@ -901,11 +974,16 @@ export const handlers = {
           ...(s.crosswordLayout ? { crosswordLayout: s.crosswordLayout } : {})
         };
       });
+      out.tournamentsPage = tPage;
     }
 
     if (scope === 'all' || scope === 'users') {
-      const uSnap = await db.collection('users').get();
-      out.users = uSnap.docs.map((docSnap) => {
+      const { docs: uDocs, page: uPage } = await fetchPaginatedDocs(db, 'users', {
+        orderByField: null,
+        cursor: scope === 'users' ? cursor : null,
+        pageSize
+      });
+      out.users = uDocs.map((docSnap) => {
         const d = docSnap.data();
         return {
           username: docSnap.id,
@@ -918,13 +996,18 @@ export const handlers = {
           createdAt: d.createdAt || null
         };
       }).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      out.usersPage = uPage;
     }
 
     if (scope === 'all' || scope === 'feedback') {
-      const fSnap = await db.collection('feedback').get();
-      out.feedback = fSnap.docs
-        .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
-        .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      const { docs: fDocs, page: fPage } = await fetchPaginatedDocs(db, 'feedback', {
+        orderByField: 'createdAt',
+        direction: 'desc',
+        cursor: scope === 'feedback' ? cursor : null,
+        pageSize
+      });
+      out.feedback = fDocs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+      out.feedbackPage = fPage;
     }
 
     return out;
@@ -952,7 +1035,7 @@ export const handlers = {
     };
   },
 
-  async joinTournamentByCode({ auth, data }) {
+  async joinTournamentByCode({ auth, data, clientIp }) {
     const { db } = getOrInitAdmin();
     if (!auth) {
       throw new ApiError('unauthenticated', 'Please sign in or enter as a guest first.', 401);
@@ -963,6 +1046,15 @@ export const handlers = {
     if (!cleanCode) {
       throw new ApiError('invalid-argument', 'Tournament access code is required.', 400);
     }
+
+    await enforceRateLimits(
+      db,
+      [
+        { bucket: 'join_code_uid', key: auth.uid, max: 10, windowMs: 10 * 60 * 1000 },
+        { bucket: 'join_code_ip', key: clientIp, max: 60, windowMs: 10 * 60 * 1000 }
+      ],
+      ApiError
+    );
 
     if (!auth.token?.isGuest && auth.token?.username) {
       await assertActiveAccount(db, auth.token.username);
@@ -1013,7 +1105,7 @@ export const handlers = {
     return sanitizeTournamentForPublic(matchedTournament);
   },
 
-  async startTournamentAttempt({ auth, data }) {
+  async startTournamentAttempt({ auth, data, clientIp }) {
     const { db } = getOrInitAdmin();
     if (!auth) {
       throw new ApiError('unauthenticated', 'Please sign in or enter as a guest before joining.', 401);
@@ -1025,6 +1117,14 @@ export const handlers = {
     }
 
     const uid = auth.uid;
+    await enforceRateLimits(
+      db,
+      [
+        { bucket: 'start_attempt_uid', key: uid, max: 15, windowMs: 5 * 60 * 1000 },
+        { bucket: 'start_attempt_ip', key: clientIp, max: 80, windowMs: 5 * 60 * 1000 }
+      ],
+      ApiError
+    );
     const isAdmin = auth.token?.role === 'admin';
     const studentId = auth.token?.username || uid;
     const safeStudentKey = studentId.replace(/[^a-zA-Z0-9:_-]/g, '_');
@@ -1090,7 +1190,7 @@ export const handlers = {
     return { ok: true };
   },
 
-  async submitTournamentResult({ auth, data }) {
+  async submitTournamentResult({ auth, data, clientIp }) {
     const { db } = getOrInitAdmin();
     if (!auth) {
       throw new ApiError('unauthenticated', 'Authenticated session required to record results.', 401);
@@ -1103,6 +1203,14 @@ export const handlers = {
     }
 
     const uid = auth.uid;
+    await enforceRateLimits(
+      db,
+      [
+        { bucket: 'submit_res_uid', key: uid, max: 20, windowMs: 5 * 60 * 1000 },
+        { bucket: 'submit_res_ip', key: clientIp, max: 100, windowMs: 5 * 60 * 1000 }
+      ],
+      ApiError
+    );
     const isGuest = auth.token?.isGuest === true;
     const isAdmin = auth.token?.role === 'admin';
     const studentId = auth.token?.username || uid;
@@ -1276,10 +1384,70 @@ export const handlers = {
     return clientPayload;
   },
 
+  async submitFeedback({ auth, data, clientIp }) {
+    const { db } = getOrInitAdmin();
+    const rawType = String(data?.type || 'suggestion').trim().toLowerCase();
+    const allowedTypes = new Set(['bug', 'suggestion', 'review']);
+    if (!allowedTypes.has(rawType)) {
+      throw new ApiError('invalid-argument', 'Invalid feedback type.', 400);
+    }
+
+    const message = sanitizeText(data?.message || '', 3000);
+    if (message.length < 3) {
+      throw new ApiError('invalid-argument', 'Feedback message must be at least 3 characters long.', 400);
+    }
+
+    const rateBuckets = [
+      { bucket: 'feedback_ip', key: clientIp, max: 20, windowMs: 15 * 60 * 1000 }
+    ];
+    if (auth?.uid) {
+      rateBuckets.push({ bucket: 'feedback_uid', key: auth.uid, max: 5, windowMs: 15 * 60 * 1000 });
+    } else {
+      rateBuckets.push({ bucket: 'feedback_anon_ip', key: clientIp, max: 5, windowMs: 15 * 60 * 1000 });
+    }
+    await enforceRateLimits(db, rateBuckets, ApiError);
+
+    if (auth?.uid && !auth.token?.isGuest && auth.token?.username) {
+      await assertActiveAccount(db, auth.token.username);
+    }
+
+    const rawRating = data?.rating;
+    let rating = null;
+    if (rawType === 'review' && rawRating !== null && rawRating !== undefined && rawRating !== '') {
+      const parsedRating = Number.parseInt(rawRating, 10);
+      if (Number.isNaN(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+        throw new ApiError('invalid-argument', 'Rating must be between 1 and 5.', 400);
+      }
+      rating = parsedRating;
+    }
+
+    const displayName = sanitizeDisplayName(
+      data?.name || data?.displayName || auth?.token?.displayName || 'Anonymous',
+      'Anonymous'
+    ).slice(0, 60);
+
+    const payload = {
+      uid: auth?.uid || null,
+      type: rawType,
+      category: sanitizeText(data?.category || 'general', 50) || 'general',
+      title: sanitizeText(data?.title || '', 200),
+      message,
+      rating,
+      submittedBy: String(auth?.token?.username || auth?.uid || 'anonymous').slice(0, 80),
+      displayName,
+      status: 'new',
+      createdAt: new Date().toISOString(),
+      deviceInfo: sanitizeText(data?.deviceInfo || '', 160)
+    };
+
+    const docRef = await db.collection('feedback').add(payload);
+    return { id: docRef.id, ...payload };
+  },
+
   async getPublicReviews({ data }) {
     const { db } = getOrInitAdmin();
     const maxItems = clamp(Number(data?.limitCount) || 3, 1, 10);
-    const snap = await db.collection('feedback').where('type', '==', 'review').get();
+    const snap = await db.collection('feedback').where('type', '==', 'review').limit(50).get();
     const reviews = snap.docs
       .map((docSnap) => {
         const d = docSnap.data();

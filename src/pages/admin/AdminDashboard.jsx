@@ -21,7 +21,9 @@ const AdminDashboard = () => {
   const [adminUnlocked, setAdminUnlocked] = useState(false);
 
   const [tournaments, setTournaments] = useState([]);
+  const [tournamentsPage, setTournamentsPage] = useState({ hasMore: false, nextCursor: null });
   const [loading, setLoading] = useState(true);
+  const [loadingMoreTournaments, setLoadingMoreTournaments] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'upcoming' | 'ended'
   const [disciplineFilter, setDisciplineFilter] = useState('all'); // 'all' | 'typing' | 'quiz' | 'map' | 'crossword' | 'logic-puzzle'
@@ -32,13 +34,19 @@ const AdminDashboard = () => {
 
   // Feedback State
   const [feedbackList, setFeedbackList] = useState([]);
+  const [feedbackPage, setFeedbackPage] = useState({ hasMore: false, nextCursor: null });
+  const [feedbackLoaded, setFeedbackLoaded] = useState(false);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [loadingMoreFeedback, setLoadingMoreFeedback] = useState(false);
   const [feedbackTypeFilter, setFeedbackTypeFilter] = useState('all');
   const [feedbackSearch, setFeedbackSearch] = useState('');
 
   // User Management State
   const [userList, setUserList] = useState([]);
+  const [usersPage, setUsersPage] = useState({ hasMore: false, nextCursor: null });
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const [userLoading, setUserLoading] = useState(false);
+  const [loadingMoreUsers, setLoadingMoreUsers] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [userStatusFilter, setUserStatusFilter] = useState('all');
   const [genericConfirm, setGenericConfirm] = useState(null); // 'all' | 'active' | 'suspended' | 'banned'
@@ -50,39 +58,103 @@ const AdminDashboard = () => {
 
   const navigate = useNavigate();
 
-  const fetchTournaments = async () => {
-    setLoading(true);
+  const fetchTournaments = async (append = false) => {
+    const isAppend = append === true;
+    if (isAppend) {
+      if (!tournamentsPage.hasMore || !tournamentsPage.nextCursor) return;
+      setLoadingMoreTournaments(true);
+    } else {
+      setLoading(true);
+    }
     try {
-      const data = await dbService.getAdminTournaments();
-      setTournaments(data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
+      const { items, page } = await dbService.getAdminPage({
+        scope: 'tournaments',
+        limit: 50,
+        cursor: isAppend ? tournamentsPage.nextCursor : null
+      });
+      setTournaments((prev) => {
+        const merged = isAppend ? [...prev, ...items] : items;
+        const seen = new Set();
+        return merged
+          .filter((item) => {
+            if (seen.has(item.id)) return false;
+            seen.add(item.id);
+            return true;
+          })
+          .sort((a, b) => new Date(b.startTime) - new Date(a.startTime));
+      });
+      setTournamentsPage(page || { hasMore: false, nextCursor: null });
     } catch (err) {
       console.error("Error fetching tournaments:", err);
     } finally {
       setLoading(false);
+      setLoadingMoreTournaments(false);
     }
   };
 
-  const fetchFeedback = async () => {
-    setFeedbackLoading(true);
+  const fetchFeedback = async (append = false) => {
+    const isAppend = append === true;
+    if (isAppend) {
+      if (!feedbackPage.hasMore || !feedbackPage.nextCursor) return;
+      setLoadingMoreFeedback(true);
+    } else {
+      setFeedbackLoading(true);
+    }
     try {
-      const data = await dbService.getFeedbackList();
-      setFeedbackList(data);
+      const { items, page } = await dbService.getAdminPage({
+        scope: 'feedback',
+        limit: 50,
+        cursor: isAppend ? feedbackPage.nextCursor : null
+      });
+      setFeedbackList((prev) => {
+        const merged = isAppend ? [...prev, ...items] : items;
+        const seen = new Set();
+        return merged.filter((item) => {
+          if (seen.has(item.id)) return false;
+          seen.add(item.id);
+          return true;
+        });
+      });
+      setFeedbackPage(page || { hasMore: false, nextCursor: null });
+      setFeedbackLoaded(true);
     } catch (err) {
       console.error("Error fetching feedback:", err);
     } finally {
       setFeedbackLoading(false);
+      setLoadingMoreFeedback(false);
     }
   };
 
-  const fetchUsers = async () => {
-    setUserLoading(true);
+  const fetchUsers = async (append = false) => {
+    const isAppend = append === true;
+    if (isAppend) {
+      if (!usersPage.hasMore || !usersPage.nextCursor) return;
+      setLoadingMoreUsers(true);
+    } else {
+      setUserLoading(true);
+    }
     try {
-      const data = await dbService.getUsers();
-      setUserList(data);
+      const { items, page } = await dbService.getAdminPage({
+        scope: 'users',
+        limit: 50,
+        cursor: isAppend ? usersPage.nextCursor : null
+      });
+      setUserList((prev) => {
+        const merged = isAppend ? [...prev, ...items] : items;
+        const seen = new Set();
+        return merged.filter((item) => {
+          if (seen.has(item.username)) return false;
+          seen.add(item.username);
+          return true;
+        });
+      });
+      setUsersPage(page || { hasMore: false, nextCursor: null });
+      setUsersLoaded(true);
     } catch (err) {
       console.error("Error fetching users:", err);
     } finally {
       setUserLoading(false);
+      setLoadingMoreUsers(false);
     }
   };
 
@@ -96,13 +168,20 @@ const AdminDashboard = () => {
       setCheckingClaim(false);
       if (isVerified) {
         fetchTournaments();
-        fetchFeedback();
-        fetchUsers();
       }
     };
     verify();
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!adminUnlocked) return;
+    if (activeTab === 'users' && !usersLoaded && !userLoading) {
+      fetchUsers();
+    } else if (activeTab === 'feedback' && !feedbackLoaded && !feedbackLoading) {
+      fetchFeedback();
+    }
+  }, [activeTab, adminUnlocked, usersLoaded, feedbackLoaded]);
 
   const handleAdminCredentialLogin = async (e) => {
     e?.preventDefault();
@@ -113,8 +192,6 @@ const AdminDashboard = () => {
       setAdminUnlocked(true);
       setAdminPassword('');
       fetchTournaments();
-      fetchFeedback();
-      fetchUsers();
     } catch (err) {
       setAuthError(err?.message || 'Administrator authentication failed.');
     } finally {
@@ -135,8 +212,6 @@ const AdminDashboard = () => {
       }
       setAdminUnlocked(true);
       fetchTournaments();
-      fetchFeedback();
-      fetchUsers();
     } catch (err) {
       setAuthError(err?.message || 'Google Admin Sign-In failed.');
     } finally {
@@ -468,9 +543,9 @@ const AdminDashboard = () => {
   });
 
   const mainTabs = [
-    { id: 'tournaments', label: 'Tournaments', icon: <Trophy size={18} />, badge: tournaments.length },
-    { id: 'users', label: 'User Control', icon: <Users size={18} />, badge: userList.length },
-    { id: 'feedback', label: 'Feedback & Reports', icon: <MessageSquare size={18} />, badge: feedbackList.length },
+    { id: 'tournaments', label: 'Tournaments', icon: <Trophy size={18} />, badge: tournaments.length + (tournamentsPage.hasMore ? '+' : '') },
+    { id: 'users', label: 'User Control', icon: <Users size={18} />, badge: usersLoaded ? userList.length + (usersPage.hasMore ? '+' : '') : '•' },
+    { id: 'feedback', label: 'Feedback & Reports', icon: <MessageSquare size={18} />, badge: feedbackLoaded ? feedbackList.length + (feedbackPage.hasMore ? '+' : '') : '•' },
     { id: 'practice', label: 'Practice Arenas', icon: <Keyboard size={18} />, badge: practiceModes.length }
   ];
 
@@ -613,7 +688,7 @@ const AdminDashboard = () => {
             <Trophy size={16} color="var(--primary-text)" />
           </div>
           <div style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--text-primary)' }} className="font-mono-numbers">
-            {loading ? '...' : tournaments.length}
+            {loading ? '...' : `${tournaments.length}${tournamentsPage.hasMore ? '+' : ''}`}
           </div>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
             Across Typing, Quiz, Maps, and Puzzles
@@ -629,10 +704,10 @@ const AdminDashboard = () => {
             <Users size={16} color="var(--disc-quiz)" />
           </div>
           <div style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--text-primary)' }} className="font-mono-numbers">
-            {userLoading ? '...' : userList.length}
+            {userLoading ? '...' : usersLoaded ? `${userList.length}${usersPage.hasMore ? '+' : ''}` : 'Open Tab'}
           </div>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            {activeUsersCount} active • {restrictedUsersCount} restricted
+            {usersLoaded ? `${activeUsersCount} active • ${restrictedUsersCount} restricted` : 'Loaded lazily to save Spark reads'}
           </div>
         </Card>
 
@@ -645,10 +720,10 @@ const AdminDashboard = () => {
             <MessageSquare size={16} color="var(--gold)" />
           </div>
           <div style={{ fontSize: '2.15rem', fontWeight: '800', color: 'var(--gold)' }} className="font-mono-numbers">
-            {feedbackLoading ? '...' : feedbackList.length}
+            {feedbackLoading ? '...' : feedbackLoaded ? `${feedbackList.length}${feedbackPage.hasMore ? '+' : ''}` : 'Open Tab'}
           </div>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            {bugCount} open bug ticket{bugCount === 1 ? '' : 's'} reported
+            {feedbackLoaded ? `${bugCount} open bug ticket${bugCount === 1 ? '' : 's'} reported` : 'Loaded lazily to save Spark reads'}
           </div>
         </Card>
       </div>
@@ -1211,6 +1286,17 @@ const AdminDashboard = () => {
                 })
               )}
             </div>
+            {tournamentsPage.hasMore && (
+              <div style={{ padding: '1rem', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'center' }}>
+                <Button
+                  variant="secondary"
+                  onClick={() => fetchTournaments(true)}
+                  disabled={loadingMoreTournaments}
+                >
+                  {loadingMoreTournaments ? 'Loading more tournaments...' : 'Load More Tournaments'}
+                </Button>
+              </div>
+            )}
           </Card>
         </div>
       )}
@@ -1739,6 +1825,17 @@ const AdminDashboard = () => {
                   })
                 )}
               </div>
+              {usersPage.hasMore && (
+                <div style={{ padding: '1rem', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'center' }}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => fetchUsers(true)}
+                    disabled={loadingMoreUsers}
+                  >
+                    {loadingMoreUsers ? 'Loading more users...' : 'Load More Users'}
+                  </Button>
+                </div>
+              )}
             </Card>
           </div>
         );
@@ -1935,6 +2032,17 @@ const AdminDashboard = () => {
                     </div>
                   </Card>
                 ))}
+                {feedbackPage.hasMore && (
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.5rem' }}>
+                    <Button
+                      variant="secondary"
+                      onClick={() => fetchFeedback(true)}
+                      disabled={loadingMoreFeedback}
+                    >
+                      {loadingMoreFeedback ? 'Loading more feedback...' : 'Load More Feedback'}
+                    </Button>
+                  </div>
+                )}
               </div>
             );
           })()}

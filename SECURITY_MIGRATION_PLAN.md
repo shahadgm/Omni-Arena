@@ -30,7 +30,8 @@
 | `tournamentAttempts/{id_uid}` | Owner + Admin read | Server-Only write (`allow write: if false`) | Stores server `startedAtMs` timestamp and single-attempt lock state. |
 | `results/{resultId}` | Owner + Admin read | Server-Only write (`allow write: if false`) | Holds full server-validated result, quiz/map/puzzle details, and `uid`. |
 | `leaderboardEntries/{resultId}` | Conditional Public read | Server-Only write (`allow write: if false`) | Public projection with display metrics only; blocked by rule if `hideLeaderboard == true` and caller is not admin. |
-| `feedback/{id}` | Owner create/read + Admin read/update/delete | Strict client create / Admin update & delete | `getPublicReviews` returns sanitized 4-5 star reviews without `deviceInfo` or `submittedBy`. |
+| `feedback/{id}` | Owner + Admin read | Server-Only create (`allow create: if false`); Admin update/delete | Created exclusively via `/api/rpc` `submitFeedback` (enforcing transactional rate limiting & input validation); `getPublicReviews` strips `deviceInfo`/`submittedBy`. |
+| `rateLimits/{bucketId}` | Server-Only | Admin SDK only (`allow read, write: if false`) | Stores atomic fixed-window rate-limit counters (`bucket`, `count`, `windowMs`, `resetAtMs`, `updatedAtMs`) reused lazily across expired windows. |
 
 ---
 
@@ -72,3 +73,22 @@
    ```powershell
    npx -y firebase-tools@latest deploy --only firestore:rules --project mr-typist
    ```
+
+---
+
+## 5. Firebase Spark Free-Plan Architecture & Rate Limiting Limitations
+
+### Spark Compatibility Summary
+- **Zero Blaze-only dependencies:** No Cloud Functions, Cloud Run, Cloud Scheduler, paid Extensions, or paid Google Cloud APIs are used or required.
+- **Admin SDK on Spark:** Using `firebase-admin` inside Vercel Serverless Functions (`/api/rpc`) uses standard Firestore/Auth quotas and requires **no Firebase billing upgrade**.
+- **Quota Efficiency:**
+  - `adminGetData` paginates (`limit <= 100`, cursor-based) and uses targeted `db.getAll(...)` for `tournamentSecrets` on the active page only, rather than full-collection scans.
+  - `AdminDashboard` lazily fetches Users and Feedback tabs only when opened, with cursor-based **Load More** controls.
+  - Client Firestore queries (`getTournaments`, `getLeaderboard`, `getStudentHistory`, `getUserTournaments`, `hasParticipated`) use explicit `limit(...)` bounds and zero `onSnapshot` listeners.
+
+### Firestore Transactional Rate Limiting Limitations
+1. **Spark Quota Consumption:** Every rate-limited RPC performs a Firestore transaction (`1–3` document reads + `1–3` writes on allowed requests; blocked requests skip writes once the bucket is saturated). Heavy DDoS traffic directly hitting `/api/rpc` still consumes Firestore reads (against Spark's `50,000` reads / `20,000` writes daily quota).
+2. **Fixed-Window Edge Burst:** Fixed windows (`resetAtMs = now + windowMs`) allow up to ~2x burst right across a window reset boundary compared to sliding-log limiters.
+3. **Shared Classroom / School NAT IPs:** Multiple contestants on the same Wi-Fi/school network share one public IPv4 address. Limits pair tight per-account/per-UID buckets with higher per-IP flood ceilings so classroom cohorts are not accidentally locked out.
+4. **No Scheduled Cleanup / TTL Policy:** Expired windows overwrite their own deterministic document ID lazily on the next request from that key (`bucket_<sha256(key)>`). Rarely-seen one-off IP buckets remain as small Firestore documents unless manually pruned later, instead of triggering scheduled cleanup jobs.
+5. **Transaction Contention:** High concurrency on a single hot key (e.g., global per-IP key during a large school launch) may experience Firestore transaction retries.

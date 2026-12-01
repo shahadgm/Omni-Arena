@@ -28,7 +28,10 @@ export default async function handler(req, res) {
 
   let ApiErrorClass = null;
   try {
-    const { handlers, verifyBearerAuth, ApiError } = await import('./_lib/handlers.js');
+    const [{ handlers, verifyBearerAuth, ApiError }, { extractTrustedClientIp }] = await Promise.all([
+      import('./_lib/handlers.js'),
+      import('./_lib/rateLimiter.js')
+    ]);
     ApiErrorClass = ApiError;
 
     let body = req.body;
@@ -51,12 +54,16 @@ export default async function handler(req, res) {
       });
     }
 
+    const clientIp = extractTrustedClientIp(req);
     const auth = await verifyBearerAuth(req.headers?.authorization);
-    const result = await handlers[action]({ auth, data });
+    const result = await handlers[action]({ auth, data, clientIp });
 
     return res.status(200).json({ ok: true, result });
   } catch (err) {
     if (ApiErrorClass && err instanceof ApiErrorClass) {
+      if (err.retryAfterSec) {
+        res.setHeader('Retry-After', String(err.retryAfterSec));
+      }
       return res.status(err.statusCode || 400).json({
         ok: false,
         error: { code: err.code, message: err.message }
