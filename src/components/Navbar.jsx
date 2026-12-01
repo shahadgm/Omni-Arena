@@ -1,15 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { sessionService, SESSION_EVENT } from '../services/session';
 import soundEngine from '../utils/soundEffects';
-import { Keyboard, LogOut, Shield, Sun, Moon, PlusCircle, Trophy, User, Menu, X, Clock, MessageSquare, Volume2, VolumeX, MapPin, Grid, Award } from 'lucide-react';
+import {
+  Keyboard, LogOut, Shield, Sun, Moon, PlusCircle, Trophy, User, Menu, X,
+  Clock, MessageSquare, Volume2, VolumeX, MapPin, Grid, Award, ChevronDown
+} from 'lucide-react';
 
 const Navbar = ({ theme, toggleTheme }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [isMuted, setIsMuted] = useState(() => soundEngine.isMuted());
   const [, setSessionTick] = useState(0);
+
+  const navRef = useRef(null);
+  const logoRef = useRef(null);
+  const controlsLeftRef = useRef(null);
+  const accountRightRef = useRef(null);
+  const measureWrapRef = useRef(null);
+  const moreDropdownRef = useRef(null);
+  const moreBtnRef = useRef(null);
 
   useEffect(() => {
     const onSession = () => setSessionTick(t => t + 1);
@@ -30,9 +42,109 @@ const Navbar = ({ theme, toggleTheme }) => {
     ? rawDisplayName.replace(/^guest:/, '').replace(/_[a-f0-9]{6,16}$/i, '').replace(/_[a-z0-9]{5,8}$/, '')
     : 'Contestant';
 
-  // Close mobile menu on route change
+  // Priority-ordered navigation items; secondary items overflow into "More" when horizontal space is tight
+  const navItems = useMemo(() => {
+    if (isAuthenticated) {
+      const items = [
+        { id: 'dashboard', to: '/dashboard', label: 'Tournaments', icon: <Trophy size={15} /> },
+        { id: 'leaderboard', to: '/leaderboard', label: 'Standings', prefixMatch: true, icon: <Award size={15} color="var(--gold)" /> },
+        { id: 'geography', to: '/geography', label: 'Geography', icon: <MapPin size={15} color="var(--disc-map)" /> },
+        { id: 'typing', to: '/typing', label: 'Typing', icon: <Keyboard size={15} color="var(--disc-typing)" /> },
+        { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> }
+      ];
+      if (isAdmin) {
+        items.push({ id: 'create', to: '/tournament/create', label: 'Create', icon: <PlusCircle size={15} /> });
+      }
+      if (!isGuest) {
+        items.push({ id: 'history', to: '/history', label: 'History', icon: <Clock size={15} /> });
+      }
+      items.push({ id: 'feedback', to: '/feedback', label: 'Feedback', icon: <MessageSquare size={15} /> });
+      return items;
+    }
+
+    return [
+      { id: 'leaderboard', to: '/leaderboard', label: 'Standings', prefixMatch: true, icon: <Award size={15} color="var(--gold)" /> },
+      { id: 'geography', to: '/geography', label: 'Geography', icon: <MapPin size={15} color="var(--disc-map)" /> },
+      { id: 'typing', to: '/typing', label: 'Typing', icon: <Keyboard size={15} color="var(--disc-typing)" /> },
+      { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> },
+      { id: 'feedback', to: '/feedback', label: 'Feedback', icon: <MessageSquare size={15} /> }
+    ];
+  }, [isAuthenticated, isAdmin, isGuest]);
+
+  const [visibleNavCount, setVisibleNavCount] = useState(() => navItems.length);
+
+  const recalcVisibleItems = useCallback(() => {
+    const navEl = navRef.current;
+    const logoEl = logoRef.current;
+    const controlsEl = controlsLeftRef.current;
+    const accountEl = accountRightRef.current;
+    const measureEl = measureWrapRef.current;
+
+    if (!navEl || !logoEl || !controlsEl || !accountEl || !measureEl) return;
+    if (window.innerWidth < 768) {
+      setVisibleNavCount(0);
+      return;
+    }
+
+    const navStyles = window.getComputedStyle(navEl);
+    const padX = (parseFloat(navStyles.paddingLeft) || 0) + (parseFloat(navStyles.paddingRight) || 0);
+    const navInnerWidth = navEl.clientWidth - padX;
+
+    const logoWidth = logoEl.getBoundingClientRect().width;
+    const controlsWidth = controlsEl.getBoundingClientRect().width;
+    const accountWidth = accountEl.getBoundingClientRect().width;
+    // Account for outer gaps between Logo, Controls, Nav items, and Account cluster + safety margin
+    const availWidth = Math.max(0, navInnerWidth - logoWidth - controlsWidth - accountWidth - 28);
+
+    const itemNodes = measureEl.querySelectorAll('[data-measure-item]');
+    const moreNode = measureEl.querySelector('[data-measure-more]');
+    const gap = 6; // matches 0.35rem (~5.6px) flex gap
+    const widths = Array.from(itemNodes).map(el => Math.ceil(el.getBoundingClientRect().width));
+    const moreWidth = moreNode ? Math.ceil(moreNode.getBoundingClientRect().width) : 84;
+
+    const totalAllWidth = widths.reduce((sum, w, idx) => sum + w + (idx > 0 ? gap : 0), 0);
+    if (totalAllWidth <= availWidth) {
+      setVisibleNavCount(widths.length);
+      return;
+    }
+
+    let used = 0;
+    let count = 0;
+    const limitWithMore = Math.max(0, availWidth - moreWidth - gap);
+    for (let i = 0; i < widths.length; i++) {
+      const nextCost = widths[i] + (count > 0 ? gap : 0);
+      if (used + nextCost <= limitWithMore) {
+        used += nextCost;
+        count++;
+      } else {
+        break;
+      }
+    }
+    setVisibleNavCount(count);
+  }, []);
+
+  useLayoutEffect(() => {
+    recalcVisibleItems();
+    const navEl = navRef.current;
+    let observer;
+    if (navEl && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => recalcVisibleItems());
+      observer.observe(navEl);
+    }
+    window.addEventListener('resize', recalcVisibleItems);
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(recalcVisibleItems).catch(() => {});
+    }
+    return () => {
+      if (observer) observer.disconnect();
+      window.removeEventListener('resize', recalcVisibleItems);
+    };
+  }, [recalcVisibleItems, navItems, displayName, isAdmin, isGuest, isAuthenticated]);
+
+  // Close menus on route change
   useEffect(() => {
     setMobileMenuOpen(false);
+    setMoreMenuOpen(false);
   }, [location.pathname]);
 
   // Close mobile menu on Escape
@@ -45,25 +157,33 @@ const Navbar = ({ theme, toggleTheme }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileMenuOpen]);
 
+  // Close "More" dropdown on outside pointer click or Escape
+  useEffect(() => {
+    if (!moreMenuOpen) return undefined;
+    const handlePointerDown = (e) => {
+      if (moreDropdownRef.current && !moreDropdownRef.current.contains(e.target)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setMoreMenuOpen(false);
+        moreBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreMenuOpen]);
+
   const handleLogout = () => {
     sessionService.logout();
     setMobileMenuOpen(false);
+    setMoreMenuOpen(false);
     navigate('/');
-  };
-
-  const navStyle = {
-    padding: '0 1.25rem',
-    height: '64px',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    background: 'var(--surface)',
-    borderBottom: '1px solid var(--border)',
-    position: 'sticky',
-    top: 0,
-    zIndex: 100,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)'
   };
 
   const logoStyle = {
@@ -103,149 +223,228 @@ const Navbar = ({ theme, toggleTheme }) => {
   };
 
   const logoLink = '/';
+  const visibleItems = navItems.slice(0, visibleNavCount);
+  const overflowItems = navItems.slice(visibleNavCount);
+  const hasActiveOverflow = overflowItems.some(item => isPathActive(item.to, item.prefixMatch));
+
+  const handleMoreTriggerKeyDown = (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!moreMenuOpen) {
+        setMoreMenuOpen(true);
+        requestAnimationFrame(() => {
+          const firstItem = moreDropdownRef.current?.querySelector('[role="menuitem"]');
+          firstItem?.focus();
+        });
+      } else {
+        const firstItem = moreDropdownRef.current?.querySelector('[role="menuitem"]');
+        firstItem?.focus();
+      }
+    }
+  };
+
+  const handleMenuItemKeyDown = (e) => {
+    const menuItems = Array.from(moreDropdownRef.current?.querySelectorAll('[role="menuitem"]') || []);
+    const idx = menuItems.indexOf(e.currentTarget);
+    if (idx === -1) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      menuItems[(idx + 1) % menuItems.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      menuItems[(idx - 1 + menuItems.length) % menuItems.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      menuItems[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      menuItems[menuItems.length - 1]?.focus();
+    } else if (e.key === 'Tab') {
+      setMoreMenuOpen(false);
+    }
+  };
 
   return (
     <>
-      <nav style={navStyle} aria-label="Main navigation">
-        <Link to={logoLink} style={logoStyle} title="Omni Arena — Official Website" aria-label="Omni Arena Homepage">
+      <nav ref={navRef} className="omni-navbar" aria-label="Main navigation">
+        <Link ref={logoRef} to={logoLink} style={logoStyle} title="Omni Arena — Official Website" aria-label="Omni Arena Homepage">
           <div style={{ padding: '0.45rem', background: 'var(--primary-solid)', borderRadius: '8px', display: 'flex' }}>
             <Keyboard size={20} color="white" />
           </div>
           <span className="text-gradient">Omni Arena</span>
         </Link>
+
+        {/* Offscreen measurement clones to compute exact Priority+ overflow count at 100% zoom */}
+        <div
+          ref={measureWrapRef}
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            top: '-9999px',
+            left: '-9999px',
+            visibility: 'hidden',
+            pointerEvents: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.35rem',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          {navItems.map(item => (
+            <span key={`measure-${item.id}`} data-measure-item={item.id} className="nav-link-pill">
+              {item.icon} {item.label}
+            </span>
+          ))}
+          <span data-measure-more="true" className="nav-link-pill">
+            More <ChevronDown size={14} />
+          </span>
+        </div>
         
-        {/* Desktop Links */}
-        <div className="desktop-nav-links" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-          <button 
-            type="button"
-            className="theme-toggle-btn"
-            onClick={toggleTheme}
-            style={{
-              background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--text-primary)',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              width: '38px', height: '38px', borderRadius: '8px'
-            }}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          >
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
+        {/* Desktop & Tablet Navigation */}
+        <div className="desktop-nav-links" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0, flex: '1', justifyContent: 'flex-end' }}>
+          <div ref={controlsLeftRef} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
+            <button 
+              type="button"
+              className="theme-toggle-btn"
+              onClick={toggleTheme}
+              style={{
+                background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--text-primary)',
+                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                width: '38px', height: '38px', borderRadius: '8px'
+              }}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            >
+              {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
 
-          <button 
-            type="button"
-            onClick={() => soundEngine.toggleMute()}
-            style={{
-              background: 'var(--surface-2)', border: '1px solid var(--border)',
-              color: isMuted ? 'var(--text-tertiary)' : 'var(--primary-text)',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              width: '38px', height: '38px', borderRadius: '8px',
-              marginRight: '0.35rem',
-              transition: 'color 0.15s ease'
-            }}
-            aria-label={isMuted ? 'Unmute game sounds' : 'Mute game sounds'}
-            title={isMuted ? 'Unmute game sounds' : 'Mute game sounds'}
-          >
-            {isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
-          </button>
+            <button 
+              type="button"
+              className="sound-toggle-btn"
+              onClick={() => soundEngine.toggleMute()}
+              style={{
+                background: 'var(--surface-2)', border: '1px solid var(--border)',
+                color: isMuted ? 'var(--text-tertiary)' : 'var(--primary-text)',
+                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                width: '38px', height: '38px', borderRadius: '8px',
+                transition: 'color 0.15s ease'
+              }}
+              aria-label={isMuted ? 'Unmute game sounds' : 'Mute game sounds'}
+              title={isMuted ? 'Unmute game sounds' : 'Mute game sounds'}
+            >
+              {isMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
+            </button>
+          </div>
 
-          {/* Quick Arena Navigation Links */}
-          <Link to="/geography" className={getDesktopLinkClass('/geography')} aria-current={isPathActive('/geography') ? 'page' : undefined}>
-            <MapPin size={15} color="var(--disc-map)" /> Geography
-          </Link>
-          <Link to="/typing" className={getDesktopLinkClass('/typing')} aria-current={isPathActive('/typing') ? 'page' : undefined}>
-            <Keyboard size={15} color="var(--disc-typing)" /> Typing
-          </Link>
-          <Link to="/puzzles" className={getDesktopLinkClass('/puzzles')} aria-current={isPathActive('/puzzles') ? 'page' : undefined}>
-            <Grid size={15} color="var(--disc-puzzle)" /> Puzzles
-          </Link>
-
-          {isAuthenticated ? (
-            <>
-              <Link to="/dashboard" className={getDesktopLinkClass('/dashboard')} aria-current={isPathActive('/dashboard') ? 'page' : undefined}>
-                <Trophy size={15} /> Tournaments
+          {/* Priority Navigation Links + Adaptive "More" Dropdown */}
+          <div className="nav-overflow-hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0 }}>
+            {visibleItems.map(item => (
+              <Link
+                key={item.id}
+                to={item.to}
+                className={getDesktopLinkClass(item.to, item.prefixMatch)}
+                aria-current={isPathActive(item.to, item.prefixMatch) ? 'page' : undefined}
+              >
+                {item.icon} {item.label}
               </Link>
+            ))}
 
-              <Link to="/leaderboard" className={getDesktopLinkClass('/leaderboard', true)} aria-current={isPathActive('/leaderboard', true) ? 'page' : undefined}>
-                <Award size={15} color="var(--gold)" /> Standings
-              </Link>
-              
-              {isAdmin && (
-                <Link to="/tournament/create" className={getDesktopLinkClass('/tournament/create')} aria-current={isPathActive('/tournament/create') ? 'page' : undefined}>
-                  <PlusCircle size={15} /> Create
-                </Link>
-              )}
+            {overflowItems.length > 0 && (
+              <div className="omni-more-wrap" ref={moreDropdownRef}>
+                <button
+                  ref={moreBtnRef}
+                  type="button"
+                  onClick={() => setMoreMenuOpen(prev => !prev)}
+                  onKeyDown={handleMoreTriggerKeyDown}
+                  className={`nav-link-pill ${hasActiveOverflow || moreMenuOpen ? 'is-active' : ''}`.trim()}
+                  aria-haspopup="menu"
+                  aria-expanded={moreMenuOpen}
+                  aria-controls="omni-more-nav"
+                  style={{ border: 'none', background: hasActiveOverflow || moreMenuOpen ? undefined : 'transparent', cursor: 'pointer', fontFamily: 'inherit' }}
+                >
+                  <span>More</span>
+                  <ChevronDown size={14} style={{ transform: moreMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
+                </button>
 
-              {!isGuest && (
-                <Link to="/history" className={getDesktopLinkClass('/history')} aria-current={isPathActive('/history') ? 'page' : undefined}>
-                  <Clock size={15} /> History
-                </Link>
-              )}
-
-              <Link to="/feedback" className={getDesktopLinkClass('/feedback')} aria-current={isPathActive('/feedback') ? 'page' : undefined}>
-                <MessageSquare size={15} /> Feedback
-              </Link>
-
-              {isAdmin && (
-                <Link to="/admin/dashboard" className={getDesktopLinkClass('/admin', true)} aria-current={isPathActive('/admin', true) ? 'page' : undefined}>
-                  <Shield size={15} /> Admin
-                </Link>
-              )}
-
-              <div style={{ 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '0.4rem', 
-                background: 'var(--surface-2)', 
-                padding: '0.32rem 0.65rem', 
-                borderRadius: '8px',
-                border: '1px solid var(--border)',
-                fontSize: '0.825rem',
-                color: 'var(--text-primary)',
-                marginLeft: '0.25rem',
-                whiteSpace: 'nowrap'
-              }}>
-                <User size={13} color="var(--primary-text)" />
-                <span style={{ fontWeight: '600', maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
-                {isAdmin ? (
-                  <span style={{ fontSize: '0.625rem', padding: '0.1rem 0.35rem', background: 'var(--primary-solid)', color: '#fff', borderRadius: '4px', fontWeight: '700' }}>
-                    ADMIN
-                  </span>
-                ) : isGuest ? (
-                  <span style={{ fontSize: '0.625rem', padding: '0.1rem 0.35rem', background: 'var(--surface)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: '4px', fontWeight: '700' }}>
-                    GUEST
-                  </span>
-                ) : (
-                  <span style={{ fontSize: '0.625rem', padding: '0.1rem 0.35rem', background: 'rgba(16, 185, 129, 0.16)', color: 'var(--success)', borderRadius: '4px', fontWeight: '700' }}>
-                    MEMBER
-                  </span>
+                {moreMenuOpen && (
+                  <div id="omni-more-nav" role="menu" aria-label="Secondary navigation" className="omni-more-menu">
+                    {overflowItems.map(item => (
+                      <Link
+                        key={item.id}
+                        to={item.to}
+                        role="menuitem"
+                        className={getDesktopLinkClass(item.to, item.prefixMatch)}
+                        aria-current={isPathActive(item.to, item.prefixMatch) ? 'page' : undefined}
+                        onClick={() => setMoreMenuOpen(false)}
+                        onKeyDown={handleMenuItemKeyDown}
+                      >
+                        {item.icon} {item.label}
+                      </Link>
+                    ))}
+                  </div>
                 )}
               </div>
+            )}
+          </div>
 
-              <button 
-                type="button"
-                onClick={handleLogout}
-                className="btn-ui btn-ui-danger btn-ui-sm"
-                style={{ marginLeft: '0.15rem', whiteSpace: 'nowrap' }}
-                title={isGuest ? "Exit guest session" : "Log out of account"}
-              >
-                <LogOut size={14} /> {isGuest ? 'Exit' : 'Logout'}
-              </button>
-            </>
-          ) : (
-            <>
-              <Link to="/leaderboard" className={getDesktopLinkClass('/leaderboard', true)} aria-current={isPathActive('/leaderboard', true) ? 'page' : undefined}>
-                <Award size={15} color="var(--gold)" /> Standings
-              </Link>
-              <Link to="/feedback" className={getDesktopLinkClass('/feedback')} aria-current={isPathActive('/feedback') ? 'page' : undefined}>
-                <MessageSquare size={15} /> Feedback
-              </Link>
-              <Link to="/" className="btn-ui btn-ui-primary btn-ui-sm" style={{ textDecoration: 'none', marginLeft: '0.25rem' }}>
+          {/* Pinned Essential Controls: Admin (admins), User Profile, Logout / Enter Arena */}
+          <div ref={accountRightRef} className="nav-overflow-hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
+            {isAuthenticated ? (
+              <>
+                {isAdmin && (
+                  <Link to="/admin/dashboard" className={getDesktopLinkClass('/admin', true)} aria-current={isPathActive('/admin', true) ? 'page' : undefined}>
+                    <Shield size={15} /> Admin
+                  </Link>
+                )}
+
+                <div style={{ 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.4rem', 
+                  background: 'var(--surface-2)', 
+                  padding: '0.32rem 0.65rem', 
+                  borderRadius: '8px',
+                  border: '1px solid var(--border)',
+                  fontSize: '0.825rem',
+                  color: 'var(--text-primary)',
+                  whiteSpace: 'nowrap'
+                }}>
+                  <User size={13} color="var(--primary-text)" />
+                  <span className="nav-user-name" style={{ fontWeight: '600', maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
+                  {isAdmin ? (
+                    <span style={{ fontSize: '0.625rem', padding: '0.1rem 0.35rem', background: 'var(--primary-solid)', color: '#fff', borderRadius: '4px', fontWeight: '700' }}>
+                      ADMIN
+                    </span>
+                  ) : isGuest ? (
+                    <span style={{ fontSize: '0.625rem', padding: '0.1rem 0.35rem', background: 'var(--surface)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: '4px', fontWeight: '700' }}>
+                      GUEST
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: '0.625rem', padding: '0.1rem 0.35rem', background: 'rgba(16, 185, 129, 0.16)', color: 'var(--success)', borderRadius: '4px', fontWeight: '700' }}>
+                      MEMBER
+                    </span>
+                  )}
+                </div>
+
+                <button 
+                  type="button"
+                  onClick={handleLogout}
+                  className="btn-ui btn-ui-danger btn-ui-sm"
+                  style={{ whiteSpace: 'nowrap' }}
+                  title={isGuest ? "Exit guest session" : "Log out of account"}
+                >
+                  <LogOut size={14} /> {isGuest ? 'Exit' : 'Logout'}
+                </button>
+              </>
+            ) : (
+              <Link to="/" className="btn-ui btn-ui-primary btn-ui-sm" style={{ textDecoration: 'none', whiteSpace: 'nowrap' }}>
                 Enter Arena
               </Link>
-            </>
-          )}
+            )}
+          </div>
 
-          {/* Hamburger toggle for small screens */}
+          {/* Hamburger toggle for mobile screens (< 768px) */}
           <button
             type="button"
             className="mobile-menu-toggle"
@@ -263,7 +462,8 @@ const Navbar = ({ theme, toggleTheme }) => {
               height: '40px',
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: '8px'
+              borderRadius: '8px',
+              flexShrink: 0
             }}
           >
             {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
