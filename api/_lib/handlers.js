@@ -229,6 +229,18 @@ function buildTournamentSecrets(tournamentData) {
   return secrets;
 }
 
+function isSafeDocId(val) {
+  return (
+    typeof val === 'string' &&
+    val.length > 0 &&
+    val.length <= 128 &&
+    !val.includes('/') &&
+    val !== '.' &&
+    val !== '..' &&
+    !/^__.*__$/.test(val)
+  );
+}
+
 async function fetchPaginatedDocs(db, collectionName, { orderByField = null, direction = 'desc', cursor = null, pageSize = 50 }) {
   const safeLimit = clamp(Number(pageSize) || 50, 1, 100);
   const colRef = db.collection(collectionName);
@@ -236,7 +248,7 @@ async function fetchPaginatedDocs(db, collectionName, { orderByField = null, dir
     ? colRef.orderBy(orderByField, direction)
     : colRef.orderBy(FieldPath.documentId());
 
-  if (cursor && typeof cursor === 'string') {
+  if (isSafeDocId(cursor)) {
     if (orderByField) {
       const cursorSnap = await colRef.doc(cursor).get();
       if (cursorSnap.exists) {
@@ -269,7 +281,7 @@ export const handlers = {
     const password = String(data?.password || '');
     const cleanDisplayName = sanitizeDisplayName(data?.displayName || cleanUsername, cleanUsername);
 
-    if (!/^[a-z0-9_-]{3,30}$/.test(cleanUsername)) {
+    if (!/^[a-z0-9_-]{3,30}$/.test(cleanUsername) || !isSafeDocId(cleanUsername)) {
       throw new ApiError(
         'invalid-argument',
         'Username must be 3-30 characters long and contain only letters, numbers, hyphens, and underscores.',
@@ -353,6 +365,10 @@ export const handlers = {
       ],
       ApiError
     );
+
+    if (!isSafeDocId(cleanUsername)) {
+      throw new ApiError('unauthenticated', 'Invalid username or password.', 401);
+    }
 
     const userRef = db.collection('users').doc(cleanUsername);
     const credRef = db.collection('userCredentials').doc(cleanUsername);
@@ -574,7 +590,7 @@ export const handlers = {
     );
 
     const lowerName = cleanDisplayName.toLowerCase();
-    if (/^[a-z0-9_-]{3,30}$/.test(lowerName)) {
+    if (/^[a-z0-9_-]{3,30}$/.test(lowerName) && isSafeDocId(lowerName)) {
       const existing = await db.collection('users').doc(lowerName).get();
       if (existing.exists) {
         const existingData = existing.data();
@@ -626,6 +642,9 @@ export const handlers = {
       [{ bucket: 'uname_check_ip', key: clientIp, max: 60, windowMs: 5 * 60 * 1000 }],
       ApiError
     );
+    if (!isSafeDocId(clean)) {
+      return { exists: false, isBanned: false, isSuspended: false };
+    }
     const snap = await db.collection('users').doc(clean).get();
     if (!snap.exists) return { exists: false, isBanned: false, isSuspended: false };
     const uData = snap.data();

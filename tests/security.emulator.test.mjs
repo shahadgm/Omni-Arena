@@ -547,6 +547,9 @@ async function runTests() {
     const seenUsers = new Set([...page1.users, ...page2.users].map((u) => u.username));
     assert.equal(seenUsers.size, 3, 'Paginated pages contain distinct non-overlapping records');
 
+    const reservedRes = await callRpc(rpcUrl, anonClient, 'checkUsernameAvailability', { username: '__reserved__' });
+    assert.equal(reservedRes.exists, false, 'Reserved Firestore doc ID __reserved__ handled safely without 500');
+
     console.log('[PASS] 7. Transactional rate limiting, anti-spoof IP handling, lazy expiration, and admin pagination verified.');
 
     await signOut(anonClient.auth).catch(() => {});
