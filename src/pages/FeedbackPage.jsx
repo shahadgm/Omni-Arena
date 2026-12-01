@@ -4,6 +4,7 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import { dbService, authService } from '../services/db';
+import { sessionService } from '../services/session';
 import { 
   Bug, Lightbulb, Star, MessageSquare, Send, CheckCircle2, 
   ArrowLeft, AlertCircle, Sparkles, Laptop
@@ -15,9 +16,10 @@ const FeedbackPage = () => {
   const rawName = currentUser?.displayName || localStorage.getItem('displayName') || currentUser?.username || localStorage.getItem('studentId') || '';
   const defaultDisplayName = rawName ? rawName.replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '') : '';
 
+  const isLoggedIn = sessionService.isAuthenticated();
   // Form State
   const [feedbackType, setFeedbackType] = useState('bug'); // 'bug' | 'suggestion' | 'review'
-  const [category, setCategory] = useState('arena');
+  const [category, setCategory] = useState('typing');
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [rating, setRating] = useState(5);
@@ -35,9 +37,8 @@ const FeedbackPage = () => {
   useEffect(() => {
     const fetchRecent = async () => {
       try {
-        const list = await dbService.getFeedbackList();
-        const reviews = list.filter(item => item.type === 'review' && item.rating && item.rating >= 4);
-        setRecentReviews(reviews.slice(0, 3));
+        const reviews = await dbService.getRecentReviews(3);
+        setRecentReviews(reviews);
       } catch (err) {
         console.error("Error loading reviews:", err);
       }
@@ -115,7 +116,7 @@ const FeedbackPage = () => {
       {/* Back button */}
       <div style={{ marginBottom: '1.5rem' }}>
         <Link 
-          to="/dashboard" 
+          to={isLoggedIn ? '/dashboard' : '/'} 
           style={{ 
             color: 'var(--text-secondary)', 
             textDecoration: 'none', 
@@ -126,7 +127,7 @@ const FeedbackPage = () => {
             fontWeight: '500'
           }}
         >
-          <ArrowLeft size={16} /> Back to Dashboard
+          <ArrowLeft size={16} /> {isLoggedIn ? 'Back to Dashboard' : 'Back to Home'}
         </Link>
       </div>
 
@@ -187,8 +188,8 @@ const FeedbackPage = () => {
               <Button variant="primary" onClick={handleResetForm}>
                 Submit Another Response
               </Button>
-              <Button variant="secondary" onClick={() => navigate('/dashboard')}>
-                Return to Dashboard
+              <Button variant="secondary" onClick={() => navigate(isLoggedIn ? '/dashboard' : '/')}>
+                {isLoggedIn ? 'Return to Dashboard' : 'Return to Home'}
               </Button>
             </div>
           </div>
@@ -227,8 +228,10 @@ const FeedbackPage = () => {
             ].map(item => {
               const active = feedbackType === item.id;
               return (
-                <div
+                <button
                   key={item.id}
+                  type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setFeedbackType(item.id);
                     if (item.id === 'bug') setCategory('typing');
@@ -238,12 +241,13 @@ const FeedbackPage = () => {
                   style={{
                     padding: '1.25rem',
                     borderRadius: '12px',
-                    border: active ? `2px solid var(--primary)` : '1px solid var(--border)',
-                    background: active ? 'rgba(79, 70, 229, 0.12)' : 'var(--surface)',
+                    border: active ? '2px solid var(--primary)' : '1px solid var(--border)',
+                    background: active ? 'var(--primary-glow)' : 'var(--surface)',
                     cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '0.5rem',
+                    textAlign: 'left',
                     transition: 'all 0.15s ease'
                   }}
                 >
@@ -254,7 +258,7 @@ const FeedbackPage = () => {
                   <p style={{ fontSize: '0.825rem', color: 'var(--text-tertiary)', margin: 0, lineHeight: 1.4 }}>
                     {item.desc}
                   </p>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -313,22 +317,14 @@ const FeedbackPage = () => {
               {/* Category Selector (For Bugs & Suggestions) */}
               {feedbackType !== 'review' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                  <label style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                  <label htmlFor="feedback-category" style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
                     {feedbackType === 'bug' ? 'Affected Arena / Area' : 'Suggestion Category'}
                   </label>
                   <select
+                    id="feedback-category"
                     value={category}
                     onChange={e => setCategory(e.target.value)}
-                    style={{
-                      padding: '0.75rem 1rem',
-                      borderRadius: '8px',
-                      background: 'var(--surface-2)',
-                      border: '1px solid var(--border)',
-                      color: 'var(--text)',
-                      fontSize: '0.95rem',
-                      outline: 'none',
-                      fontFamily: 'inherit'
-                    }}
+                    className="input-ui"
                   >
                     {(feedbackType === 'bug' ? bugCategories : suggestionCategories).map(cat => (
                       <option key={cat.id} value={cat.id}>
@@ -341,12 +337,13 @@ const FeedbackPage = () => {
 
               {/* Title / Summary */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                <label style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                  {feedbackType === 'bug' && 'Short Summary of the Issue'}
-                  {feedbackType === 'suggestion' && 'Idea Headline'}
-                  {feedbackType === 'review' && 'Review Headline'}
-                </label>
                 <Input
+                  id="feedback-title"
+                  label={
+                    feedbackType === 'bug' ? 'Short Summary of the Issue' :
+                    feedbackType === 'suggestion' ? 'Idea Headline' :
+                    'Review Headline'
+                  }
                   placeholder={
                     feedbackType === 'bug' ? 'e.g. Map question pins did not appear in Safari' :
                     feedbackType === 'suggestion' ? 'e.g. Add dark/light theme switch shortcut key' :
@@ -359,13 +356,14 @@ const FeedbackPage = () => {
 
               {/* Detailed Message */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                <label style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                <label htmlFor="feedback-message" style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
                   {feedbackType === 'bug' && 'What happened? Steps to reproduce:'}
                   {feedbackType === 'suggestion' && 'Explain your idea and why it would be helpful:'}
                   {feedbackType === 'review' && 'Your feedback & comments:'}
                   <span style={{ color: 'var(--danger)', marginLeft: '3px' }}>*</span>
                 </label>
                 <textarea
+                  id="feedback-message"
                   required
                   rows={5}
                   placeholder={
@@ -375,17 +373,9 @@ const FeedbackPage = () => {
                   }
                   value={message}
                   onChange={e => setMessage(e.target.value)}
+                  className="input-ui"
                   style={{
-                    width: '100%',
-                    padding: '0.85rem 1rem',
-                    borderRadius: '8px',
-                    background: 'var(--surface-2)',
-                    border: '1px solid var(--border)',
-                    color: 'var(--text)',
-                    fontSize: '0.95rem',
-                    fontFamily: 'inherit',
                     resize: 'vertical',
-                    outline: 'none',
                     lineHeight: '1.5'
                   }}
                 />

@@ -1,14 +1,11 @@
-import React from 'react';
+import React, { forwardRef } from 'react';
 
-const Card = ({ children, className = '', padding = '1.75rem', hoverEffect = false, style: externalStyle = {}, ...props }) => {
+const Card = forwardRef(({ children, className = '', padding = '1.75rem', hoverEffect = false, style: externalStyle = {}, ...props }, ref) => {
   const style = {
     padding,
     display: 'flex',
     flexDirection: 'column',
     gap: '1.25rem',
-    borderRadius: '12px',
-    background: 'var(--surface)',
-    border: '1px solid var(--border)',
     position: 'relative',
     overflow: 'hidden',
     ...externalStyle,
@@ -18,6 +15,7 @@ const Card = ({ children, className = '', padding = '1.75rem', hoverEffect = fal
 
   return (
     <div 
+      ref={ref}
       className={combinedClasses} 
       style={style} 
       {...props}
@@ -25,6 +23,8 @@ const Card = ({ children, className = '', padding = '1.75rem', hoverEffect = fal
       {children}
     </div>
   );
-};
+});
+
+Card.displayName = 'Card';
 
 export default Card;

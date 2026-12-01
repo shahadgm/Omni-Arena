@@ -40,12 +40,15 @@ const CompetitionArena = () => {
   // Stats
   const [startTime, setStartTime] = useState(null);
   const [endTime, setEndTime] = useState(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [completed, setCompleted] = useState(false);
   
   const inputRef = useRef(null);
   const containerRef = useRef(null);
   const activeCharRef = useRef(null);
   const isSubmitting = useRef(false);
+  const inputsRef = useRef([]);
+  const startTimeRef = useRef(null);
 
   // Extract base language for practice mode
   const getPracticeLanguage = () => {
@@ -63,14 +66,17 @@ const CompetitionArena = () => {
 
     // Initial sections buffer
     const initialSections = getDrillInitialSections(lang, duration);
+    const blankInputs = Array(initialSections.length).fill('');
     setSections(initialSections);
-    setInputs(Array(initialSections.length).fill(''));
+    setInputs(blankInputs);
+    inputsRef.current = blankInputs;
     setCurrentSectionIdx(0);
 
     const initialSecs = duration > 0 ? duration * 60 : null;
     setTimeLeft(initialSecs);
     setTotalTimeSecs(initialSecs);
     setStartTime(null);
+    startTimeRef.current = null;
     setEndTime(null);
     setCompleted(false);
     isSubmitting.current = false;
@@ -116,7 +122,9 @@ const CompetitionArena = () => {
           setTotalTimeSecs(limitSecs);
         }
         setSections(textSections);
-        setInputs(Array(textSections.length).fill(''));
+        const blank = Array(textSections.length).fill('');
+        setInputs(blank);
+        inputsRef.current = blank;
       }
     };
     
@@ -148,7 +156,12 @@ const CompetitionArena = () => {
   }, [completed]);
 
   const handleInput = (e) => {
-    if (!startTime) setStartTime(Date.now());
+    if (!startTimeRef.current) {
+      const now = Date.now();
+      startTimeRef.current = now;
+      setStartTime(now);
+      setNowTick(now);
+    }
     soundEngine.playClick();
     const val = e.target.value;
     const currentTarget = sections[currentSectionIdx]?.text || '';
@@ -156,8 +169,9 @@ const CompetitionArena = () => {
     // Prevent typing beyond the text length
     if (val.length > currentTarget.length) return;
 
-    const newInputs = [...inputs];
+    const newInputs = [...inputsRef.current];
     newInputs[currentSectionIdx] = val;
+    inputsRef.current = newInputs;
     setInputs(newInputs);
 
     // Auto-advance if reached the end of the current text
@@ -173,7 +187,9 @@ const CompetitionArena = () => {
           const lang = currentSection.language || getPracticeLanguage();
           const nextP = getNextDrillParagraph(lang);
           setSections(prev => [...prev, nextP.section]);
-          setInputs(prev => [...prev, '']);
+          const appended = [...inputsRef.current, ''];
+          inputsRef.current = appended;
+          setInputs(appended);
           setTimeout(() => {
             setCurrentSectionIdx(prev => prev + 1);
           }, 120);
@@ -186,7 +202,7 @@ const CompetitionArena = () => {
           }, 150);
         } else {
           setTimeout(() => {
-            handleFinish();
+            handleFinish(newInputs);
           }, 150);
         }
       }
@@ -209,28 +225,40 @@ const CompetitionArena = () => {
     }
   }, [inputs, currentSectionIdx]);
 
-  // Countdown timer effect
+  // Drift-free 1-second timer effect (drives both timed countdown & untimed live WPM)
   useEffect(() => {
-    let timer;
-    if (startTime && !completed && timeLeft !== null && timeLeft > 0) {
-      timer = setTimeout(() => {
-        setTimeLeft(prev => prev - 1);
-      }, 1000);
-    } else if (startTime && !completed && timeLeft === 0) {
-      handleFinish(); // time ran out
-    }
-    return () => clearTimeout(timer);
-  }, [startTime, completed, timeLeft]);
+    if (!startTime || completed) return undefined;
+    const interval = setInterval(() => {
+      const now = Date.now();
+      setNowTick(now);
+      if (totalTimeSecs && totalTimeSecs > 0) {
+        const remaining = Math.max(0, totalTimeSecs - Math.floor((now - startTime) / 1000));
+        setTimeLeft(remaining);
+        if (remaining === 0) {
+          clearInterval(interval);
+          handleFinish(inputsRef.current);
+        }
+      }
+    }, 500);
+    return () => clearInterval(interval);
+  }, [startTime, completed, totalTimeSecs]);
 
   const handleNext = () => {
-    if (!startTime) setStartTime(Date.now());
+    if (!startTimeRef.current) {
+      const now = Date.now();
+      startTimeRef.current = now;
+      setStartTime(now);
+      setNowTick(now);
+    }
     if (currentSectionIdx < sections.length - 1) {
       setCurrentSectionIdx(prev => prev + 1);
     } else if (isPractice) {
       const lang = currentSection.language || getPracticeLanguage();
       const nextP = getNextDrillParagraph(lang);
       setSections(prev => [...prev, nextP.section]);
-      setInputs(prev => [...prev, '']);
+      const appended = [...inputsRef.current, ''];
+      inputsRef.current = appended;
+      setInputs(appended);
       setCurrentSectionIdx(prev => prev + 1);
     }
   };
@@ -241,17 +269,22 @@ const CompetitionArena = () => {
     }
   };
 
-  const handleFinish = () => {
-    if (!startTime) setStartTime(Date.now());
-    soundEngine.playVictory();
+  const handleFinish = (overrideInputs = null) => {
     const end = Date.now();
+    const effectiveStart = startTimeRef.current || end;
+    if (!startTimeRef.current) {
+      startTimeRef.current = effectiveStart;
+      setStartTime(effectiveStart);
+    }
+    soundEngine.playVictory();
     setEndTime(end);
     setCompleted(true);
-    saveResult(end);
+    saveResult(end, Array.isArray(overrideInputs) ? overrideInputs : inputsRef.current, effectiveStart);
   };
 
-  const calculateStats = (end) => {
-    const effectiveStart = startTime || end;
+  const calculateStats = (end, overrideInputs = null, overrideStart = null) => {
+    const activeInputs = Array.isArray(overrideInputs) ? overrideInputs : inputsRef.current;
+    const effectiveStart = overrideStart || startTimeRef.current || end;
     const timeMs = Math.max(500, end - effectiveStart);
     const timeMins = timeMs / 60000;
     
@@ -262,7 +295,7 @@ const CompetitionArena = () => {
     const sectionStats = [];
     
     sections.forEach((sec, idx) => {
-      const secInput = inputs[idx] || "";
+      const secInput = activeInputs[idx] || "";
       const target = sec.text || "";
       
       const secChars = secInput.length;
@@ -314,14 +347,14 @@ const CompetitionArena = () => {
     };
   };
 
-  const saveResult = async (end) => {
+  const saveResult = async (end, overrideInputs = null, overrideStart = null) => {
     if (isSubmitting.current) return;
     isSubmitting.current = true;
     try {
       localStorage.removeItem(`started_${id}_${studentId}`);
     } catch (_e) {}
 
-    const stats = calculateStats(end);
+    const stats = calculateStats(end, overrideInputs, overrideStart);
 
     try {
       await dbService.saveResult(id, {
@@ -364,6 +397,10 @@ const CompetitionArena = () => {
   // Active drill preset details
   const activePreset = getDrillPreset(drillMinutes);
 
+  const cleanDisplayName = (localStorage.getItem('displayName') || studentId || 'Contestant')
+    .replace(/^guest:/, '')
+    .replace(/_[a-z0-9]{5,8}$/, '');
+
   if (completed) {
     const stats = calculateStats(endTime || Date.now());
     const elapsedMinutes = Math.floor(stats.timeElapsedSecs / 60);
@@ -372,47 +409,45 @@ const CompetitionArena = () => {
 
     return (
       <div className="container" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '75vh', paddingTop: '1.5rem', paddingBottom: '3rem' }}>
-        <Card style={{ textAlign: 'center', padding: '3rem 2.5rem', maxWidth: '640px', width: '100%', boxShadow: 'var(--glass-shadow)' }}>
-          <Trophy size={60} color="var(--primary)" style={{ margin: '0 auto 1rem' }} />
+        <Card style={{ textAlign: 'center', padding: '2rem 1.35rem', maxWidth: '640px', width: '100%', boxShadow: 'var(--glass-shadow)' }}>
+          <Trophy size={56} color="var(--primary)" style={{ margin: '0 auto 0.75rem' }} />
           
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.3rem 0.8rem', borderRadius: '20px', background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: '0.85rem', fontWeight: '700', color: 'var(--primary)', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.3rem 0.8rem', borderRadius: '20px', background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: '0.85rem', fontWeight: '700', color: 'var(--primary-text)', margin: '0 auto 0.5rem' }}>
             <span>{activePreset.icon}</span> {isPractice ? `${activePreset.label} Typing Drill` : 'Tournament Match'}
           </div>
 
-          <h2 style={{ fontSize: '2rem', marginBottom: '0.35rem', fontWeight: '800' }}>
+          <h2 style={{ fontSize: '1.85rem', marginBottom: '0.35rem', fontWeight: '800', fontFamily: 'var(--font-display)' }}>
             {isPractice ? 'Drill Complete!' : 'Competition Complete!'}
           </h2>
-          <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem', fontSize: '0.95rem' }}>
-            Great endurance and focus, {studentId}!
+          <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.95rem' }}>
+            Great endurance and focus, {cleanDisplayName}!
           </p>
           
           {/* Main Key Metrics */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1.25rem', marginBottom: '1.5rem' }}>
-            <div style={{ background: 'var(--surface-2)', padding: '1.5rem 1rem', borderRadius: '12px', border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: '3rem', fontWeight: '800', color: 'var(--primary)', lineHeight: 1.1 }}>
+          <div className="responsive-2col" style={{ gap: '1rem', marginBottom: '1.25rem' }}>
+            <div style={{ background: 'var(--surface-2)', padding: '1.35rem 1rem', borderRadius: '12px', border: '1px solid var(--border)' }}>
+              <div className="font-mono-numbers" style={{ fontSize: '2.75rem', fontWeight: '800', color: 'var(--primary-text)', lineHeight: 1.1 }}>
                 {stats.wpm}
               </div>
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem', fontWeight: '700' }}>
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: '0.35rem', fontWeight: '700' }}>
                 NET WPM
               </div>
             </div>
 
-            <div style={{ background: 'var(--surface-2)', padding: '1.5rem 1rem', borderRadius: '12px', border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: '3rem', fontWeight: '800', color: '#10b981', lineHeight: 1.1 }}>
+            <div style={{ background: 'var(--surface-2)', padding: '1.35rem 1rem', borderRadius: '12px', border: '1px solid var(--border)' }}>
+              <div className="font-mono-numbers" style={{ fontSize: '2.75rem', fontWeight: '800', color: 'var(--success)', lineHeight: 1.1 }}>
                 {stats.accuracy}%
               </div>
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.35rem', fontWeight: '700' }}>
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: '0.35rem', fontWeight: '700' }}>
                 ACCURACY
               </div>
             </div>
           </div>
 
           {/* Secondary Detailed Breakdown */}
-          <div style={{ 
-            display: 'grid', 
-            gridTemplateColumns: 'repeat(3, 1fr)', 
+          <div className="responsive-3col" style={{ 
             gap: '0.75rem', 
-            marginBottom: '2rem', 
+            marginBottom: '1.75rem', 
             background: 'var(--surface-2)', 
             padding: '1rem', 
             borderRadius: '10px', 
@@ -497,8 +532,8 @@ const CompetitionArena = () => {
       ? "'Segoe UI', 'Noto Sans Arabic', Tahoma, 'Traditional Arabic', sans-serif" 
       : 'var(--font-mono)';
 
-  // Cumulative Real-Time HUD Metrics across all sections
-  const elapsedSecs = startTime ? Math.max(1, Math.floor((Date.now() - startTime) / 1000)) : 0;
+  // Cumulative Real-Time HUD Metrics across all sections (driven by nowTick so untimed drills don't freeze)
+  const elapsedSecs = startTime ? Math.max(1, Math.floor((nowTick - startTime) / 1000)) : 0;
   const elapsedMins = elapsedSecs / 60;
   
   let cumulativeChars = 0;
@@ -821,6 +856,7 @@ const CompetitionArena = () => {
               <button
                 key={preset.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => loadDrill(preset.durationMinutes)}
                 style={{
                   background: isActive ? 'var(--primary)' : 'var(--surface-2)',
@@ -908,7 +944,7 @@ const CompetitionArena = () => {
       <Card 
         style={{ 
           position: 'relative', 
-          padding: '1.75rem 2rem', 
+          padding: '1.35rem 1.25rem', 
           marginBottom: '1.25rem',
           boxShadow: 'var(--glass-shadow)',
           cursor: 'text',
@@ -924,6 +960,7 @@ const CompetitionArena = () => {
         {/* Auto-Capturing Textarea (Accessible on both Desktop & Mobile keyboards) */}
         <textarea 
           ref={inputRef}
+          aria-label="Typing test input"
           value={currentInput}
           onChange={handleInput}
           onFocus={() => setIsFocused(true)}
@@ -954,30 +991,12 @@ const CompetitionArena = () => {
           onCut={(e) => e.preventDefault()}
         />
 
-        {!isFocused && (
-          <div style={{
-            position: 'absolute',
-            bottom: '0.4rem',
-            right: '0.75rem',
-            zIndex: 11,
-            fontSize: '0.75rem',
-            color: 'var(--primary-text)',
-            background: 'var(--surface)',
-            padding: '0.2rem 0.5rem',
-            borderRadius: '4px',
-            border: '1px solid var(--border)',
-            pointerEvents: 'none'
-          }}>
-            Tap card to type
-          </div>
-        )}
-
         {/* Scrollable Text Viewport (Auto-centered on active word) */}
         <div 
           ref={containerRef}
           style={{ 
-            fontSize: isRtl ? (isUrdu ? '1.85rem' : '1.75rem') : '1.45rem', 
-            lineHeight: isRtl ? (isUrdu ? '3.5rem' : '3.2rem') : '2.5rem', 
+            fontSize: isRtl ? (isUrdu ? '1.75rem' : '1.65rem') : 'clamp(1.1rem, 2.8vw, 1.45rem)', 
+            lineHeight: isRtl ? (isUrdu ? '3.3rem' : '3rem') : '2.35rem', 
             letterSpacing: isRtl ? 'normal' : '0.02em',
             direction: isRtl ? 'rtl' : 'ltr',
             textAlign: isRtl ? 'right' : 'left',
@@ -986,7 +1005,7 @@ const CompetitionArena = () => {
             wordBreak: 'break-word',
             overflowWrap: 'break-word',
             height: '230px',
-            overflowY: 'hidden',
+            overflowY: 'auto',
             position: 'relative',
             userSelect: 'none',
             WebkitUserSelect: 'none',
@@ -1000,36 +1019,42 @@ const CompetitionArena = () => {
         {/* Focus Invitation Overlay when blurred */}
         {!isFocused && !completed && (
           <div 
+            onClick={() => {
+              inputRef.current?.focus();
+              setIsFocused(true);
+            }}
             style={{
               position: 'absolute',
               top: 0,
               left: 0,
               right: 0,
               bottom: 0,
-              background: 'rgba(11, 11, 18, 0.72)',
+              background: 'var(--overlay-bg)',
               backdropFilter: 'blur(3px)',
               borderRadius: '12px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
-              zIndex: 10
+              zIndex: 12,
+              padding: '1rem'
             }}
           >
             <div style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '0.6rem',
-              padding: '0.75rem 1.5rem',
+              padding: '0.75rem 1.35rem',
               background: 'var(--surface-2)',
               border: '1px solid var(--border)',
               borderRadius: '30px',
-              fontSize: '0.95rem',
+              fontSize: '0.92rem',
               fontWeight: '600',
               color: 'var(--text-primary)',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.3)'
+              boxShadow: 'var(--shadow-md)',
+              textAlign: 'center'
             }}>
-              <Zap size={16} color="var(--primary)" /> Click or press any key to focus &amp; type
+              <Zap size={16} color="var(--primary-text)" /> Tap or press any key to focus &amp; type
             </div>
           </div>
         )}

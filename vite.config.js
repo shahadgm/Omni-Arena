@@ -12,7 +12,7 @@ export default defineConfig({
           if (id.includes('node_modules/firebase/')) {
             return 'firebase-vendor';
           }
-          if (id.includes('node_modules/leaflet/')) {
+          if (id.includes('node_modules/leaflet/') || id.includes('node_modules/react-leaflet/')) {
             return 'leaflet-vendor';
           }
           if (id.includes('node_modules/lucide-react/')) {

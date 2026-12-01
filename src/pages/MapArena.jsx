@@ -13,19 +13,24 @@ import {
   CATEGORY_DEFINITIONS, 
   getCategoryDefinition, 
   getMapData, 
-  getRandomQuestionsForCategory, 
+  loadMapData,
+  loadRandomQuestionsForCategory,
+  getRandomQuestionsForCategory,
+  detectIndiaCategoryFromLocations,
   generateMultipleChoiceOptions 
 } from '../utils/svgMapService';
-import { INDIAN_CITIES } from '../data/maps/indian_cities_data';
-import { INDIAN_TOURIST_PLACES } from '../data/maps/indian_tourist_places_data';
 import SvgInteractiveMap from '../components/map/SvgInteractiveMap';
 
 const MapArena = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const studentId = localStorage.getItem('studentId') || 'PracticeUser';
+  const cleanDisplayName = (localStorage.getItem('displayName') || studentId)
+    .replace(/^guest:/, '')
+    .replace(/_[a-z0-9]{5,8}$/, '');
   const isPractice = (id || '').startsWith('practice-');
   const isSubmitting = useRef(false);
+  const autoAdvanceRef = useRef(null);
   const containerRef = useRef(null);
 
   // Tournament / Question state
@@ -63,28 +68,46 @@ const MapArena = () => {
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       containerRef.current?.requestFullscreen().catch(() => {});
-      setIsFullscreen(true);
     } else {
       document.exitFullscreen().catch(() => {});
-      setIsFullscreen(false);
     }
   };
+
+  useEffect(() => {
+    const syncFs = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      if (autoAdvanceRef.current) clearTimeout(autoAdvanceRef.current);
+    };
+  }, []);
 
   // Determine active category and question type
   const activeCategoryId = tournament?.category || trainerCategory;
   const activeQuestionType = tournament?.questionType || trainerMode;
   const isNameThePlace = activeQuestionType === 'name-the-place';
 
-  // Load vector map data for the category
-  const mapData = useMemo(() => {
-    return getMapData(activeCategoryId);
+  // Load vector map data lazily for the active category
+  const [mapDataTick, setMapDataTick] = useState(0);
+  useEffect(() => {
+    let active = true;
+    loadMapData(activeCategoryId).then(() => {
+      if (active) setMapDataTick(t => t + 1);
+    });
+    return () => { active = false; };
   }, [activeCategoryId]);
+
+  const mapData = useMemo(() => {
+    void mapDataTick;
+    return getMapData(activeCategoryId);
+  }, [activeCategoryId, mapDataTick]);
 
   const currentCategory = mapData.def;
 
   // Initialize or reload round
-  const loadTrainerRound = useCallback((cat = trainerCategory, mode = trainerMode) => {
-    const freshQuestions = getRandomQuestionsForCategory(cat, 10);
+  const loadTrainerRound = useCallback(async (cat = trainerCategory, mode = trainerMode) => {
+    const freshQuestions = await loadRandomQuestionsForCategory(cat, 10);
+    setMapDataTick(t => t + 1);
     const catDef = getCategoryDefinition(cat);
 
     setTournament({
@@ -118,7 +141,8 @@ const MapArena = () => {
             const customSet = JSON.parse(savedCustom);
             const cat = customSet.category || trainerCategory;
             const qType = customSet.questionType || trainerMode;
-            const md = getMapData(cat);
+            const md = await loadMapData(cat);
+            setMapDataTick(t => t + 1);
 
             const mapped = (customSet.locations || []).map((loc, idx) => {
               const locName = loc.name || loc.prompt;
@@ -147,7 +171,7 @@ const MapArena = () => {
                 };
               }
 
-              if ((cat === 'india-cities' || cat === 'india-tourist') && loc.lat !== undefined && loc.lng !== undefined) {
+              if (loc.lat !== undefined && loc.lng !== undefined && !isNaN(Number(loc.lat)) && !isNaN(Number(loc.lng))) {
                 return {
                   type: 'Feature',
                   id: loc.id || `custom-${idx}`,
@@ -197,7 +221,10 @@ const MapArena = () => {
         loadTrainerRound(trainerCategory, trainerMode);
       } else {
         const t = await dbService.getTournament(id);
-        if (!t) return;
+        if (!t) {
+          navigate('/dashboard');
+          return;
+        }
 
         // Smart Tournament Category Detection
         let detectedCat = t.category;
@@ -226,16 +253,7 @@ const MapArena = () => {
           if (hasWorldCoords || hasWorldKeywords || detectedCat === 'capitals' || detectedCat === 'wonders') {
             detectedCat = 'countries-world';
           } else {
-            // Check if matches Indian cities or tourist spots
-            const isCities = locs.some(l =>
-              INDIAN_CITIES.some(c => c.name.toLowerCase() === (l.name || l.prompt || '').toLowerCase())
-            );
-            const isTourist = locs.some(l =>
-              INDIAN_TOURIST_PLACES.some(tp => tp.name.toLowerCase() === (l.name || l.prompt || '').toLowerCase())
-            );
-            if (isCities) detectedCat = 'india-cities';
-            else if (isTourist) detectedCat = 'india-tourist';
-            else detectedCat = 'india-states';
+            detectedCat = await detectIndiaCategoryFromLocations(locs);
           }
         }
 
@@ -245,7 +263,8 @@ const MapArena = () => {
         setTournament({ ...t, category: resolvedCat });
 
         if (locs.length > 0) {
-          const md = getMapData(resolvedCat);
+          const md = await loadMapData(resolvedCat);
+          setMapDataTick(tck => tck + 1);
           const mapped = locs.map((loc, idx) => {
             const locName = loc.name || loc.prompt || `Location ${idx + 1}`;
 
@@ -278,9 +297,8 @@ const MapArena = () => {
               };
             }
 
-            // 3. Only if explicitly in India Cities or India Tourist category, construct Point feature
+            // 3. Construct Point feature whenever valid coordinates exist
             if (
-              (resolvedCat === 'india-cities' || resolvedCat === 'india-tourist') &&
               loc.lat !== undefined && loc.lng !== undefined && !isNaN(Number(loc.lat)) && !isNaN(Number(loc.lng))
             ) {
               return {
@@ -312,13 +330,16 @@ const MapArena = () => {
 
           setQuestions(mapped);
         } else {
-          setQuestions(getRandomQuestionsForCategory(resolvedCat, 10));
+          const randomQs = await loadRandomQuestionsForCategory(resolvedCat, 10);
+          setMapDataTick(tck => tck + 1);
+          setQuestions(randomQs);
         }
         setGlobalStartTime(Date.now());
       }
     };
     init();
-  }, [id, isPractice, loadTrainerRound, trainerCategory, trainerMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, isPractice]);
 
   // Elapsed timer ticker
   useEffect(() => {
@@ -354,6 +375,8 @@ const MapArena = () => {
           studentId,
           score,
           accuracy: Math.round((score / (questions.length || 1)) * 100) || 0,
+          progress: 100,
+          wpm: 0,
           timeElapsed: secondsElapsed,
           mapDetails: results
         }).finally(() => navigate(`/leaderboard/${id}`));
@@ -373,14 +396,13 @@ const MapArena = () => {
     const countryMatch = (currentFeature.properties?.countryMatch || '').toLowerCase();
     const countryFeatureId = currentFeature.properties?.countryFeatureId;
 
-    // Check if clicked the exact feature, matching country, or matching name substring
+    // Check exact feature ID, country match, or canonical name (avoiding partial substring false positives like Mali/Somalia)
     const isCorrect =
       clickedFeature.id === currentFeature.id ||
       (countryFeatureId && clickedFeature.id === countryFeatureId) ||
       (clickedName && clickedName === targetName) ||
       (originalRegionName && clickedName === originalRegionName) ||
-      (countryMatch && clickedName === countryMatch) ||
-      (clickedName && targetName.includes(clickedName));
+      (countryMatch && clickedName === countryMatch);
 
     if (isCorrect) {
       soundEngine.playBoxComplete();
@@ -450,8 +472,10 @@ const MapArena = () => {
     }];
     setResults(newResults);
 
-    // Auto-advance
-    setTimeout(() => {
+    // Auto-advance (cancelable if user clicks Next manually)
+    if (autoAdvanceRef.current) clearTimeout(autoAdvanceRef.current);
+    autoAdvanceRef.current = setTimeout(() => {
+      autoAdvanceRef.current = null;
       if (currentIdx + 1 >= questions.length) {
         finishArena(newResults);
       } else {
@@ -466,6 +490,10 @@ const MapArena = () => {
 
   // --- ADVANCE TO NEXT QUESTION ---
   const handleNextQuestion = () => {
+    if (autoAdvanceRef.current) {
+      clearTimeout(autoAdvanceRef.current);
+      autoAdvanceRef.current = null;
+    }
     if (currentIdx + 1 >= questions.length) {
       finishArena(results);
     } else {
@@ -493,6 +521,8 @@ const MapArena = () => {
           studentId,
           score,
           accuracy: Math.round((score / total) * 100),
+          progress: 100,
+          wpm: 0,
           timeElapsed: secondsElapsed,
           mapDetails: finalResults
         });
@@ -530,7 +560,7 @@ const MapArena = () => {
             Map Round Complete!
           </h2>
           <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>
-            Great effort in geographical identification, {studentId}!
+            Great effort in geographical identification, {cleanDisplayName}!
           </p>
           
           <div style={{ display: 'flex', justifyContent: 'center', gap: '2.5rem', marginBottom: '2.5rem', flexWrap: 'wrap' }}>
@@ -588,7 +618,7 @@ const MapArena = () => {
             <h3 style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Target size={20} color="#047857" /> Places Review &amp; Knowledge Cards
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: '1rem' }}>
               {results.map((res, idx) => (
                 <div 
                   key={idx}
@@ -731,6 +761,7 @@ const MapArena = () => {
             Category:
           </span>
           <select
+            aria-label="Map geography category"
             value={trainerCategory}
             onChange={(e) => {
               setTrainerCategory(e.target.value);
@@ -759,6 +790,7 @@ const MapArena = () => {
           <div style={{ display: 'flex', gap: '0.25rem' }}>
             <button
               type="button"
+              aria-pressed={trainerMode === 'find-on-map'}
               onClick={() => {
                 setTrainerMode('find-on-map');
                 loadTrainerRound(trainerCategory, 'find-on-map');
@@ -779,6 +811,7 @@ const MapArena = () => {
 
             <button
               type="button"
+              aria-pressed={trainerMode === 'name-the-place'}
               onClick={() => {
                 setTrainerMode('name-the-place');
                 loadTrainerRound(trainerCategory, 'name-the-place');

@@ -1,7 +1,7 @@
 {
-  "short_name": "OmniArena",
-  "name": "OmniArena — Free Online Typing, Map & Puzzle Arena",
-  "description": "Compete in live typing speed sprints, interactive India & world map geography challenges, crosswords, and logic puzzles on OmniArena.",
+  "short_name": "Omni Arena",
+  "name": "Omni Arena — Free Online Typing, Map & Puzzle Arena",
+  "description": "Compete in live typing speed sprints, interactive India & world map geography challenges, crosswords, and logic puzzles on Omni Arena.",
   "start_url": "/",
   "display": "standalone",
   "theme_color": "#4f46e5",
@@ -12,7 +12,7 @@
       "src": "/favicon.svg",
       "type": "image/svg+xml",
       "sizes": "any",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/icon-192.png",

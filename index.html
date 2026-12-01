@@ -12,7 +12,6 @@
     <title>Omni Arena | Official Website — Free Online Typing, Map Quiz &amp; Puzzles</title>
     <meta name="title" content="Omni Arena | Official Website — Free Online Typing, Map Quiz &amp; Puzzles" />
     <meta name="description" content="Welcome to the official Omni Arena website. Compete in live multiplayer speed typing sprints, interactive geography map quizzes, crossword puzzles, and logic games free online." />
-    <meta name="keywords" content="Omni Arena, Omni Arena official website, Omni Arena platform, Omni Arena online, Omni Arena features, Omni Arena services, Omni Arena application, OmniArena, speed typing competition, geography map quiz, crosswords online, sudoku, logic puzzles" />
     <meta name="author" content="Omni Arena Team" />
     <link rel="canonical" href="https://omni-arena.vercel.app/" />
 
@@ -57,7 +56,10 @@
     <!-- Core Web Vitals & Asset Hints (Non-blocking font loading) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" media="print" onload="this.media='all'" />
+    <noscript>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" />
+    </noscript>
     <link rel="dns-prefetch" href="https://firestore.googleapis.com" />
 
     <!-- Comprehensive Structured Data (JSON-LD): WebSite, Organization, SoftwareApplication, FAQPage, BreadcrumbList -->
@@ -86,9 +88,9 @@
           "url": "https://omni-arena.vercel.app/",
           "logo": {
             "@type": "ImageObject",
-            "url": "https://omni-arena.vercel.app/favicon.svg",
-            "width": "48",
-            "height": "46"
+            "url": "https://omni-arena.vercel.app/icon-512.png",
+            "width": "512",
+            "height": "512"
           },
           "sameAs": [
             "https://github.com/shahadgm/Omni-Arena"
@@ -160,7 +162,7 @@
               "name": "How do I access and play tournaments on Omni Arena?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Contestants can enter any live tournament on Omni Arena by visiting the official website, selecting 'Contestant', and typing in their 4-digit PIN code. Educators and organizers can host new tournaments with custom time limits and question sets via the Organizer Portal."
+                "text": "Contestants can enter any live tournament on Omni Arena by visiting the official website, selecting 'Join Room', and typing in their 6-character tournament code. Educators and organizers can host new tournaments with custom time limits and question sets via Host New Tournament."
               }
             }
           ]

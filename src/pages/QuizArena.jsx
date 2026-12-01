@@ -21,7 +21,7 @@ const QuizArena = () => {
   const [finalScore, setFinalScore] = useState(0);
 
   useEffect(() => {
-    if (!studentId) {
+    if (!studentId && !id.startsWith('practice-')) {
       navigate('/');
       return;
     }
@@ -175,10 +175,13 @@ const QuizArena = () => {
         }
       } else {
         // mcq
-        userAnswerDisplay = q.options[answers[idx]] || 'No Answer';
-        correctAnswerDisplay = q.options[q.correctOptionIndex];
+        const chosenIdx = answers[idx];
+        userAnswerDisplay = (chosenIdx !== null && chosenIdx !== undefined && q.options[chosenIdx] !== undefined)
+          ? String(q.options[chosenIdx])
+          : 'No Answer';
+        correctAnswerDisplay = q.options[q.correctOptionIndex] !== undefined ? String(q.options[q.correctOptionIndex]) : '';
         
-        if (answers[idx] === q.correctOptionIndex) {
+        if (chosenIdx === q.correctOptionIndex) {
           isCorrect = true;
         }
       }
@@ -215,20 +218,22 @@ const QuizArena = () => {
     setFinalScore(totalScore);
     setQuizDetails(details);
 
-    try {
-      await dbService.saveResult(id, {
-        studentId,
-        score: totalScore,
-        accuracy,
-        correctAnswers: correctCount,
-        totalQuestions: tournament.quizQuestions.length,
-        progress: 100, // completed
-        wpm: 0, // to satisfy leaderboard tiebreakers gracefully
-        quizDetails: details,
-        sectionDetails
-      });
-    } catch (err) {
-      console.error('Failed to save quiz result:', err);
+    if (studentId) {
+      try {
+        await dbService.saveResult(id, {
+          studentId,
+          score: totalScore,
+          accuracy,
+          correctAnswers: correctCount,
+          totalQuestions: tournament.quizQuestions.length,
+          progress: 100, // completed
+          wpm: 0, // to satisfy leaderboard tiebreakers gracefully
+          quizDetails: details,
+          sectionDetails
+        });
+      } catch (err) {
+        console.error('Failed to save quiz result:', err);
+      }
     }
   };
 
@@ -261,7 +266,7 @@ const QuizArena = () => {
             </div>
           </div>
           
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
             <Button onClick={() => navigate('/dashboard')} variant="secondary">Back to Dashboard</Button>
             <Button onClick={() => navigate(`/leaderboard/${id}`)}>View Leaderboard</Button>
           </div>
@@ -273,14 +278,14 @@ const QuizArena = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {quizDetails.map((detail, idx) => (
                 <Card key={idx} style={{ padding: '1.5rem', borderLeft: `4px solid ${detail.isCorrect ? 'var(--success)' : 'var(--error)'}` }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
-                    <h4 style={{ fontSize: '1.1rem', fontWeight: '600', maxWidth: '80%' }}>{idx + 1}. {detail.question}</h4>
-                    <div style={{ background: 'var(--glass-bg)', padding: '0.25rem 0.75rem', borderRadius: '20px', fontSize: '0.9rem', color: detail.isCorrect ? 'var(--success)' : 'var(--error)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                    <h4 style={{ fontSize: '1.1rem', fontWeight: '600', flex: '1 1 220px', margin: 0 }}>{idx + 1}. {detail.question}</h4>
+                    <div style={{ background: 'var(--glass-bg)', padding: '0.25rem 0.75rem', borderRadius: '20px', fontSize: '0.9rem', color: detail.isCorrect ? 'var(--success)' : 'var(--error)', whiteSpace: 'nowrap' }}>
                       {detail.pointsAwarded} / {detail.maxPoints} pts
                     </div>
                   </div>
                   
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  <div className="responsive-2col">
                     <div>
                       <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>Your Answer</div>
                       <div style={{ color: detail.isCorrect ? 'var(--success)' : 'var(--error)', fontWeight: '500' }}>
@@ -336,15 +341,15 @@ const QuizArena = () => {
   return (
     <div 
       className="container" 
-      style={{ maxWidth: '800px', display: 'flex', flexDirection: 'column', height: 'calc(100vh - 120px)', userSelect: 'none' }}
+      style={{ maxWidth: '800px', display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 120px)', paddingBottom: '2rem', userSelect: 'none' }}
       onCopy={e => e.preventDefault()}
       onCut={e => e.preventDefault()}
       onPaste={e => e.preventDefault()}
       onContextMenu={e => e.preventDefault()}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-        <h1 style={{ fontSize: '1.75rem' }}>Quiz Arena</h1>
-        <div style={{ display: 'flex', gap: '1rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+        <h1 style={{ fontSize: '1.65rem', margin: 0, fontFamily: 'var(--font-display)' }}>Quiz Arena</h1>
+        <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--glass-bg)', padding: '0.4rem 0.8rem', borderRadius: '20px', border: '1px solid var(--glass-border)' }}>
             <Target size={18} className="text-gradient" /> Q {currentQuestionIdx + 1} of {tournament.quizQuestions.length}
           </div>
@@ -378,18 +383,20 @@ const QuizArena = () => {
             <div style={{ marginTop: '0.5rem' }}>
               <input
                 type="text"
+                aria-label="Quiz text answer"
                 placeholder="Type your answer here..."
                 value={answers[currentQuestionIdx] || ''}
                 onChange={(e) => handleSelectOption(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleNext(false);
+                  }
+                }}
+                className="input-ui"
                 style={{
-                  width: '100%',
                   padding: '1rem',
-                  borderRadius: '10px',
-                  background: 'var(--glass-bg)',
-                  border: '1px solid var(--accent-primary)',
-                  color: 'var(--text-primary)',
-                  fontSize: '1.1rem',
-                  outline: 'none'
+                  fontSize: '1.05rem'
                 }}
                 autoFocus
               />
@@ -399,13 +406,15 @@ const QuizArena = () => {
               const isSelected = answers[currentQuestionIdx] === idx;
               const optionLetter = ['A', 'B', 'C', 'D'][idx] || idx + 1;
               return (
-                <div 
+                <button
                   key={idx}
+                  type="button"
+                  aria-pressed={isSelected}
                   onClick={() => handleSelectOption(idx)}
                   style={{
                     padding: '0.9rem 1.15rem',
                     borderRadius: '10px',
-                    background: isSelected ? 'rgba(99, 102, 241, 0.15)' : 'var(--surface-2)',
+                    background: isSelected ? 'var(--primary-glow)' : 'var(--surface-2)',
                     border: `1.5px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
@@ -413,16 +422,17 @@ const QuizArena = () => {
                     alignItems: 'center',
                     gap: '0.85rem',
                     fontSize: '1rem',
-                    boxShadow: isSelected ? '0 0 12px var(--primary-glow)' : 'none'
+                    textAlign: 'left',
+                    width: '100%'
                   }}
                 >
                   <div style={{
                     width: '28px',
                     height: '28px',
                     borderRadius: '6px',
-                    background: isSelected ? 'var(--primary)' : 'var(--surface)',
+                    background: isSelected ? 'var(--primary-solid)' : 'var(--surface)',
                     color: isSelected ? '#ffffff' : 'var(--text-secondary)',
-                    border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
+                    border: `1px solid ${isSelected ? 'var(--primary-solid)' : 'var(--border)'}`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -433,7 +443,7 @@ const QuizArena = () => {
                     {optionLetter}
                   </div>
                   <span style={{ fontWeight: isSelected ? '600' : '500', color: 'var(--text-primary)' }}>{opt}</span>
-                </div>
+                </button>
               );
             })
           )}

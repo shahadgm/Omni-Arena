@@ -427,10 +427,12 @@ export const validateSudokuGrid = (grid, initialGrid, solution = null) => {
           filledCount++;
           if (conflicts[r][c]) {
             wrongCount++;
-          } else if (solution && solution[r] && solution[r][c] === val) {
-            correctCount++;
-          } else if (!solution) {
-            correctCount++;
+          } else if (solution && solution[r] && solution[r][c] !== undefined) {
+            if (solution[r][c] === val) {
+              correctCount++;
+            } else {
+              wrongCount++;
+            }
           } else {
             correctCount++;
           }
@@ -439,7 +441,7 @@ export const validateSudokuGrid = (grid, initialGrid, solution = null) => {
     }
   }
 
-  const isComplete = (filledCount === emptyTarget) && (conflictCount === 0);
+  const isComplete = (filledCount === emptyTarget) && (conflictCount === 0) && (!solution || wrongCount === 0);
   let accuracy = 0;
   if (isComplete) {
     accuracy = 100;

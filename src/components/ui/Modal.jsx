@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import Card from './Card';
 import Button from './Button';
 import { X, AlertCircle } from 'lucide-react';
@@ -12,15 +12,69 @@ export const Modal = ({
   maxWidth = '500px',
   showCloseButton = true,
   icon = null,
-  className = ''
+  className = '',
+  ariaLabelledBy
 }) => {
+  const generatedTitleId = useId();
+  const titleId = ariaLabelledBy || (title ? `modal-title-${generatedTitleId}` : undefined);
+  const dialogRef = useRef(null);
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) return undefined;
+
+    const previousFocused = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    // Move initial focus inside dialog if focus isn't already inside it
+    const focusTimer = setTimeout(() => {
+      const root = dialogRef.current;
+      if (!root) return;
+      if (!root.contains(document.activeElement)) {
+        const focusable = root.querySelectorAll(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusable.length > 0) {
+          focusable[0].focus();
+        } else {
+          root.focus();
+        }
+      }
+    }, 10);
+
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocused && typeof previousFocused.focus === 'function') {
+        previousFocused.focus();
+      }
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -33,13 +87,13 @@ export const Modal = ({
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.72)',
+        backgroundColor: 'var(--overlay-bg)',
         backdropFilter: 'blur(8px)',
         zIndex: 9999,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '1.25rem',
+        padding: '1rem',
         animation: 'fadeIn 0.15s ease-out'
       }}
       onClick={(e) => {
@@ -47,17 +101,23 @@ export const Modal = ({
       }}
     >
       <Card
-        className={`glass-panel ${className}`}
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`glass-panel ${className}`.trim()}
         style={{
           maxWidth,
           width: '100%',
+          maxHeight: '90vh',
+          overflowY: 'auto',
           padding: '2rem 1.75rem',
           borderRadius: '16px',
           border: '1px solid var(--border)',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.55)',
+          boxShadow: 'var(--shadow-lg)',
           background: 'var(--surface)',
-          position: 'relative',
-          overflow: 'hidden'
+          position: 'relative'
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -66,29 +126,7 @@ export const Modal = ({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            style={{
-              position: 'absolute',
-              top: '1.25rem',
-              right: '1.25rem',
-              background: 'var(--surface-2)',
-              border: '1px solid var(--border)',
-              borderRadius: '8px',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '0.4rem',
-              transition: 'all 0.15s ease'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.color = 'var(--text-primary)';
-              e.currentTarget.style.borderColor = 'var(--primary)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.color = 'var(--text-secondary)';
-              e.currentTarget.style.borderColor = 'var(--border)';
-            }}
+            className="modal-close-btn"
           >
             <X size={18} />
           </button>
@@ -117,6 +155,7 @@ export const Modal = ({
             )}
             {title && (
               <h2
+                id={titleId}
                 style={{
                   fontSize: '1.35rem',
                   fontWeight: '700',
@@ -164,31 +203,30 @@ export const ConfirmModal = ({
   loading = false,
   maxWidth = '460px'
 }) => {
+  const confirmTitleId = useId();
+
   const getVariantStyles = () => {
     if (variant === 'danger') {
       return {
-        iconBg: 'rgba(239, 68, 68, 0.12)',
-        iconBorder: 'rgba(239, 68, 68, 0.3)',
+        iconBg: 'var(--danger-bg)',
+        iconBorder: 'var(--danger-border)',
         iconColor: 'var(--danger)',
-        buttonVariant: 'danger',
-        buttonClass: 'btn-ui-danger'
+        buttonVariant: 'danger'
       };
     }
     if (variant === 'warning') {
       return {
-        iconBg: 'rgba(245, 158, 11, 0.12)',
-        iconBorder: 'rgba(245, 158, 11, 0.3)',
+        iconBg: 'var(--warning-bg)',
+        iconBorder: 'var(--warning-border)',
         iconColor: 'var(--warning)',
-        buttonVariant: 'primary',
-        buttonClass: 'btn-ui-primary'
+        buttonVariant: 'primary'
       };
     }
     return {
       iconBg: 'var(--primary-glow)',
       iconBorder: 'var(--primary)',
       iconColor: 'var(--primary)',
-      buttonVariant: 'primary',
-      buttonClass: 'btn-ui-primary'
+      buttonVariant: 'primary'
     };
   };
 
@@ -200,6 +238,7 @@ export const ConfirmModal = ({
       onClose={onClose}
       maxWidth={maxWidth}
       showCloseButton={!loading}
+      ariaLabelledBy={confirmTitleId}
     >
       <div style={{ textAlign: 'center' }}>
         <div
@@ -219,16 +258,18 @@ export const ConfirmModal = ({
           {icon || <AlertCircle size={28} />}
         </div>
 
-        <h3
+        <h2
+          id={confirmTitleId}
           style={{
             fontSize: '1.35rem',
             fontWeight: '700',
             color: 'var(--text-primary)',
-            marginBottom: '0.65rem'
+            marginBottom: '0.65rem',
+            fontFamily: 'var(--font-display)'
           }}
         >
           {title}
-        </h3>
+        </h2>
 
         {message && (
           <p
@@ -243,7 +284,7 @@ export const ConfirmModal = ({
           </p>
         )}
 
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: cancelText ? 'stretch' : 'center' }}>
+        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: cancelText ? 'stretch' : 'center', flexWrap: 'wrap' }}>
           {cancelText && (
             <Button
               type="button"
@@ -260,7 +301,7 @@ export const ConfirmModal = ({
             variant={vStyles.buttonVariant}
             onClick={onConfirm}
             disabled={loading}
-            style={{ flex: cancelText ? 1 : '0 1 200px', padding: '0.75rem 1rem', fontWeight: 'bold' }}
+            style={{ flex: cancelText ? 1 : '0 1 200px', padding: '0.75rem 1rem', fontWeight: '700' }}
           >
             {loading ? 'Processing...' : confirmText}
           </Button>

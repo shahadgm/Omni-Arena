@@ -20,6 +20,7 @@ export const NewMapSetModal = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [allowRetries, setAllowRetries] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   // All places for the active category
   const categoryPlaces = useMemo(() => {
@@ -72,9 +73,10 @@ export const NewMapSetModal = ({
   const handleSave = (e) => {
     e?.preventDefault();
     if (selectedPlaces.length === 0) {
-      alert('Please select at least one place for the map set.');
+      setErrorMsg('Please select at least one place for the map set.');
       return;
     }
+    setErrorMsg('');
 
     const setName = title.trim() || `${MAP_STUDY_CATEGORIES.find(c => c.id === category)?.name || 'Map Set'} (${questionType === 'name-the-place' ? 'Name the place' : 'Find on map'})`;
 
@@ -296,16 +298,24 @@ export const NewMapSetModal = ({
               filteredPlaces.map(place => {
                 const isSelected = selectedIds.has(place.id);
                 return (
-                  <div
+                  <button
                     key={place.id}
-                    onClick={() => handleTogglePlace(place.id)}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      handleTogglePlace(place.id);
+                      if (errorMsg) setErrorMsg('');
+                    }}
                     style={{
+                      width: '100%',
+                      border: 'none',
+                      borderBottom: '1px solid var(--border)',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '0.75rem',
                       padding: '0.65rem 1rem',
-                      borderBottom: '1px solid var(--border)',
                       cursor: 'pointer',
+                      textAlign: 'left',
                       background: isSelected ? 'rgba(16, 185, 129, 0.08)' : 'transparent',
                       transition: 'background 0.15s ease'
                     }}
@@ -328,7 +338,7 @@ export const NewMapSetModal = ({
                     <span style={{ fontSize: '0.9rem', color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: isSelected ? '600' : '400' }}>
                       {place.name}
                     </span>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -357,7 +367,12 @@ export const NewMapSetModal = ({
         </label>
 
         {/* Modal Action Buttons */}
-        <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
+        {errorMsg && (
+          <div role="alert" style={{ color: 'var(--danger)', fontSize: '0.85rem', fontWeight: '600' }}>
+            {errorMsg}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
           <Button
             type="submit"
             disabled={selectedPlaces.length === 0}

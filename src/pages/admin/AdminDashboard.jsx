@@ -84,13 +84,12 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => {
-    if (authService.isAdmin()) {
-      setAdminUnlocked(true);
+    if (adminUnlocked) {
       fetchTournaments();
       fetchFeedback();
       fetchUsers();
     }
-  }, []);
+  }, [adminUnlocked]);
 
   const handleUnlockAdmin = (e) => {
     e?.preventDefault();
@@ -115,11 +114,18 @@ const AdminDashboard = () => {
       onConfirm: async () => {
         try {
           await dbService.deleteTournament(id);
+          setGenericConfirm(null);
           fetchTournaments();
         } catch (err) {
           console.error("Failed to delete tournament:", err);
-        } finally {
-          setGenericConfirm(null);
+          setGenericConfirm({
+            title: "Delete Failed",
+            message: err?.message || "Could not delete this tournament. Please try again.",
+            confirmText: "Close",
+            cancelText: null,
+            variant: "danger",
+            onConfirm: () => setGenericConfirm(null)
+          });
         }
       }
     });
@@ -135,10 +141,17 @@ const AdminDashboard = () => {
       onConfirm: async () => {
         try {
           await dbService.resetLeaderboard(id);
+          setGenericConfirm(null);
         } catch (err) {
           console.error("Failed to reset leaderboard:", err);
-        } finally {
-          setGenericConfirm(null);
+          setGenericConfirm({
+            title: "Reset Failed",
+            message: err?.message || "Could not reset the leaderboard. Please try again.",
+            confirmText: "Close",
+            cancelText: null,
+            variant: "danger",
+            onConfirm: () => setGenericConfirm(null)
+          });
         }
       }
     });
@@ -148,19 +161,66 @@ const AdminDashboard = () => {
     setRevealedCodes(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleCopyCode = (id, code, e) => {
-    e.stopPropagation();
-    navigator.clipboard.writeText(code);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  const copyToClipboard = async (text) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return copied;
+    } catch {
+      return false;
+    }
   };
 
-  const handleCopyLink = (id, e) => {
+  const handleCopyCode = async (id, code, e) => {
+    e.stopPropagation();
+    const ok = await copyToClipboard(code);
+    if (ok) {
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } else {
+      setGenericConfirm({
+        title: "Tournament Code",
+        message: `Copy this access code manually: ${code}`,
+        confirmText: "Close",
+        cancelText: null,
+        variant: "primary",
+        onConfirm: () => setGenericConfirm(null)
+      });
+    }
+  };
+
+  const handleCopyLink = async (id, e) => {
     e.stopPropagation();
     const link = `${window.location.origin}/arena/${id}`;
-    navigator.clipboard.writeText(link);
-    setCopiedLinkId(id);
-    setTimeout(() => setCopiedLinkId(null), 2000);
+    const ok = await copyToClipboard(link);
+    if (ok) {
+      setCopiedLinkId(id);
+      setTimeout(() => setCopiedLinkId(null), 2000);
+    } else {
+      setGenericConfirm({
+        title: "Tournament Link",
+        message: `Copy this shareable link manually: ${link}`,
+        confirmText: "Close",
+        cancelText: null,
+        variant: "primary",
+        onConfirm: () => setGenericConfirm(null)
+      });
+    }
   };
 
   const handleOpenSuspendModal = (user) => {
@@ -241,11 +301,18 @@ const AdminDashboard = () => {
       onConfirm: async () => {
         try {
           await dbService.reactivateUser(username);
+          setGenericConfirm(null);
           fetchUsers();
         } catch (err) {
           console.error("Error reactivating user:", err);
-        } finally {
-          setGenericConfirm(null);
+          setGenericConfirm({
+            title: "Reactivate Failed",
+            message: err?.message || "Could not reactivate this user.",
+            confirmText: "Close",
+            cancelText: null,
+            variant: "danger",
+            onConfirm: () => setGenericConfirm(null)
+          });
         }
       }
     });
@@ -261,11 +328,18 @@ const AdminDashboard = () => {
       onConfirm: async () => {
         try {
           await dbService.deleteUser(username);
+          setGenericConfirm(null);
           fetchUsers();
         } catch (err) {
           console.error("Error deleting user:", err);
-        } finally {
-          setGenericConfirm(null);
+          setGenericConfirm({
+            title: "Delete User Failed",
+            message: err?.message || "Could not delete this user.",
+            confirmText: "Close",
+            cancelText: null,
+            variant: "danger",
+            onConfirm: () => setGenericConfirm(null)
+          });
         }
       }
     });
@@ -362,7 +436,8 @@ const AdminDashboard = () => {
 
   if (!adminUnlocked) {
     const user = authService.getCurrentUser();
-    const isOwner = user && (user.username?.toLowerCase()?.includes('shahad') || user.username?.toLowerCase() === 'admin');
+    const uname = user?.username?.toLowerCase();
+    const isOwner = Boolean(user && (uname === 'shahad' || uname === 'shahadgm' || uname === 'admin' || user.role === 'admin'));
 
     return (
       <div className="container" style={{ maxWidth: '480px', margin: '0 auto', paddingTop: '4rem', paddingBottom: '4rem' }}>

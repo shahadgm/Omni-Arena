@@ -19,8 +19,9 @@ service cloud.firestore {
                     && request.resource.data.role == 'student'
                     && request.resource.data.passwordHash is string;
 
-      // Allow updates to status, suspension, ban reason (admin account cannot be modified or role escalated)
+      // Allow updates to status, suspension, ban reason (admin account and username/role immutable)
       allow update: if username != 'admin'
+                    && request.resource.data.username == resource.data.username
                     && (!('role' in request.resource.data) || request.resource.data.role == resource.data.role);
 
       // Allow deleting user account (admin cannot be deleted)
@@ -33,7 +34,7 @@ service cloud.firestore {
 
       // Allow creating tournaments with proper structure
       allow create: if isValidString(request.resource.data.name, 1, 100)
-                    && request.resource.data.createdBy is string;
+                    && isValidString(request.resource.data.createdBy, 1, 80);
 
       // Updates may not change createdBy. Retake updates must still work.
       allow update: if (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
@@ -46,9 +47,10 @@ service cloud.firestore {
     match /results/{resultId} {
       allow read: if true;
 
-      // Require competitionId (not tournamentId) on create, so scores save again
-      allow create: if request.resource.data.competitionId is string
-                    && request.resource.data.studentId is string;
+      // Require competitionId, studentId, and numeric score on create
+      allow create: if isValidString(request.resource.data.competitionId, 1, 120)
+                    && isValidString(request.resource.data.studentId, 1, 120)
+                    && (!('score' in request.resource.data) || request.resource.data.score is number);
 
       // Allow update only for the mark-grant fields (quizDetails, correctAnswers, score, accuracy)
       allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quizDetails', 'correctAnswers', 'score', 'accuracy']);

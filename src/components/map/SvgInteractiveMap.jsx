@@ -25,13 +25,10 @@ export const SvgInteractiveMap = ({
     const zoom = d3Zoom()
       .scaleExtent([1, 14])
       .translateExtent([[-width * 0.5, -height * 0.5], [width * 1.5, height * 1.5]])
-      .clickDistance(8)
+      .clickDistance(10)
       .filter((event) => {
-        // On mobile touchscreens, allow single-finger vertical swipes to scroll the page naturally.
-        // Reserve two fingers for pinch-to-zoom and map panning.
-        // On desktop/mouse: standard left-click drag and scroll-wheel zoom.
         if (event.type === 'touchstart' || event.type === 'touchmove') {
-          return event.touches && event.touches.length > 1;
+          return event.touches && event.touches.length >= 1;
         }
         return !event.ctrlKey && !event.button;
       })
@@ -155,6 +152,41 @@ export const SvgInteractiveMap = ({
     }
   }, [targetFeature, pathGen, projection]);
 
+  // Precompute SVG path strings only when map dataset changes (avoids recomputing 177+ paths every timer tick)
+  const basePaths = useMemo(() => {
+    if (!pathGen || !base) return [];
+    return base
+      .map((feat) => ({ feat, d: pathGen(feat) }))
+      .filter((item) => Boolean(item.d));
+  }, [base, pathGen]);
+
+  const physPaths = useMemo(() => {
+    if (kind !== 'phys' || !pathGen || !targets) return [];
+    return targets
+      .map((feat) => ({ feat, d: pathGen(feat) }))
+      .filter((item) => Boolean(item.d));
+  }, [kind, targets, pathGen]);
+
+  const pointTargets = useMemo(() => {
+    const merged = [...(targets || [])];
+    if (
+      targetFeature &&
+      targetFeature.geometry?.type === 'Point' &&
+      !merged.some((t) => t.id === targetFeature.id)
+    ) {
+      merged.push(targetFeature);
+    }
+    if (!merged.length || !projection) return [];
+    return merged
+      .filter((f) => f.geometry?.type === 'Point' && f.geometry?.coordinates)
+      .map((feat) => {
+        const pt = projection(feat.geometry.coordinates);
+        if (!pt || isNaN(pt[0]) || isNaN(pt[1])) return null;
+        return { feat, cx: pt[0], cy: pt[1] };
+      })
+      .filter(Boolean);
+  }, [targets, targetFeature, projection]);
+
   // Calculate fill colors dynamically for polygon features
   const getFeatureFill = useCallback(
     (feature, layerType) => {
@@ -210,16 +242,15 @@ export const SvgInteractiveMap = ({
           height: '100%',
           display: 'block',
           cursor: questionMode === 'find-on-map' && !disabled ? 'crosshair' : 'grab',
-          touchAction: 'manipulation'
+          touchAction: 'none'
         }}
         role="img"
         aria-label="Interactive Geography Map"
       >
         <g ref={gRef}>
           {/* Base Country / State Polygons */}
-          {base.map((feat) => {
-            const d = pathGen ? pathGen(feat) : null;
-            if (!d) return null;
+          {basePaths.map(({ feat, d }) => {
+            const clickable = kind !== 'phys' && kind !== 'india-points' && questionMode === 'find-on-map' && !disabled;
             return (
               <path
                 key={feat.id}
@@ -228,17 +259,20 @@ export const SvgInteractiveMap = ({
                 stroke="#64748b"
                 strokeWidth="0.75"
                 vectorEffect="non-scaling-stroke"
+                role={clickable ? 'button' : undefined}
+                tabIndex={clickable ? 0 : undefined}
+                aria-label={clickable ? (feat.properties?.name || 'Map region') : undefined}
                 onClick={() => {
-                  // For polygon India states / World countries
-                  if (kind !== 'phys' && kind !== 'india-points' && questionMode === 'find-on-map' && !disabled) {
+                  if (clickable) onFeatureClick(feat);
+                }}
+                onKeyDown={(e) => {
+                  if (clickable && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
                     onFeatureClick(feat);
                   }
                 }}
                 style={{
-                  cursor:
-                    kind !== 'phys' && kind !== 'india-points' && questionMode === 'find-on-map' && !disabled
-                      ? 'pointer'
-                      : 'inherit',
+                  cursor: clickable ? 'pointer' : 'inherit',
                   transition: 'fill 0.2s ease'
                 }}
               />
@@ -247,10 +281,9 @@ export const SvgInteractiveMap = ({
 
           {/* Physical Target Overlays (Mountains, Oceans, Deserts, Plateaus, Grasslands) */}
           {kind === 'phys' &&
-            targets.map((feat) => {
-              const d = pathGen ? pathGen(feat) : null;
-              if (!d) return null;
+            physPaths.map(({ feat, d }) => {
               const isTarget = targetFeature && feat.id === targetFeature.id;
+              const clickable = questionMode === 'find-on-map' && !disabled;
               return (
                 <path
                   key={feat.id}
@@ -261,33 +294,34 @@ export const SvgInteractiveMap = ({
                   strokeWidth={questionMode === 'name-the-place' && isTarget ? '1.5' : '1'}
                   vectorEffect="non-scaling-stroke"
                   pointerEvents="all"
+                  role={clickable ? 'button' : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  aria-label={clickable ? (feat.properties?.name || 'Physical feature') : undefined}
                   onClick={() => {
-                    if (questionMode === 'find-on-map' && !disabled) {
+                    if (clickable) onFeatureClick(feat);
+                  }}
+                  onKeyDown={(e) => {
+                    if (clickable && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
                       onFeatureClick(feat);
                     }
                   }}
                   style={{
-                    cursor: questionMode === 'find-on-map' && !disabled ? 'pointer' : 'inherit',
+                    cursor: clickable ? 'pointer' : 'inherit',
                     transition: 'all 0.2s ease'
                   }}
                 />
               );
             })}
 
-          {/* Point Target Overlays (Only for Indian Cities & Famous Tourist Landmarks) */}
-          {kind === 'india-points' &&
-            targets.filter(f => f.geometry?.type === 'Point').map((feat) => {
-              const coords = feat.geometry?.coordinates;
-              if (!coords) return null;
-              const pt = projection ? projection(coords) : null;
-              if (!pt || isNaN(pt[0]) || isNaN(pt[1])) return null;
-
-              const [cx, cy] = pt;
+          {/* Point Target Overlays (Indian Cities, Tourist Landmarks, and Custom Lat/Lng Pins) */}
+          {pointTargets.map(({ feat, cx, cy }) => {
               const isTarget = targetFeature && feat.id === targetFeature.id;
               const isTapped = feedback && feat.id === feedback.tappedId;
               const isSolved = (showSolution || (feedback && feedback.ok)) && isTarget;
               const isFailed = feedback && !feedback.ok && isTapped;
               const isCurrentHighlight = questionMode === 'name-the-place' && isTarget;
+              const clickable = questionMode === 'find-on-map' && !disabled;
 
               let dotColor = '#334155'; // default slate marker
               let dotRadius = 4.5;
@@ -314,13 +348,21 @@ export const SvgInteractiveMap = ({
               return (
                 <g
                   key={feat.id}
+                  role={clickable ? 'button' : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  aria-label={clickable ? (feat.properties?.name || 'Map marker') : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (questionMode === 'find-on-map' && !disabled) {
+                    if (clickable) onFeatureClick(feat);
+                  }}
+                  onKeyDown={(e) => {
+                    if (clickable && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      e.stopPropagation();
                       onFeatureClick(feat);
                     }
                   }}
-                  style={{ cursor: questionMode === 'find-on-map' && !disabled ? 'pointer' : 'default' }}
+                  style={{ cursor: clickable ? 'pointer' : 'default' }}
                 >
                   {/* Invisible expanded hit circle for effortless touch / click */}
                   <circle
@@ -463,6 +505,7 @@ export const SvgInteractiveMap = ({
         <button
           type="button"
           onClick={handleZoomIn}
+          aria-label="Zoom in map"
           style={{
             width: '36px',
             height: '36px',
@@ -483,6 +526,7 @@ export const SvgInteractiveMap = ({
         <button
           type="button"
           onClick={handleZoomOut}
+          aria-label="Zoom out map"
           style={{
             width: '36px',
             height: '36px',
@@ -503,6 +547,7 @@ export const SvgInteractiveMap = ({
         <button
           type="button"
           onClick={handleResetZoom}
+          aria-label="Reset map zoom"
           style={{
             width: '36px',
             height: '36px',

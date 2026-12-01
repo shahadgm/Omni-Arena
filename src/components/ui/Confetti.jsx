@@ -1,40 +1,51 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useEffect } from 'react';
 
 /**
  * Lightweight, zero-dependency confetti explosion component using CSS particles
  */
 const Confetti = ({ count = 65, duration = 3500, onComplete }) => {
-  const [particles, setParticles] = useState([]);
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  useEffect(() => {
+  const particles = useMemo(() => {
+    if (prefersReducedMotion) return [];
     const colors = ['#6366f1', '#a855f7', '#ec4899', '#10b981', '#f59e0b', '#3b82f6', '#14b8a6'];
-    const generated = Array.from({ length: count }, (_, i) => {
-      const angle = (Math.random() * 360) * (Math.PI / 180);
-      const velocity = 180 + Math.random() * 380;
+    const pseudo = (seed) => {
+      const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    return Array.from({ length: count }, (_, i) => {
+      const angle = (pseudo(i * 7 + 1) * 360) * (Math.PI / 180);
+      const velocity = 180 + pseudo(i * 7 + 2) * 380;
       return {
         id: i,
         x: Math.cos(angle) * velocity,
-        y: Math.sin(angle) * velocity + 120, // gravity bias downward
-        rotate: Math.random() * 720 - 360,
-        scale: 0.6 + Math.random() * 0.8,
-        color: colors[Math.floor(Math.random() * colors.length)],
-        shape: Math.random() > 0.4 ? 'rect' : 'circle',
-        duration: 1.8 + Math.random() * 1.4,
-        delay: Math.random() * 0.2
+        y: Math.sin(angle) * velocity + 120,
+        rotate: pseudo(i * 7 + 3) * 720 - 360,
+        scale: 0.6 + pseudo(i * 7 + 4) * 0.8,
+        color: colors[Math.floor(pseudo(i * 7 + 5) * colors.length)],
+        shape: pseudo(i * 7 + 6) > 0.4 ? 'rect' : 'circle',
+        duration: 1.8 + pseudo(i * 7 + 7) * 1.4,
+        delay: pseudo(i * 7 + 8) * 0.2
       };
     });
+  }, [count, prefersReducedMotion]);
 
-    setParticles(generated);
-
+  useEffect(() => {
+    if (!onComplete) return undefined;
     const timer = setTimeout(() => {
-      if (onComplete) onComplete();
-    }, duration);
-
+      onComplete();
+    }, prefersReducedMotion ? 100 : duration);
     return () => clearTimeout(timer);
-  }, [count, duration, onComplete]);
+  }, [duration, onComplete, prefersReducedMotion]);
+
+  if (prefersReducedMotion || particles.length === 0) return null;
 
   return (
     <div
+      aria-hidden="true"
       style={{
         position: 'fixed',
         top: '40%',

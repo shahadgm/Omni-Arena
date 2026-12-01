@@ -1,42 +1,28 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
-import { 
-  MapPin, Globe, Compass, Mountain, Waves, Sun, Trees, 
-  Landmark, Trophy, ChevronRight, Zap, CheckCircle2, Shield, Eye
+import {
+  MapPin, Globe, Compass, Mountain, Waves, Sun, Trees,
+  Landmark, Trophy, ChevronRight, Zap, Shield, Eye
 } from 'lucide-react';
-import { authService } from '../services/db';
+import { sessionService } from '../services/session';
 
 const GeographyLanding = () => {
   const navigate = useNavigate();
-  const [guestName, setGuestName] = useState('');
-  const [showNameModal, setShowNameModal] = useState(false);
-  const [pendingAction, setPendingAction] = useState(null);
 
   const startPlaying = (targetPath = '/arena/practice-map') => {
-    const isLoggedIn = !!localStorage.getItem('studentId') || authService.isAuthenticated();
-    if (isLoggedIn) {
-      navigate(targetPath);
-    } else {
-      // Auto-assign clean guest contestant for zero-friction instant play
+    const isLoggedIn = sessionService.isAuthenticated();
+    if (!isLoggedIn) {
       const finalName = `Explorer-${Math.floor(1000 + Math.random() * 9000)}`;
-      authService.setGuestContestant(finalName);
-      navigate(targetPath);
+      sessionService.setGuestContestant(finalName);
     }
-  };
-
-  const handleGuestSubmit = (e) => {
-    e.preventDefault();
-    const finalName = guestName.trim() || `Explorer-${Math.floor(1000 + Math.random() * 9000)}`;
-    authService.setGuestContestant(finalName);
-    setShowNameModal(false);
-    navigate(pendingAction || '/arena/practice-map');
+    navigate(targetPath);
   };
 
   return (
     <div className="container" style={{ maxWidth: '1100px', margin: '0 auto', padding: '2rem 1rem' }}>
-      
+
       {/* Breadcrumb Navigation */}
       <nav aria-label="Breadcrumb" style={{ marginBottom: '1.5rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
         <Link to="/" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Omni Arena Home</Link>
@@ -52,8 +38,8 @@ const GeographyLanding = () => {
           gap: '0.5rem',
           padding: '0.4rem 1rem',
           borderRadius: '24px',
-          background: 'rgba(16, 185, 129, 0.12)',
-          border: '1px solid rgba(16, 185, 129, 0.3)',
+          background: 'color-mix(in srgb, var(--disc-map) 12%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--disc-map) 30%, transparent)',
           marginBottom: '1.25rem',
           color: 'var(--disc-map)',
           fontSize: '0.85rem',
@@ -61,50 +47,48 @@ const GeographyLanding = () => {
           letterSpacing: '0.04em',
           textTransform: 'uppercase'
         }}>
-          <MapPin size={16} /> Omni Arena Interactive Vector Map Challenges
+          <MapPin size={16} /> Omni Arena Interactive Vector Maps
         </div>
 
-        <h1 style={{ 
-          fontFamily: 'var(--font-display)', 
-          fontSize: 'clamp(2rem, 5vw, 3.25rem)', 
-          fontWeight: '800', 
-          lineHeight: '1.15', 
+        <h1 style={{
+          fontFamily: 'var(--font-display)',
+          fontSize: 'clamp(2rem, 5vw, 3.2rem)',
+          fontWeight: '800',
+          lineHeight: '1.15',
           marginBottom: '1rem',
           letterSpacing: '-0.02em'
         }}>
           India &amp; World Map <span style={{ color: 'var(--disc-map)' }}>Geography Quiz</span> — Omni Arena
         </h1>
 
-        <p style={{ 
-          fontSize: '1.15rem', 
-          color: 'var(--text-secondary)', 
-          maxWidth: '720px', 
-          margin: '0 auto 2rem auto', 
-          lineHeight: 1.6 
+        <p style={{
+          fontSize: '1.1rem',
+          color: 'var(--text-secondary)',
+          maxWidth: '720px',
+          margin: '0 auto 2rem auto',
+          lineHeight: 1.6
         }}>
-          Test your geography skills on the official Omni Arena platform with real-time vector maps. Spot all 28 Indian States &amp; 8 UTs, 60+ major Indian cities, famous heritage monuments, world capitals, and physical landforms with zero spoilers.
+          Sharpen your geographical precision on the official Omni Arena platform with unlabeled vector maps. Identify all 28 Indian States &amp; 8 Union Territories, 60 major Indian cities, 60 heritage landmarks, 176 countries &amp; territories, and major global landforms.
         </p>
 
         <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-          <Button 
-            variant="primary" 
+          <Button
+            variant="primary"
             onClick={() => startPlaying('/arena/practice-map')}
-            style={{ 
-              padding: '0.85rem 1.75rem', 
-              fontSize: '1.05rem', 
-              fontWeight: '700', 
-              display: 'inline-flex', 
-              alignItems: 'center', 
-              gap: '0.5rem',
-              backgroundColor: 'var(--disc-map)',
-              borderColor: 'var(--disc-map)'
+            style={{
+              padding: '0.85rem 1.75rem',
+              fontSize: '1rem',
+              fontWeight: '700',
+              backgroundColor: 'var(--disc-map-solid)',
+              borderColor: 'var(--disc-map-solid)',
+              color: '#FFFFFF'
             }}
           >
             Launch Map Arena <Zap size={18} />
           </Button>
 
-          <Button 
-            variant="secondary" 
+          <Button
+            variant="secondary"
             onClick={() => {
               const el = document.getElementById('categories-section');
               el?.scrollIntoView({ behavior: 'smooth' });
@@ -120,61 +104,60 @@ const GeographyLanding = () => {
       <section style={{ marginBottom: '4rem' }}>
         <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.85rem', fontWeight: '800', marginBottom: '0.5rem' }}>
-            Why OmniArena Map Quiz is Ranked #1
+            Designed for Competitive Map Mastery
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-            Engineered with high-speed vector SVG technology, designed for competitive students, geography bees, and classroom tournaments.
+            Clean vector SVG basemaps built for classroom geography competitions and solo study.
           </p>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '1.35rem' }}>
           {[
             {
               icon: <Eye size={24} color="var(--disc-map)" />,
               title: 'Zero-Spoiler Unlabeled Basemap',
-              desc: 'Labels stay completely hidden while you zoom and pan. You only see geographical boundaries, eliminating spoiler hints.'
+              desc: 'Place names stay hidden while you zoom and pan so every challenge tests genuine spatial recall.'
             },
             {
               icon: <MapPin size={24} color="var(--disc-map)" />,
-              title: 'Precise Coordinate Targeting',
-              desc: 'Click anywhere on the map to pin cities, monuments, and geographic landmarks with millisecond distance tolerance checking.'
+              title: 'Dual Gameplay Modes',
+              desc: 'Switch between "Find on Map" clicking challenges and side-by-side "Name the Place" identification quizzes.'
             },
             {
               icon: <Compass size={24} color="var(--disc-map)" />,
               title: 'Smooth D3 Vector Zoom & Pan',
-              desc: 'Pinch, scroll, and drag with instant SVG rendering. No CARTO API keys or third-party tile watermarks required.'
+              desc: 'Scroll, pinch, and drag smoothly across TopoJSON borders and coordinate pins with instant feedback.'
             },
             {
               icon: <Trophy size={24} color="var(--gold)" />,
-              title: 'Live Olympic Podiums & Medals',
-              desc: 'Compete against classmates or private tournament participants with real-time scoring and instant podium celebrations.'
+              title: 'Live Olympic Podiums',
+              desc: 'Join geography tournaments and track accuracy and speed on the live podium leaderboard.'
             },
             {
               icon: <Shield size={24} color="var(--success)" />,
               title: 'Classroom & Anti-Cheat Ready',
-              desc: 'Organizers can generate 6-digit room PINs, customize custom map sets, and enforce tab-switch telemetry guards.'
+              desc: 'Organizers can create private events with 6-character room codes, custom map sets, and tab-switch telemetry.'
             },
             {
               icon: <Globe size={24} color="var(--disc-map)" />,
               title: 'India & Global Coverage',
-              desc: 'Seamless auto-detection routes Indian locations to the high-detail India TopoJSON and global questions to the world map.'
+              desc: 'Dedicated India states, cities, and landmark maps alongside world countries and physical geography regions.'
             }
           ].map((item, idx) => (
-            <Card key={idx} hoverEffect={true} style={{ padding: '1.75rem', height: '100%' }}>
-              <div style={{ 
-                width: '46px', 
-                height: '46px', 
-                borderRadius: '12px', 
-                background: 'var(--surface-2)', 
-                border: '1px solid var(--border)', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center', 
-                marginBottom: '1.25rem' 
+            <Card key={idx} hoverEffect style={{ padding: '1.65rem', height: '100%' }}>
+              <div style={{
+                width: '46px',
+                height: '46px',
+                borderRadius: '12px',
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
               }}>
                 {item.icon}
               </div>
-              <h3 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
+              <h3 style={{ fontSize: '1.12rem', fontWeight: '700', margin: 0, color: 'var(--text-primary)' }}>
                 {item.title}
               </h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.55, margin: 0 }}>
@@ -189,10 +172,10 @@ const GeographyLanding = () => {
       <section id="categories-section" style={{ marginBottom: '4rem' }}>
         <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.85rem', fontWeight: '800', marginBottom: '0.5rem' }}>
-            Curated Geography Categories &amp; Datasets
+            All 9 Geography Datasets
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-            Comprehensive curricula covering political borders, cultural landmarks, and physical geography.
+            Launch any map category directly in Practice Mode.
           </p>
         </div>
 
@@ -200,94 +183,104 @@ const GeographyLanding = () => {
           {[
             {
               id: 'india-states',
-              icon: <MapPin size={22} color="#10B981" />,
+              icon: <MapPin size={22} color="var(--disc-map)" />,
               title: 'India: States & Union Territories',
-              count: '36 Territories',
-              desc: 'All 28 Indian States and 8 Union Territories with political boundaries and capital cities.'
+              count: '36 Regions',
+              desc: 'All 28 Indian States and 8 Union Territories with interactive political borders.'
             },
             {
               id: 'india-cities',
-              icon: <Landmark size={22} color="#F59E0B" />,
-              title: 'India: 60+ Major Cities',
-              count: '60+ Cities',
-              desc: 'Locate Tier-1 & Tier-2 cities including Delhi, Mumbai, Bengaluru, Hyderabad, Kolkata, Chennai, and Jaipur.'
+              icon: <Landmark size={22} color="var(--disc-crossword)" />,
+              title: 'India: Major Cities',
+              count: '60 Cities',
+              desc: 'Locate major cities across India including Delhi, Mumbai, Bengaluru, Hyderabad, Kolkata, Chennai, and Jaipur.'
             },
             {
               id: 'india-tourist-places',
-              icon: <Landmark size={22} color="#EC4899" />,
-              title: 'India: Tourist Places & Heritage Sites',
-              count: '60+ Monuments',
-              desc: 'UNESCO World Heritage spots: Taj Mahal, Hawa Mahal, Ajanta Caves, Golden Temple, Qutub Minar, and Meenakshi Temple.'
+              icon: <Landmark size={22} color="var(--disc-puzzle)" />,
+              title: 'India: Tourist & Heritage Sites',
+              count: '60 Landmarks',
+              desc: 'Famous heritage destinations including Taj Mahal, Hawa Mahal, Ajanta Caves, Golden Temple, and Hampi.'
             },
             {
               id: 'countries',
-              icon: <Globe size={22} color="#3B82F6" />,
-              title: 'Countries of the World',
-              count: '190+ Countries',
-              desc: 'Sovereign nation borders across North America, South America, Europe, Asia, Africa, and Oceania.'
+              icon: <Globe size={22} color="var(--primary-text)" />,
+              title: 'Countries & Territories of the World',
+              count: '176 Countries',
+              desc: 'Identify sovereign nation borders across Europe, Asia, Africa, Oceania, and the Americas.'
             },
             {
               id: 'oceans',
-              icon: <Waves size={22} color="#06B6D4" />,
-              title: 'Oceans, Seas & Major Lakes',
-              count: '30+ Water Bodies',
-              desc: 'Arabian Sea, Bay of Bengal, Mediterranean, Caspian Sea, Indian Ocean, and major global water bodies.'
+              icon: <Waves size={22} color="var(--disc-typing)" />,
+              title: 'Oceans, Seas & Bays',
+              count: 'Physical Water Bodies',
+              desc: 'Arabian Sea, Bay of Bengal, Mediterranean, Caspian Sea, Indian Ocean, and major marine basins.'
             },
             {
               id: 'mountains',
-              icon: <Mountain size={22} color="#8B5CF6" />,
+              icon: <Mountain size={22} color="var(--disc-quiz)" />,
               title: 'Mountain Ranges & Peaks',
-              count: '25+ Ranges',
+              count: 'Global Ranges',
               desc: 'Himalayas, Western Ghats, Eastern Ghats, Karakoram, Alps, Andes, Rockies, and Urals.'
             },
             {
               id: 'deserts',
-              icon: <Sun size={22} color="#EAB308" />,
+              icon: <Sun size={22} color="var(--warning)" />,
               title: 'Deserts of the World',
-              count: '15+ Deserts',
-              desc: 'Thar Desert, Sahara, Arabian, Gobi, Atacama, and Kalahari arid regions.'
+              count: 'Arid Regions',
+              desc: 'Thar Desert, Sahara, Arabian, Gobi, Atacama, and Kalahari regions.'
             },
             {
               id: 'grasslands',
-              icon: <Trees size={22} color="#14B8A6" />,
-              title: 'Grasslands, Plains & Plateaus',
-              count: '20+ Landforms',
-              desc: 'Deccan Plateau, Tibetan Plateau, Indo-Gangetic Plain, Prairies, Steppes, Savannas, and Pampas.'
+              icon: <Trees size={22} color="var(--disc-map)" />,
+              title: 'Grasslands & Plains',
+              count: '13 Regions',
+              desc: 'Indo-Gangetic Plain, Great Plains, Pampas, Steppes, Prairies, and Savannas.'
+            },
+            {
+              id: 'plateaus',
+              icon: <Compass size={22} color="var(--disc-crossword)" />,
+              title: 'Plateaus & Basins',
+              count: '31 Regions',
+              desc: 'Deccan Plateau, Tibetan Plateau, Malwa Plateau, Colorado Plateau, and major basins.'
             }
           ].map((cat, idx) => (
-            <Card key={idx} hoverEffect={true} style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                <div style={{ 
-                  width: '40px', 
-                  height: '40px', 
-                  borderRadius: '10px', 
-                  background: 'var(--surface-2)', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  justifyContent: 'center' 
-                }}>
-                  {cat.icon}
+            <Card key={idx} hoverEffect style={{ padding: '1.5rem', justifyContent: 'space-between', height: '100%' }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem' }}>
+                  <div style={{
+                    width: '40px',
+                    height: '40px',
+                    borderRadius: '10px',
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}>
+                    {cat.icon}
+                  </div>
+                  <span style={{
+                    fontSize: '0.75rem',
+                    fontWeight: '700',
+                    padding: '0.2rem 0.6rem',
+                    borderRadius: '12px',
+                    background: 'var(--surface-2)',
+                    color: 'var(--text-secondary)',
+                    border: '1px solid var(--border)'
+                  }}>
+                    {cat.count}
+                  </span>
                 </div>
-                <span style={{ 
-                  fontSize: '0.75rem', 
-                  fontWeight: '700', 
-                  padding: '0.2rem 0.6rem', 
-                  borderRadius: '12px', 
-                  background: 'var(--surface-2)', 
-                  color: 'var(--text-secondary)',
-                  border: '1px solid var(--border)'
-                }}>
-                  {cat.count}
-                </span>
+                <h3 style={{ fontSize: '1.05rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
+                  {cat.title}
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.5, margin: 0 }}>
+                  {cat.desc}
+                </p>
               </div>
-              <h3 style={{ fontSize: '1.05rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
-                {cat.title}
-              </h3>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.5, margin: '0 0 1rem 0', flex: 1 }}>
-                {cat.desc}
-              </p>
-              <Button 
-                variant="secondary" 
+              <Button
+                variant="secondary"
                 onClick={() => startPlaying(`/arena/practice-map?category=${cat.id}`)}
                 style={{ width: '100%', padding: '0.55rem', fontSize: '0.85rem', fontWeight: '700' }}
               >
@@ -298,60 +291,40 @@ const GeographyLanding = () => {
         </div>
       </section>
 
-      {/* How It Works & Gameplay Rules */}
-      <section style={{ 
-        background: 'var(--surface-2)', 
-        border: '1px solid var(--border)', 
-        borderRadius: '16px', 
-        padding: '2.5rem 2rem', 
-        marginBottom: '4rem' 
+      {/* How It Works */}
+      <section style={{
+        background: 'var(--surface-2)',
+        border: '1px solid var(--border)',
+        borderRadius: '16px',
+        padding: '2.25rem 1.75rem',
+        marginBottom: '4rem'
       }}>
         <div style={{ maxWidth: '800px', margin: '0 auto' }}>
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.75rem', fontWeight: '800', textAlign: 'center', marginBottom: '2rem' }}>
-            How to Play OmniArena Geography Match
+            How to Play Omni Arena Geography Match
           </h2>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-            <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
-              <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--disc-map)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
-                1
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.35rem' }}>
+            {[
+              { num: 1, title: 'Read the Challenge Prompt', desc: 'Follow prompts such as "Find this state: Chhattisgarh" or switch to Name the Place to identify the highlighted region.' },
+              { num: 2, title: 'Zoom, Pan & Select on the Map', desc: 'Use mouse wheel, touch pinch, or on-screen zoom controls to inspect the unlabeled vector map and click the matching region or pin.' },
+              { num: 3, title: 'Review Accuracy & Completion Time', desc: 'Track correct answers, instant visual highlights when reviewing, and tournament podium rankings.' }
+            ].map((step) => (
+              <div key={step.num} style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
+                <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--disc-map-solid)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
+                  {step.num}
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.08rem', fontWeight: '700', margin: '0 0 0.25rem 0' }}>{step.title}</h3>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: 0, lineHeight: 1.5 }}>{step.desc}</p>
+                </div>
               </div>
-              <div>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '700', margin: '0 0 0.25rem 0' }}>Read the Challenge Prompt</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: 0, lineHeight: 1.5 }}>
-                  The arena prompts you with a specific location (e.g., <em>"Find this state: Karnataka"</em> or <em>"Locate Jaipur (Pink City)"</em>).
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
-              <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--disc-map)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
-                2
-              </div>
-              <div>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '700', margin: '0 0 0.25rem 0' }}>Zoom, Pan &amp; Click the Location</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: 0, lineHeight: 1.5 }}>
-                  Use your mouse, trackpad, or touchscreen to navigate the vector map. Click the matching polygon or pin spot.
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
-              <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--disc-map)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
-                3
-              </div>
-              <div>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '700', margin: '0 0 0.25rem 0' }}>Instant Scoring &amp; Live Podium Finish</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: 0, lineHeight: 1.5 }}>
-                  Gain points for correct answers and speed bonuses. Claim your spot on the live Olympic podium!
-                </p>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* SEO Frequently Asked Questions Section */}
+      {/* FAQ Section */}
       <section style={{ marginBottom: '4rem' }}>
         <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.75rem', fontWeight: '800', textAlign: 'center', marginBottom: '2rem' }}>
           Frequently Asked Questions
@@ -360,24 +333,24 @@ const GeographyLanding = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '850px', margin: '0 auto' }}>
           {[
             {
-              q: 'Is the OmniArena Geography Map Quiz completely free?',
-              a: 'Yes, OmniArena Geography is 100% free with no subscription, no credit card, and no software download required. You can play directly in any modern web browser.'
+              q: 'Is the Omni Arena Geography Map Quiz completely free?',
+              a: 'Yes, Omni Arena Geography is free to play directly in any modern browser without downloads or subscriptions.'
             },
             {
-              q: 'Does OmniArena include all Indian states, union territories, and cities?',
-              a: 'Yes! It covers all 28 Indian States, 8 Union Territories, 60+ major Tier-1 and Tier-2 Indian cities, and 60+ famous tourist landmarks and UNESCO Heritage monuments.'
+              q: 'Does Omni Arena include Indian states, union territories, and cities?',
+              a: 'Yes. It includes all 28 Indian States and 8 Union Territories, 60 major Indian cities, and 60 heritage landmarks.'
             },
             {
               q: 'Can teachers or organizers host private geography tournaments?',
-              a: 'Absolutely. Organizers can create private tournament rooms with custom 6-digit PIN codes, select custom map categories or questions, and monitor live student leaderboards.'
+              a: 'Yes. Organizers can build custom map question sets or select curated categories and share a generated 6-character room code.'
             },
             {
-              q: 'How does OmniArena prevent map spoilers and cheating?',
-              a: 'Our maps use unlabeled vector SVG basemaps that display clean geographic boundaries without spoiling place names upon zooming. Additionally, anti-cheat telemetry detects window switching during tournaments.'
+              q: 'How does Omni Arena prevent map spoilers?',
+              a: 'Vector SVG basemaps render boundaries cleanly without text labels, and live tournaments enforce anti-cheat window-blur checks.'
             }
           ].map((faq, idx) => (
             <Card key={idx} style={{ padding: '1.5rem' }}>
-              <h3 style={{ fontSize: '1.05rem', fontWeight: '700', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
+              <h3 style={{ fontSize: '1.05rem', fontWeight: '700', margin: '0 0 0.45rem 0', color: 'var(--text-primary)' }}>
                 {faq.q}
               </h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.55, margin: 0 }}>
@@ -389,88 +362,41 @@ const GeographyLanding = () => {
       </section>
 
       {/* Bottom CTA Banner */}
-      <div style={{ 
-        textAlign: 'center', 
-        padding: '3rem 2rem', 
-        background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(99, 102, 241, 0.15))',
+      <div style={{
+        textAlign: 'center',
+        padding: '2.75rem 1.5rem',
+        background: 'var(--surface-2)',
         border: '1px solid var(--border)',
         borderRadius: '16px'
       }}>
-        <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.85rem', fontWeight: '800', marginBottom: '0.75rem' }}>
+        <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.75rem', fontWeight: '800', marginBottom: '0.65rem' }}>
           Ready to Test Your Geography Knowledge?
         </h2>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', maxWidth: '600px', margin: '0 auto 1.5rem auto' }}>
-          Join thousands of contestants competing in daily map trivia and geography sprint tournaments.
+        <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', maxWidth: '580px', margin: '0 auto 1.5rem auto' }}>
+          Launch an unlabeled vector map quiz now in Find on Map or Name the Place mode.
         </p>
-        <Button 
-          variant="primary" 
+        <Button
+          variant="primary"
           onClick={() => startPlaying('/arena/practice-map')}
-          style={{ 
-            padding: '0.9rem 2rem', 
-            fontSize: '1.05rem', 
+          style={{
+            padding: '0.85rem 1.75rem',
+            fontSize: '1rem',
             fontWeight: '700',
-            backgroundColor: 'var(--disc-map)',
-            borderColor: 'var(--disc-map)'
+            backgroundColor: 'var(--disc-map-solid)',
+            borderColor: 'var(--disc-map-solid)',
+            color: '#FFFFFF'
           }}
         >
-          Play Free Map Quiz Now <Zap size={18} style={{ marginLeft: '0.4rem' }} />
+          Play Free Map Quiz Now <Zap size={18} />
         </Button>
       </div>
-
-      {/* Guest Name Modal if not logged in */}
-      {showNameModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0,0,0,0.75)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '1rem',
-          zIndex: 1000
-        }}>
-          <Card style={{ maxWidth: '420px', width: '100%', padding: '2rem' }}>
-            <h3 style={{ fontSize: '1.3rem', fontWeight: '700', marginBottom: '0.5rem' }}>Enter Geography Arena</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: '1.25rem' }}>
-              Choose a display name to enter the competition leaderboard.
-            </p>
-            <form onSubmit={handleGuestSubmit}>
-              <input
-                type="text"
-                placeholder="e.g. AtlasRunner or Alex"
-                value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
-                autoFocus
-                style={{
-                  width: '100%',
-                  padding: '0.75rem',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border)',
-                  background: 'var(--surface-2)',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.95rem',
-                  marginBottom: '1rem'
-                }}
-              />
-              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-                <Button type="button" variant="secondary" onClick={() => setShowNameModal(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" style={{ backgroundColor: 'var(--disc-map)', borderColor: 'var(--disc-map)' }}>
-                  Start Playing
-                </Button>
-              </div>
-            </form>
-          </Card>
-        </div>
-      )}
 
       {/* Schema.org Structured Data */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{
         __html: JSON.stringify({
           "@context": "https://schema.org",
           "@type": "EducationalApplication",
-          "name": "OmniArena Geography Map Quiz",
+          "name": "Omni Arena Geography Map Quiz",
           "url": "https://omni-arena.vercel.app/geography",
           "applicationCategory": "EducationalApplication",
           "operatingSystem": "All modern web browsers",
@@ -484,7 +410,7 @@ const GeographyLanding = () => {
           "about": [
             "India States and Union Territories",
             "Indian Cities and Monuments",
-            "World Countries and Capitals",
+            "World Countries and Territories",
             "Physical Geography and Landforms"
           ]
         })

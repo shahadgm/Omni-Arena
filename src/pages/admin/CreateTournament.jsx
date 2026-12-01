@@ -1,15 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Card from '../../components/ui/Card';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import { ConfirmModal, AlertModal } from '../../components/ui/Modal';
-import MapPinPickerModal from '../../components/map/MapPinPickerModal';
-import MapPresetPickerModal from '../../components/map/MapPresetPickerModal';
 import NewMapSetModal from '../../components/map/NewMapSetModal';
 import { dbService, authService } from '../../services/db';
 import { Plus, Trash2, Globe, Lock, Key, RefreshCw, UserPlus, LogIn, MapPin, Navigation, BookOpen } from 'lucide-react';
-import clg from 'crossword-layout-generator';
+
+const MapPinPickerModal = React.lazy(() => import('../../components/map/MapPinPickerModal'));
+const MapPresetPickerModal = React.lazy(() => import('../../components/map/MapPresetPickerModal'));
 
 const CreateTournament = () => {
   const navigate = useNavigate();
@@ -277,7 +277,7 @@ const CreateTournament = () => {
     }
   };
 
-  const handlePreviewCrossword = () => {
+  const handlePreviewCrossword = async () => {
     if (!crosswordText.trim()) return;
     try {
       const lines = crosswordText.split('\n').filter(l => l.trim());
@@ -296,6 +296,7 @@ const CreateTournament = () => {
         }
         inputJson.push({ answer: word, clue });
       }
+      const { default: clg } = await import('crossword-layout-generator');
       const layout = clg.generateLayout(inputJson);
       if (layout.table.length === 0) {
         showAlert("Could not generate a crossword from these words. Try adding more crossing letters.", "Generation Issue", "warning");
@@ -348,6 +349,11 @@ const CreateTournament = () => {
       return;
     }
 
+    if (new Date(endTime) <= new Date(startTime)) {
+      showAlert("End Time must be strictly after Start Time.", "Invalid Schedule", "warning");
+      return;
+    }
+
     if (isPrivate && !accessCode.trim()) {
       showAlert("Please enter a tournament access code for this private tournament, or click 'Generate Code'.", "Access Code Required", "warning");
       return;
@@ -385,7 +391,7 @@ const CreateTournament = () => {
           const langs = new Set(customSections.map(s => s.language));
           if(langs.size > 2) tournament.type = 'Trilingual';
           else if(langs.size === 2) tournament.type = 'Bilingual';
-          else tournament.type = 'English';
+          else tournament.type = [...langs][0] || 'English';
         }
       } else if (gameType === 'quiz') {
         const isInvalid = quizQuestions.some(q => {
@@ -457,6 +463,7 @@ const CreateTournament = () => {
           inputJson.push({ answer: word, clue });
         }
         
+        const { default: clg } = await import('crossword-layout-generator');
         const layout = clg.generateLayout(inputJson);
         if (layout.table.length === 0) {
           showAlert("Could not generate a crossword from these words. Try adding more crossing letters.", "Crossword Error", "warning");
@@ -501,6 +508,7 @@ const CreateTournament = () => {
       const tournament = tournamentData || await dbService.getTournament(id);
       if (!tournament) return;
 
+      const currentUser = authService.getCurrentUser();
       const isAdmin = authService.isAdmin();
       const isGuest = authService.isGuest();
       const isRegisteredOwner = !isGuest && currentUser?.username && typeof tournament?.createdBy === 'string' && !tournament.createdBy.startsWith('guest:') && tournament.createdBy.toLowerCase() === currentUser.username.toLowerCase();
@@ -604,7 +612,7 @@ const CreateTournament = () => {
             required
           />
           
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+          <div className="responsive-2col">
             <Input 
               type="datetime-local" 
               label="Start Time"
@@ -720,7 +728,7 @@ const CreateTournament = () => {
                 <label style={{ fontSize: '0.85rem', fontWeight: '500', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                   <Key size={16} /> Tournament Access Code:
                 </label>
-                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <Input 
                     placeholder="e.g. ARENA-789 or 642910"
                     value={accessCode} 
@@ -912,14 +920,14 @@ const CreateTournament = () => {
                     )}
                   </div>
                   
-                  <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+                  <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
                     <select 
                       value={q.type || 'mcq'} 
                       onChange={e => handleUpdateQuizQuestion(idx, 'type', e.target.value)}
                       style={{
                         padding: '0.75rem', borderRadius: '8px', background: 'var(--bg-tertiary)',
                         border: '1px solid var(--glass-border)', color: 'var(--text-primary)', outline: 'none',
-                        width: '200px'
+                        flex: '1 1 180px', minWidth: '160px'
                       }}
                     >
                       <option value="mcq">Multiple Choice</option>
@@ -929,7 +937,7 @@ const CreateTournament = () => {
                       placeholder="Section Name (e.g. GK, Math)"
                       value={q.section || 'General'}
                       onChange={e => handleUpdateQuizQuestion(idx, 'section', e.target.value)}
-                      style={{ width: '250px' }}
+                      style={{ flex: '1 1 200px', minWidth: '180px' }}
                     />
                   </div>
 
@@ -943,7 +951,7 @@ const CreateTournament = () => {
                   />
                   
                   {q.type === 'mcq' ? (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                    <div className="responsive-2col" style={{ marginBottom: '1rem' }}>
                       {q.options.map((opt, optIdx) => (
                         <div key={optIdx} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                           <input 
@@ -977,7 +985,7 @@ const CreateTournament = () => {
                     </div>
                   )}
                   
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', width: '70%' }}>
+                  <div className="responsive-2col" style={{ maxWidth: '460px' }}>
                     <Input 
                       type="number"
                       label="Time Limit (Seconds)" 
@@ -1391,7 +1399,7 @@ const CreateTournament = () => {
                     </div>
                   </div>
                   
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '1rem', marginBottom: '0.85rem' }}>
+                  <div className="responsive-2col" style={{ marginBottom: '0.85rem' }}>
                     <Input 
                       label="Location Prompt (e.g. Spot Tokyo, Japan)" 
                       value={loc.prompt}
@@ -1414,7 +1422,7 @@ const CreateTournament = () => {
                     />
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', alignItems: 'start' }}>
+                  <div className="responsive-3col" style={{ alignItems: 'start' }}>
                     <Input 
                       type="number"
                       step="any"
@@ -1617,41 +1625,49 @@ const CreateTournament = () => {
 
       {/* Interactive Map Pin Picker Modal */}
       {activeMapPickerIdx !== null && (
-        <MapPinPickerModal
-          isOpen={true}
-          onClose={() => setActiveMapPickerIdx(null)}
-          initialLat={mapLocations[activeMapPickerIdx]?.lat || 20}
-          initialLng={mapLocations[activeMapPickerIdx]?.lng || 0}
-          initialRadius={mapLocations[activeMapPickerIdx]?.radiusKm || 500}
-          locationTitle={mapLocations[activeMapPickerIdx]?.prompt || `Location ${activeMapPickerIdx + 1}`}
-          onConfirm={({ lat, lng, radiusKm }) => {
-            const updated = [...mapLocations];
-            updated[activeMapPickerIdx] = { 
-              ...updated[activeMapPickerIdx], 
-              lat, 
-              lng, 
-              radiusKm 
-            };
-            setMapLocations(updated);
-          }}
-        />
+        <Suspense fallback={null}>
+          <MapPinPickerModal
+            isOpen={true}
+            onClose={() => setActiveMapPickerIdx(null)}
+            initialLat={mapLocations[activeMapPickerIdx]?.lat || 20}
+            initialLng={mapLocations[activeMapPickerIdx]?.lng || 0}
+            initialRadius={mapLocations[activeMapPickerIdx]?.radiusKm || 500}
+            locationTitle={mapLocations[activeMapPickerIdx]?.prompt || `Location ${activeMapPickerIdx + 1}`}
+            onConfirm={({ lat, lng, radiusKm }) => {
+              const updated = [...mapLocations];
+              updated[activeMapPickerIdx] = { 
+                ...updated[activeMapPickerIdx], 
+                lat, 
+                lng, 
+                radiusKm 
+              };
+              setMapLocations(updated);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Geography Library Preset Picker Modal */}
-      <MapPresetPickerModal
-        isOpen={showMapPresetsModal}
-        onClose={() => setShowMapPresetsModal(false)}
-        onAddLocations={(newPresets) => {
-          setMapLocations(prev => [...prev, ...newPresets]);
-        }}
-      />
+      {showMapPresetsModal && (
+        <Suspense fallback={null}>
+          <MapPresetPickerModal
+            isOpen={true}
+            onClose={() => setShowMapPresetsModal(false)}
+            onAddLocations={(newPresets) => {
+              setMapLocations(prev => [...prev, ...newPresets]);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* New Map Set Interactive Builder Modal (SIBAQ Tracker Model) */}
-      <NewMapSetModal
-        isOpen={showNewMapSetModal}
-        onClose={() => setShowNewMapSetModal(false)}
-        onSaveSet={handleSaveNewMapSet}
-      />
+      {showNewMapSetModal && (
+        <NewMapSetModal
+          isOpen={true}
+          onClose={() => setShowNewMapSetModal(false)}
+          onSaveSet={handleSaveNewMapSet}
+        />
+      )}
     </div>
   );
 };

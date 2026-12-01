@@ -2,8 +2,8 @@ import React, { forwardRef, useId } from 'react';
 
 const Input = forwardRef(({ label, error, id, className = '', style: externalStyle = {}, ...props }, ref) => {
   const generatedId = useId();
-  const inputId = id || (label ? `input-${generatedId}` : undefined);
-  const errorId = error && inputId ? `error-${inputId}` : undefined;
+  const inputId = id || `input-${generatedId}`;
+  const errorId = error ? `error-${inputId}` : undefined;
 
   const containerStyle = {
     display: 'flex',
@@ -38,7 +38,7 @@ const Input = forwardRef(({ label, error, id, className = '', style: externalSty
         aria-describedby={errorId}
         {...props} 
       />
-      {error && <span id={errorId} style={errorStyle}>{error}</span>}
+      {error && <span id={errorId} role="alert" style={errorStyle}>{error}</span>}
     </div>
   );
 });

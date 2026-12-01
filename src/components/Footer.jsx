@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Keyboard, MapPin, Grid, Trophy, MessageSquare, Shield, Heart, ExternalLink } from 'lucide-react';
+import { Keyboard, MapPin, Grid, Trophy, MessageSquare, Shield, Heart } from 'lucide-react';
 
 const Footer = () => {
   return (
@@ -19,8 +19,8 @@ const Footer = () => {
       <div style={{ maxWidth: '1100px', margin: '0 auto' }}>
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: '2.5rem',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gap: '2.25rem',
           marginBottom: '2.5rem'
         }}>
           {/* Brand Info Column */}
@@ -40,7 +40,7 @@ const Footer = () => {
             >
               <div style={{ 
                 padding: '0.4rem', 
-                background: 'var(--accent-primary)', 
+                background: 'var(--primary-solid)', 
                 borderRadius: '8px', 
                 display: 'flex',
                 alignItems: 'center',
@@ -52,7 +52,7 @@ const Footer = () => {
             </Link>
             
             <p style={{ margin: 0, lineHeight: 1.6, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-              The official <strong>Omni Arena</strong> online platform. Free competitive esports and educational arena featuring live speed typing sprints, interactive India and world geography map challenges, crosswords, and spatial logic puzzles.
+              The official <strong>Omni Arena</strong> online platform. Free competitive gaming and skill-development arena featuring live speed typing sprints, interactive India and world geography challenges, crosswords, and logic puzzles.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
@@ -76,7 +76,7 @@ const Footer = () => {
 
           {/* Arena Disciplines */}
           <div>
-            <h4 style={{ 
+            <h3 style={{ 
               color: 'var(--text-primary)', 
               fontSize: '0.95rem', 
               fontWeight: '700', 
@@ -84,7 +84,7 @@ const Footer = () => {
               letterSpacing: '0.02em'
             }}>
               Arena Disciplines
-            </h4>
+            </h3>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
               <li>
                 <Link 
@@ -113,12 +113,12 @@ const Footer = () => {
                   onMouseOver={e => e.currentTarget.style.color = 'var(--disc-puzzle)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
-                  <Grid size={15} color="var(--disc-puzzle)" /> Crosswords & Sudoku
+                  <Grid size={15} color="var(--disc-puzzle)" /> Crosswords &amp; Sudoku
                 </Link>
               </li>
               <li>
                 <Link 
-                  to="/dashboard" 
+                  to="/arena/practice-quiz-gk" 
                   style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--disc-quiz)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
@@ -131,7 +131,7 @@ const Footer = () => {
 
           {/* Quick Platform Links */}
           <div>
-            <h4 style={{ 
+            <h3 style={{ 
               color: 'var(--text-primary)', 
               fontSize: '0.95rem', 
               fontWeight: '700', 
@@ -139,7 +139,7 @@ const Footer = () => {
               letterSpacing: '0.02em'
             }}>
               Omni Arena Platform
-            </h4>
+            </h3>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
               <li>
                 <Link 
@@ -149,6 +149,16 @@ const Footer = () => {
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
                   Competitions Dashboard
+                </Link>
+              </li>
+              <li>
+                <Link 
+                  to="/leaderboard" 
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', transition: 'color 0.15s ease' }}
+                  onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'}
+                  onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
+                >
+                  Standings &amp; Leaderboards
                 </Link>
               </li>
               <li>
@@ -168,7 +178,7 @@ const Footer = () => {
                   onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
-                  My Player History & Best Records
+                  My Player History &amp; Records
                 </Link>
               </li>
               <li>
@@ -178,7 +188,7 @@ const Footer = () => {
                   onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
-                  <MessageSquare size={14} /> Community Feedback & Suggestions
+                  <MessageSquare size={14} /> Community Feedback &amp; Suggestions
                 </Link>
               </li>
             </ul>
@@ -186,19 +196,19 @@ const Footer = () => {
 
           {/* Verification & Tech Stack Column */}
           <div>
-            <h4 style={{ 
+            <h3 style={{ 
               color: 'var(--text-primary)', 
               fontSize: '0.95rem', 
               fontWeight: '700', 
               marginBottom: '1rem',
               letterSpacing: '0.02em'
             }}>
-              Trust & Authority
-            </h4>
+              Trust &amp; Authority
+            </h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.85rem' }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
                 <Shield size={16} color="var(--success)" style={{ flexShrink: 0, marginTop: '0.15rem' }} />
-                <span>Anti-cheat telemetry with tab-switch & clipboard integrity guards.</span>
+                <span>Anti-cheat telemetry with tab-switch &amp; clipboard integrity guards.</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
@@ -235,12 +245,12 @@ const Footer = () => {
           color: 'var(--text-tertiary)'
         }}>
           <div>
-            © {new Date().getFullYear()} <strong>Omni Arena</strong> (OmniArena). All rights reserved.
+            © {new Date().getFullYear()} <strong>Omni Arena</strong>. All rights reserved.
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <span>Crafted with</span>
             <Heart size={13} color="var(--danger)" fill="var(--danger)" />
-            <span>for global learners and esports athletes</span>
+            <span>for learners and competitive thinkers</span>
           </div>
         </div>
       </div>

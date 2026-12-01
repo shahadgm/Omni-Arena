@@ -5,7 +5,7 @@ import Button from '../components/ui/Button';
 import { ConfirmModal } from '../components/ui/Modal';
 import { dbService, authService } from '../services/db';
 import { useAntiCheat } from '../hooks/useAntiCheat';
-import { Sparkles } from 'lucide-react';
+import { Sparkles, Clock } from 'lucide-react';
 
 const CrosswordArena = () => {
   const { id } = useParams();
@@ -21,6 +21,7 @@ const CrosswordArena = () => {
   const [activeCell, setActiveCell] = useState(null); // { r, c }
   
   const [startTime, setStartTime] = useState(Date.now());
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [isFinished, setIsFinished] = useState(false);
   const [finalTime, setFinalTime] = useState(0);
   const [finalScoreWords, setFinalScoreWords] = useState(0);
@@ -56,15 +57,18 @@ const CrosswordArena = () => {
           name: 'Practice Crossword',
           crosswordLayout: {
             table: [
-              ["-", "-", "f", "-", "-"],
               ["a", "p", "p", "l", "e"],
-              ["-", "-", "x", "-", "-"],
+              ["-", "l", "-", "-", "a"],
+              ["-", "u", "-", "-", "r"],
+              ["-", "m", "a", "p", "s"]
             ],
             result: [
-              { answer: "apple", clue: "Red fruit", startx: 1, starty: 2, orientation: "across", position: 1 },
-              { answer: "fpx", clue: "Random letters", startx: 3, starty: 1, orientation: "down", position: 2 }
+              { answer: "apple", clue: "Crisp red or green orchard fruit", startx: 1, starty: 1, orientation: "across", position: 1 },
+              { answer: "plum", clue: "Sweet purple stone fruit", startx: 2, starty: 1, orientation: "down", position: 2 },
+              { answer: "ears", clue: "Organs used for hearing", startx: 5, starty: 1, orientation: "down", position: 3 },
+              { answer: "maps", clue: "Charts showing countries and landmarks", startx: 2, starty: 4, orientation: "across", position: 4 }
             ],
-            rows: 3,
+            rows: 4,
             cols: 5
           }
         };
@@ -104,13 +108,23 @@ const CrosswordArena = () => {
       
       setNumbersMap(nums);
       setClues({ across: ac, down: dw });
-      setStartTime(Date.now());
+      const now = Date.now();
+      setStartTime(now);
+      setElapsedSeconds(0);
       
       if (ac.length > 0) setActiveWord({ orientation: 'across', position: ac[0].position });
       else if (dw.length > 0) setActiveWord({ orientation: 'down', position: dw[0].position });
     };
     init();
   }, [id, navigate]);
+
+  useEffect(() => {
+    if (!tournament || isFinished || grid.length === 0) return undefined;
+    const interval = setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startTime) / 1000));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [tournament, isFinished, grid.length, startTime]);
 
   useEffect(() => {
     if (activeWord) {
@@ -173,14 +187,28 @@ const CrosswordArena = () => {
     }, 10);
   };
 
-  const advanceCell = (r, c, offset = 1) => {
-    if (!activeWord) return;
-    const isAcross = activeWord.orientation === 'across';
+  const findWordAtCell = (r, c, orientation) => {
+    return clues[orientation].find(w => {
+      if (orientation === 'across') {
+        return r === w.starty - 1 && c >= w.startx - 1 && c < w.startx - 1 + w.answer.length;
+      }
+      return c === w.startx - 1 && r >= w.starty - 1 && r < w.starty - 1 + w.answer.length;
+    });
+  };
+
+  const advanceCell = (r, c, offset = 1, overrideOrientation = null) => {
+    const orientation = overrideOrientation || activeWord?.orientation;
+    if (!orientation) return;
+    const isAcross = orientation === 'across';
     const nextR = isAcross ? r : r + offset;
     const nextC = isAcross ? c + offset : c;
     
     if (nextR >= 0 && nextR < grid.length && nextC >= 0 && nextC < grid[0].length && grid[nextR][nextC] !== '-') {
       setActiveCell({ r: nextR, c: nextC });
+      const matchingWord = findWordAtCell(nextR, nextC, orientation);
+      if (matchingWord) {
+        setActiveWord({ orientation, position: matchingWord.position });
+      }
       setTimeout(() => {
         if (inputRefs.current[`${nextR},${nextC}`]) {
           inputRefs.current[`${nextR},${nextC}`].focus();
@@ -191,25 +219,39 @@ const CrosswordArena = () => {
   };
 
   const handleKeyDown = (e, r, c) => {
-    if (e.key === 'Backspace' && !userInputs[`${r},${c}`]) {
-      advanceCell(r, c, -1);
+    if (e.key === 'Backspace') {
+      if (!userInputs[`${r},${c}`]) {
+        e.preventDefault();
+        advanceCell(r, c, -1);
+      } else {
+        setUserInputs(prev => ({ ...prev, [`${r},${c}`]: '' }));
+      }
     } else if (e.key === 'ArrowRight') {
-      if (activeWord?.orientation !== 'across') setActiveWord({ orientation: 'across', position: activeWord?.position });
-      advanceCell(r, c, 1);
+      e.preventDefault();
+      const w = findWordAtCell(r, c, 'across');
+      if (w) setActiveWord({ orientation: 'across', position: w.position });
+      advanceCell(r, c, 1, 'across');
     } else if (e.key === 'ArrowLeft') {
-      if (activeWord?.orientation !== 'across') setActiveWord({ orientation: 'across', position: activeWord?.position });
-      advanceCell(r, c, -1);
+      e.preventDefault();
+      const w = findWordAtCell(r, c, 'across');
+      if (w) setActiveWord({ orientation: 'across', position: w.position });
+      advanceCell(r, c, -1, 'across');
     } else if (e.key === 'ArrowDown') {
-      if (activeWord?.orientation !== 'down') setActiveWord({ orientation: 'down', position: activeWord?.position });
-      advanceCell(r, c, 1);
+      e.preventDefault();
+      const w = findWordAtCell(r, c, 'down');
+      if (w) setActiveWord({ orientation: 'down', position: w.position });
+      advanceCell(r, c, 1, 'down');
     } else if (e.key === 'ArrowUp') {
-      if (activeWord?.orientation !== 'down') setActiveWord({ orientation: 'down', position: activeWord?.position });
-      advanceCell(r, c, -1);
+      e.preventDefault();
+      const w = findWordAtCell(r, c, 'down');
+      if (w) setActiveWord({ orientation: 'down', position: w.position });
+      advanceCell(r, c, -1, 'down');
     }
   };
 
   const handleChange = (e, r, c) => {
-    const val = e.target.value.toUpperCase().slice(-1);
+    const raw = e.target.value.toUpperCase().replace(/[^A-Z]/g, '');
+    const val = raw.slice(-1);
     setUserInputs(prev => ({ ...prev, [`${r},${c}`]: val }));
     if (val) {
       advanceCell(r, c, 1);
@@ -291,19 +333,20 @@ const CrosswordArena = () => {
     }
 
     if (studentId && !id.startsWith('practice-')) {
-      const accuracy = Math.round((correctLetters / total) * 100);
-      const score = (correctWords * 100000) - timeElapsed;
+      const accuracy = total > 0 ? Math.round((correctLetters / total) * 100) : 0;
+      const score = correctWords > 0 ? Math.max(1, (correctWords * 100000) - timeElapsed) : 0;
       
       try {
         await dbService.saveResult(id, {
           studentId,
           accuracy,
           timeElapsed,
-          progress: Math.round((correctWords / allWords.length) * 100),
+          progress: allWords.length > 0 ? Math.round((correctWords / allWords.length) * 100) : 0,
           score,
           displayScore: correctWords,
           correctCount: correctWords,
           totalQuestions: allWords.length,
+          wpm: 0,
           timestamp: new Date().toISOString()
         });
       } catch (err) {
@@ -316,7 +359,11 @@ const CrosswordArena = () => {
     if (!isFinished && !isSubmitting.current) handleSubmit(true); // Call with force = true
   }, id.startsWith('practice-'));
 
-  if (!tournament || grid.length === 0) return <div className="container" style={{ padding: '2rem' }}>Loading...</div>;
+  if (!tournament || grid.length === 0) return <div className="container" style={{ padding: '2rem', textAlign: 'center' }}>Loading Crossword Arena...</div>;
+
+  const activeClueObj = activeWord ? clues[activeWord.orientation]?.find(w => w.position === activeWord.position) : null;
+  const isPracticeMode = id.startsWith('practice-');
+  const formatElapsed = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
   return (
     <div 
@@ -327,38 +374,72 @@ const CrosswordArena = () => {
       onPaste={e => e.preventDefault()}
       onContextMenu={e => e.preventDefault()}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
-        <h1 style={{ fontSize: '1.75rem' }}>{tournament.name}</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: 'var(--bg-secondary)', padding: '0.4rem 0.8rem', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Zoom:</span>
-          <Button onClick={handleZoomOut} variant="secondary" style={{ padding: '0.2rem 0.6rem', fontSize: '1rem', minWidth: '32px' }} title="Zoom Out">−</Button>
-          <span style={{ fontSize: '0.85rem', minWidth: '42px', textAlign: 'center', fontWeight: 'bold' }}>{cellSize}px</span>
-          <Button onClick={handleZoomIn} variant="secondary" style={{ padding: '0.2rem 0.6rem', fontSize: '1rem', minWidth: '32px' }} title="Zoom In">+</Button>
-          <Button onClick={handleZoomReset} variant="secondary" style={{ padding: '0.2rem 0.6rem', fontSize: '0.8rem' }} title="Fit to Grid">Fit</Button>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <h1 style={{ fontSize: '1.65rem', margin: 0, fontFamily: 'var(--font-display)' }}>{tournament.name}</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          {!isFinished && (
+            <div className="font-mono-numbers" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', backgroundColor: 'var(--surface-2)', padding: '0.4rem 0.85rem', borderRadius: '8px', border: '1px solid var(--border)', fontWeight: '700', fontSize: '0.9rem' }}>
+              <Clock size={15} color="var(--primary-text)" /> {formatElapsed(elapsedSeconds)}
+            </div>
+          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: 'var(--surface-2)', padding: '0.35rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Zoom:</span>
+            <Button onClick={handleZoomOut} variant="secondary" style={{ padding: '0.2rem 0.55rem', fontSize: '1rem', minWidth: '30px' }} title="Zoom Out" aria-label="Zoom out grid">−</Button>
+            <span className="font-mono-numbers" style={{ fontSize: '0.82rem', minWidth: '38px', textAlign: 'center', fontWeight: '700' }}>{cellSize}px</span>
+            <Button onClick={handleZoomIn} variant="secondary" style={{ padding: '0.2rem 0.55rem', fontSize: '1rem', minWidth: '30px' }} title="Zoom In" aria-label="Zoom in grid">+</Button>
+            <Button onClick={handleZoomReset} variant="secondary" style={{ padding: '0.2rem 0.55rem', fontSize: '0.78rem' }} title="Fit to Grid">Fit</Button>
+          </div>
         </div>
       </div>
 
       {isFinished ? (
-        <Card style={{ padding: '3rem', textAlign: 'center', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-          <h2 style={{ fontSize: '2.5rem', color: 'var(--success)', marginBottom: '1rem' }}>Puzzle Finished!</h2>
-          <p style={{ fontSize: '1.2rem', marginBottom: '2rem' }}>You correctly guessed <strong>{finalScoreWords} words</strong> in <strong>{finalTime} seconds</strong>.</p>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem' }}>
+        <Card style={{ padding: '2.5rem 1.5rem', textAlign: 'center', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', maxWidth: '560px', margin: '1rem auto', width: '100%' }}>
+          <h2 style={{ fontSize: '2rem', color: 'var(--success)', marginBottom: '0.75rem', fontFamily: 'var(--font-display)' }}>Puzzle Finished!</h2>
+          <p style={{ fontSize: '1.1rem', marginBottom: '1.75rem', color: 'var(--text-secondary)' }}>
+            You solved <strong style={{ color: 'var(--text-primary)' }}>{finalScoreWords} of {clues.across.length + clues.down.length} words</strong> in <strong style={{ color: 'var(--text-primary)' }}>{finalTime}s</strong>.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
             <Button onClick={() => navigate('/dashboard')} variant="secondary">Back to Dashboard</Button>
-            <Button onClick={() => navigate(`/leaderboard/${id}`)}>View Leaderboard</Button>
+            {isPracticeMode ? (
+              <Button onClick={() => window.location.reload()}>Play Again</Button>
+            ) : (
+              <Button onClick={() => navigate(`/leaderboard/${id}`)}>View Leaderboard</Button>
+            )}
           </div>
         </Card>
       ) : (
-        <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <Card style={{ flex: '2 1 600px', padding: '1.5rem', minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <Card style={{ flex: '2 1 560px', padding: '1.15rem', minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            {activeClueObj && (
+              <div
+                aria-live="polite"
+                style={{
+                  padding: '0.65rem 0.9rem',
+                  borderRadius: '8px',
+                  background: 'var(--primary-glow)',
+                  border: '1px solid var(--border-focus)',
+                  fontSize: '0.88rem',
+                  color: 'var(--text-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem'
+                }}
+              >
+                <span style={{ fontWeight: '800', color: 'var(--primary-text)', textTransform: 'uppercase', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+                  {activeClueObj.position} {activeWord.orientation}:
+                </span>
+                <span>{activeClueObj.clue}</span>
+              </div>
+            )}
             <div 
               style={{ 
                 width: '100%', 
-                maxHeight: '72vh', 
+                maxHeight: '68vh', 
                 overflow: 'auto', 
-                backgroundColor: 'rgba(0, 0, 0, 0.2)', 
+                backgroundColor: 'var(--surface-2)', 
                 borderRadius: '8px', 
-                padding: '1.5rem',
-                border: '1px solid var(--glass-border)',
+                padding: '1rem',
+                border: '1px solid var(--border)',
                 display: 'flex'
               }}
             >
@@ -416,6 +497,7 @@ const CrosswordArena = () => {
                         )}
                         <input
                           ref={el => inputRefs.current[`${r},${c}`] = el}
+                          aria-label={`Row ${r + 1}, Column ${c + 1}${num ? `, Clue ${num}` : ''}`}
                           value={userInputs[`${r},${c}`] || ''}
                           onChange={(e) => handleChange(e, r, c)}
                           onKeyDown={(e) => handleKeyDown(e, r, c)}
@@ -428,7 +510,7 @@ const CrosswordArena = () => {
                             background: 'transparent',
                             border: 'none',
                             textAlign: 'center',
-                            fontSize: `${Math.max(11, Math.round(cellSize * 0.48))}px`,
+                            fontSize: `${Math.max(16, Math.round(cellSize * 0.48))}px`,
                             fontWeight: 'bold',
                             color: '#000',
                             textTransform: 'uppercase',
@@ -437,7 +519,6 @@ const CrosswordArena = () => {
                             cursor: 'pointer',
                             caretColor: 'transparent'
                           }}
-                          maxLength={1}
                         />
                       </div>
                     );
@@ -451,59 +532,73 @@ const CrosswordArena = () => {
           </Card>
           
           <div style={{ flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: '280px' }}>
-            <Card style={{ padding: '1.5rem', maxHeight: '36vh', overflowY: 'auto' }}>
-              <h3 style={{ fontSize: '1.2rem', marginBottom: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem' }}>Across</h3>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <Card style={{ padding: '1.25rem', maxHeight: '36vh', overflowY: 'auto' }}>
+              <h2 style={{ fontSize: '1.15rem', marginBottom: '0.75rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>Across</h2>
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                 {clues.across.map(c => {
                   const isActive = activeWord?.orientation === 'across' && activeWord?.position === c.position;
                   return (
-                    <li 
-                      key={c.position}
-                      onClick={() => handleClueClick('across', c.position)}
-                      style={{ 
-                        padding: '0.5rem', 
-                        backgroundColor: isActive ? 'rgba(34, 197, 94, 0.2)' : 'transparent',
-                        borderRadius: '4px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        gap: '0.5rem'
-                      }}
-                    >
-                      <strong style={{ minWidth: '24px' }}>{c.position}.</strong>
-                      <span>{c.clue}</span>
+                    <li key={c.position}>
+                      <button
+                        type="button"
+                        onClick={() => handleClueClick('across', c.position)}
+                        style={{ 
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '0.5rem', 
+                          backgroundColor: isActive ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
+                          border: isActive ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
+                          borderRadius: '6px',
+                          color: 'var(--text-primary)',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          gap: '0.5rem',
+                          fontSize: '0.9rem'
+                        }}
+                      >
+                        <strong style={{ minWidth: '24px' }}>{c.position}.</strong>
+                        <span>{c.clue}</span>
+                      </button>
                     </li>
-                  )
+                  );
                 })}
               </ul>
             </Card>
             
-            <Card style={{ padding: '1.5rem', maxHeight: '36vh', overflowY: 'auto' }}>
-              <h3 style={{ fontSize: '1.2rem', marginBottom: '1rem', borderBottom: '1px solid var(--glass-border)', paddingBottom: '0.5rem' }}>Down</h3>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <Card style={{ padding: '1.25rem', maxHeight: '36vh', overflowY: 'auto' }}>
+              <h2 style={{ fontSize: '1.15rem', marginBottom: '0.75rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>Down</h2>
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                 {clues.down.map(c => {
                   const isActive = activeWord?.orientation === 'down' && activeWord?.position === c.position;
                   return (
-                    <li 
-                      key={c.position}
-                      onClick={() => handleClueClick('down', c.position)}
-                      style={{ 
-                        padding: '0.5rem', 
-                        backgroundColor: isActive ? 'rgba(34, 197, 94, 0.2)' : 'transparent',
-                        borderRadius: '4px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        gap: '0.5rem'
-                      }}
-                    >
-                      <strong style={{ minWidth: '24px' }}>{c.position}.</strong>
-                      <span>{c.clue}</span>
+                    <li key={c.position}>
+                      <button
+                        type="button"
+                        onClick={() => handleClueClick('down', c.position)}
+                        style={{ 
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '0.5rem', 
+                          backgroundColor: isActive ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
+                          border: isActive ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
+                          borderRadius: '6px',
+                          color: 'var(--text-primary)',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          gap: '0.5rem',
+                          fontSize: '0.9rem'
+                        }}
+                      >
+                        <strong style={{ minWidth: '24px' }}>{c.position}.</strong>
+                        <span>{c.clue}</span>
+                      </button>
                     </li>
-                  )
+                  );
                 })}
               </ul>
             </Card>
             
-            <Button onClick={handleSubmit} style={{ width: '100%', padding: '1rem', fontSize: '1.1rem' }}>
+            <Button onClick={() => handleSubmit(false)} style={{ width: '100%', padding: '1rem', fontSize: '1.05rem' }}>
               Submit Puzzle
             </Button>
           </div>
@@ -516,7 +611,7 @@ const CrosswordArena = () => {
         onClose={() => setPendingSubmitModal(null)}
         onConfirm={() => {
           setPendingSubmitModal(null);
-          handleFinish(true);
+          handleSubmit(true);
         }}
         title="Submit Incomplete Crossword?"
         message={pendingSubmitModal?.message}

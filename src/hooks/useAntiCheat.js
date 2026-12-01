@@ -1,19 +1,23 @@
 import { useEffect, useState, useRef } from 'react';
 
-// In-built themed modal overlay for anti-cheat warnings (replaces browser alert popups)
+// In-built themed alertdialog overlay for anti-cheat warnings
 const showThemedAntiCheatAlert = ({ title, message, isFinal, onAcknowledge }) => {
   const existing = document.getElementById('omni-anticheat-modal');
   if (existing) existing.remove();
 
   const backdrop = document.createElement('div');
   backdrop.id = 'omni-anticheat-modal';
+  backdrop.setAttribute('role', 'alertdialog');
+  backdrop.setAttribute('aria-modal', 'true');
+  backdrop.setAttribute('aria-labelledby', 'omni-anticheat-title');
+  backdrop.setAttribute('aria-describedby', 'omni-anticheat-desc');
   Object.assign(backdrop.style, {
     position: 'fixed',
     top: '0',
     left: '0',
     right: '0',
     bottom: '0',
-    backgroundColor: 'rgba(0, 0, 0, 0.78)',
+    backgroundColor: 'var(--overlay-bg, rgba(0, 0, 0, 0.78))',
     backdropFilter: 'blur(8px)',
     zIndex: '999999',
     display: 'flex',
@@ -30,38 +34,44 @@ const showThemedAntiCheatAlert = ({ title, message, isFinal, onAcknowledge }) =>
     padding: '2rem 1.75rem',
     borderRadius: '16px',
     border: '1.5px solid var(--danger)',
-    boxShadow: '0 25px 50px -12px rgba(239, 68, 68, 0.25)',
+    boxShadow: 'var(--shadow-lg, 0 25px 50px -12px rgba(239, 68, 68, 0.25))',
     background: 'var(--surface)',
     textAlign: 'center',
     color: 'var(--text-primary)',
-    fontFamily: 'var(--font-sans)'
+    fontFamily: 'var(--font-main, system-ui, sans-serif)'
   });
 
   const iconCircle = document.createElement('div');
-  iconCircle.innerHTML = '⚠️';
+  iconCircle.textContent = '!';
+  iconCircle.setAttribute('aria-hidden', 'true');
   Object.assign(iconCircle.style, {
-    fontSize: '2rem',
+    fontSize: '1.6rem',
+    fontWeight: '800',
+    color: 'var(--danger)',
     width: '56px',
     height: '56px',
     borderRadius: '14px',
-    background: 'rgba(239, 68, 68, 0.15)',
-    border: '1px solid rgba(239, 68, 68, 0.3)',
+    background: 'var(--danger-bg, rgba(244, 63, 94, 0.14))',
+    border: '1px solid var(--danger-border, rgba(244, 63, 94, 0.35))',
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: '1.25rem'
   });
 
-  const h3 = document.createElement('h3');
-  h3.textContent = title;
-  Object.assign(h3.style, {
+  const h2 = document.createElement('h2');
+  h2.id = 'omni-anticheat-title';
+  h2.textContent = title;
+  Object.assign(h2.style, {
     fontSize: '1.35rem',
     fontWeight: '700',
     color: 'var(--text-primary)',
-    margin: '0 0 0.65rem 0'
+    margin: '0 0 0.65rem 0',
+    fontFamily: 'var(--font-display, inherit)'
   });
 
   const p = document.createElement('p');
+  p.id = 'omni-anticheat-desc';
   p.textContent = message;
   Object.assign(p.style, {
     fontSize: '0.925rem',
@@ -71,19 +81,20 @@ const showThemedAntiCheatAlert = ({ title, message, isFinal, onAcknowledge }) =>
   });
 
   const btn = document.createElement('button');
-  btn.textContent = isFinal ? 'Auto-Submit Now' : 'I Understand & Return to Match';
+  btn.type = 'button';
+  btn.textContent = isFinal ? 'View Result' : 'I Understand & Return to Match';
   Object.assign(btn.style, {
-    background: isFinal ? 'var(--danger)' : 'var(--primary)',
+    background: isFinal ? 'var(--danger)' : 'var(--primary-solid, var(--primary))',
     color: '#ffffff',
     border: 'none',
     borderRadius: '10px',
     padding: '0.85rem 1.5rem',
-    fontWeight: 'bold',
+    fontWeight: '700',
     fontSize: '0.95rem',
     cursor: 'pointer',
     width: '100%',
-    transition: 'all 0.15s ease',
-    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)'
+    transition: 'opacity 0.15s ease',
+    boxShadow: 'var(--shadow-sm, 0 4px 12px rgba(0, 0, 0, 0.15))'
   });
 
   btn.onclick = () => {
@@ -92,32 +103,28 @@ const showThemedAntiCheatAlert = ({ title, message, isFinal, onAcknowledge }) =>
   };
 
   card.appendChild(iconCircle);
-  card.appendChild(h3);
+  card.appendChild(h2);
   card.appendChild(p);
   card.appendChild(btn);
   backdrop.appendChild(card);
   document.body.appendChild(backdrop);
+  btn.focus();
 };
 
 export const useAntiCheat = (onViolation, isPractice) => {
   const [strikes, setStrikes] = useState(0);
   const callbackRef = useRef(onViolation);
+  const hasAutoSubmittedRef = useRef(false);
 
   useEffect(() => {
     callbackRef.current = onViolation;
   }, [onViolation]);
 
   useEffect(() => {
-    if (isPractice) return;
+    if (isPractice) return undefined;
 
     let isProcessingViolation = false;
     let lastViolationTime = 0;
-
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        handleViolation('You left the tab or minimized the window.');
-      }
-    };
 
     const handleBlur = () => {
       if (isProcessingViolation) return;
@@ -125,37 +132,47 @@ export const useAntiCheat = (onViolation, isPractice) => {
       handleViolation('You clicked outside the tournament window.');
     };
 
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        handleViolation('You left the tab or minimized the window.');
+      }
+    };
+
     const handleViolation = (reason) => {
       const now = Date.now();
       if (isProcessingViolation || now - lastViolationTime < 2500) return;
-      
+
       isProcessingViolation = true;
       lastViolationTime = now;
 
       setStrikes(prev => {
         const newStrikes = prev + 1;
-        
         window.removeEventListener('blur', handleBlur);
 
         if (newStrikes >= 3) {
+          // Immediately trigger auto-submit so closing/modifying the modal cannot dodge Strike 3
+          if (!hasAutoSubmittedRef.current) {
+            hasAutoSubmittedRef.current = true;
+            if (callbackRef.current) callbackRef.current();
+          }
           showThemedAntiCheatAlert({
             title: 'Anti-Cheat Violation (3/3)',
-            message: `${reason} Maximum strikes reached. Your tournament attempt is being auto-submitted.`,
+            message: `${reason} Maximum strikes reached. Your tournament attempt has been automatically submitted.`,
             isFinal: true,
             onAcknowledge: () => {
-              if (callbackRef.current) callbackRef.current();
+              isProcessingViolation = false;
             }
           });
         } else {
           showThemedAntiCheatAlert({
             title: `Anti-Cheat Warning (${newStrikes}/3)`,
-            message: `${reason} If you accumulate 3 strikes, your test will be terminated and auto-submitted.`,
+            message: `${reason} Accumulating 3 strikes will terminate and submit your test automatically.`,
             isFinal: false,
             onAcknowledge: () => {
               setTimeout(() => {
                 isProcessingViolation = false;
                 window.addEventListener('blur', handleBlur);
-              }, 1000);
+              }, 800);
             }
           });
         }
@@ -163,10 +180,7 @@ export const useAntiCheat = (onViolation, isPractice) => {
       });
     };
 
-    const isMobile = typeof navigator !== 'undefined' && (
-      /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-      (navigator.maxTouchPoints && navigator.maxTouchPoints > 2)
-    );
+    const isMobile = typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     if (!isMobile) {

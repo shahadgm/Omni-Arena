@@ -1,15 +1,81 @@
 import * as topojson from 'topojson-client';
 import { geoMercator, geoNaturalEarth1, geoPath } from 'd3-geo';
-import indiaTopo from '../data/maps/maps_india.js';
-import worldTopo from '../data/maps/maps_world.js';
-import physTopo from '../data/maps/maps_phys.js';
-import { INDIAN_CITIES } from '../data/maps/indian_cities_data.js';
-import { INDIAN_TOURIST_PLACES } from '../data/maps/indian_tourist_places_data.js';
 
-// Cache GeoJSON feature collections
+// Cache GeoJSON feature collections & dynamic point lists
 let cachedIndiaFeatures = null;
 let cachedWorldFeatures = null;
 let cachedPhysFeatures = null;
+let cachedIndianCities = null;
+let cachedIndianTouristPlaces = null;
+
+const pendingPackLoads = {};
+
+async function loadIndiaFeatures() {
+  if (cachedIndiaFeatures) return cachedIndiaFeatures;
+  if (!pendingPackLoads.india) {
+    pendingPackLoads.india = import('../data/maps/maps_india.js').then((mod) => {
+      const topo = mod.default || mod;
+      cachedIndiaFeatures = topojson.feature(topo, topo.objects.f).features.map((f, i) => ({
+        ...f,
+        id: `india-${i}`
+      }));
+      return cachedIndiaFeatures;
+    });
+  }
+  return pendingPackLoads.india;
+}
+
+async function loadWorldFeatures() {
+  if (cachedWorldFeatures) return cachedWorldFeatures;
+  if (!pendingPackLoads.world) {
+    pendingPackLoads.world = import('../data/maps/maps_world.js').then((mod) => {
+      const topo = mod.default || mod;
+      cachedWorldFeatures = topojson.feature(topo, topo.objects.f).features.map((f, i) => ({
+        ...f,
+        id: `world-${i}`
+      }));
+      return cachedWorldFeatures;
+    });
+  }
+  return pendingPackLoads.world;
+}
+
+async function loadPhysFeatures() {
+  if (cachedPhysFeatures) return cachedPhysFeatures;
+  if (!pendingPackLoads.phys) {
+    pendingPackLoads.phys = import('../data/maps/maps_phys.js').then((mod) => {
+      const topo = mod.default || mod;
+      cachedPhysFeatures = topojson.feature(topo, topo.objects.f).features.map((f, i) => ({
+        ...f,
+        id: `phys-${i}`
+      }));
+      return cachedPhysFeatures;
+    });
+  }
+  return pendingPackLoads.phys;
+}
+
+async function loadIndianCities() {
+  if (cachedIndianCities) return cachedIndianCities;
+  if (!pendingPackLoads.cities) {
+    pendingPackLoads.cities = import('../data/maps/indian_cities_data.js').then((mod) => {
+      cachedIndianCities = mod.INDIAN_CITIES || [];
+      return cachedIndianCities;
+    });
+  }
+  return pendingPackLoads.cities;
+}
+
+async function loadIndianTouristPlaces() {
+  if (cachedIndianTouristPlaces) return cachedIndianTouristPlaces;
+  if (!pendingPackLoads.tourist) {
+    pendingPackLoads.tourist = import('../data/maps/indian_tourist_places_data.js').then((mod) => {
+      cachedIndianTouristPlaces = mod.INDIAN_TOURIST_PLACES || [];
+      return cachedIndianTouristPlaces;
+    });
+  }
+  return pendingPackLoads.tourist;
+}
 
 export const CATEGORY_DEFINITIONS = [
   {
@@ -147,33 +213,68 @@ export function getCategoryDefinition(catId) {
   );
 }
 
+export async function ensureMapPackLoaded(catId) {
+  const cat = getCategoryDefinition(catId);
+  if (cat.pack === 'india') {
+    await loadIndiaFeatures();
+  } else if (cat.pack === 'india-cities') {
+    await Promise.all([loadIndiaFeatures(), loadIndianCities()]);
+  } else if (cat.pack === 'india-tourist') {
+    await Promise.all([loadIndiaFeatures(), loadIndianTouristPlaces()]);
+  } else if (cat.pack === 'world') {
+    await loadWorldFeatures();
+  } else {
+    await Promise.all([loadWorldFeatures(), loadPhysFeatures()]);
+  }
+}
+
+export async function loadMapData(catId) {
+  await ensureMapPackLoaded(catId);
+  return getMapData(catId);
+}
+
+export async function loadRandomQuestionsForCategory(catId, count = 10) {
+  await ensureMapPackLoaded(catId);
+  return getRandomQuestionsForCategory(catId, count);
+}
+
+export async function detectIndiaCategoryFromLocations(locs = []) {
+  const [cities, touristPlaces] = await Promise.all([
+    loadIndianCities(),
+    loadIndianTouristPlaces()
+  ]);
+  const isCities = locs.some(l =>
+    cities.some(c => c.name.toLowerCase() === (l.name || l.prompt || '').toLowerCase())
+  );
+  if (isCities) return 'india-cities';
+  const isTourist = locs.some(l =>
+    touristPlaces.some(tp => tp.name.toLowerCase() === (l.name || l.prompt || '').toLowerCase())
+  );
+  return isTourist ? 'india-tourist' : 'india-states';
+}
+
 export function getMapData(catId) {
   const cat = getCategoryDefinition(catId);
+  const indiaFeatures = cachedIndiaFeatures || [];
+  const worldFeatures = cachedWorldFeatures || [];
+  const physFeatures = cachedPhysFeatures || [];
+  const cities = cachedIndianCities || [];
+  const touristPlaces = cachedIndianTouristPlaces || [];
 
-  // 1. Ensure India base outline is loaded
-  if (!cachedIndiaFeatures) {
-    const topo = indiaTopo.default || indiaTopo;
-    cachedIndiaFeatures = topojson.feature(topo, topo.objects.f).features.map((f, i) => ({
-      ...f,
-      id: `india-${i}`
-    }));
-  }
-
-  // 2. India States and Union Territories (Polygon regions)
+  // 1. India States and Union Territories (Polygon regions)
   if (cat.pack === 'india') {
     const width = 540;
     const height = 580;
-    const projection = geoMercator().fitExtent(
-      [[20, 20], [width - 20, height - 20]],
-      { type: 'FeatureCollection', features: cachedIndiaFeatures }
-    );
+    const projection = indiaFeatures.length > 0
+      ? geoMercator().fitExtent([[20, 20], [width - 20, height - 20]], { type: 'FeatureCollection', features: indiaFeatures })
+      : geoMercator();
     const pathGen = geoPath(projection);
 
     return {
       def: cat,
       kind: 'india',
-      base: cachedIndiaFeatures,
-      targets: cachedIndiaFeatures,
+      base: indiaFeatures,
+      targets: indiaFeatures,
       width,
       height,
       projection,
@@ -181,17 +282,16 @@ export function getMapData(catId) {
     };
   }
 
-  // 3. India: 60+ Major Cities (Point targets on India map)
+  // 2. India: 60+ Major Cities (Point targets on India map)
   if (cat.pack === 'india-cities') {
     const width = 540;
     const height = 580;
-    const projection = geoMercator().fitExtent(
-      [[20, 20], [width - 20, height - 20]],
-      { type: 'FeatureCollection', features: cachedIndiaFeatures }
-    );
+    const projection = indiaFeatures.length > 0
+      ? geoMercator().fitExtent([[20, 20], [width - 20, height - 20]], { type: 'FeatureCollection', features: indiaFeatures })
+      : geoMercator();
     const pathGen = geoPath(projection);
 
-    const cityTargets = INDIAN_CITIES.map(c => ({
+    const cityTargets = cities.map(c => ({
       type: 'Feature',
       id: c.id,
       geometry: {
@@ -208,7 +308,7 @@ export function getMapData(catId) {
       def: cat,
       kind: 'india-points',
       subType: 'cities',
-      base: cachedIndiaFeatures,
+      base: indiaFeatures,
       targets: cityTargets,
       width,
       height,
@@ -217,17 +317,16 @@ export function getMapData(catId) {
     };
   }
 
-  // 4. India: 60 Famous Tourist Places (Point targets on India map)
+  // 3. India: 60 Famous Tourist Places (Point targets on India map)
   if (cat.pack === 'india-tourist') {
     const width = 540;
     const height = 580;
-    const projection = geoMercator().fitExtent(
-      [[20, 20], [width - 20, height - 20]],
-      { type: 'FeatureCollection', features: cachedIndiaFeatures }
-    );
+    const projection = indiaFeatures.length > 0
+      ? geoMercator().fitExtent([[20, 20], [width - 20, height - 20]], { type: 'FeatureCollection', features: indiaFeatures })
+      : geoMercator();
     const pathGen = geoPath(projection);
 
-    const touristTargets = INDIAN_TOURIST_PLACES.map(t => ({
+    const touristTargets = touristPlaces.map(t => ({
       type: 'Feature',
       id: t.id,
       geometry: {
@@ -244,7 +343,7 @@ export function getMapData(catId) {
       def: cat,
       kind: 'india-points',
       subType: 'tourist',
-      base: cachedIndiaFeatures,
+      base: indiaFeatures,
       targets: touristTargets,
       width,
       height,
@@ -253,15 +352,7 @@ export function getMapData(catId) {
     };
   }
 
-  // 5. World countries
-  if (!cachedWorldFeatures) {
-    const topo = worldTopo.default || worldTopo;
-    cachedWorldFeatures = topojson.feature(topo, topo.objects.f).features.map((f, i) => ({
-      ...f,
-      id: `world-${i}`
-    }));
-  }
-
+  // 4. World countries
   if (cat.pack === 'world') {
     const width = 960;
     const height = 500;
@@ -274,8 +365,8 @@ export function getMapData(catId) {
     return {
       def: cat,
       kind: 'world',
-      base: cachedWorldFeatures,
-      targets: cachedWorldFeatures,
+      base: worldFeatures,
+      targets: worldFeatures,
       width,
       height,
       projection,
@@ -283,16 +374,8 @@ export function getMapData(catId) {
     };
   }
 
-  // 6. Physical categories: mountains, water, deserts, grasslands, plateaus
-  if (!cachedPhysFeatures) {
-    const topo = physTopo.default || physTopo;
-    cachedPhysFeatures = topojson.feature(topo, topo.objects.f).features.map((f, i) => ({
-      ...f,
-      id: `phys-${i}`
-    }));
-  }
-
-  const physicalTargets = cachedPhysFeatures.filter(f => f.properties.pack === cat.pack);
+  // 5. Physical categories: mountains, water, deserts, grasslands, plateaus
+  const physicalTargets = physFeatures.filter(f => f.properties.pack === cat.pack);
   const width = 960;
   const height = 500;
   const projection = geoNaturalEarth1().fitExtent(
@@ -304,7 +387,7 @@ export function getMapData(catId) {
   return {
     def: cat,
     kind: 'phys',
-    base: cachedWorldFeatures,
+    base: worldFeatures,
     targets: physicalTargets,
     width,
     height,

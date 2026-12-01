@@ -1,8 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import soundEngine from '../../utils/soundEffects';
 
 const MatchCountdown = ({ title = "Get Ready", subtitle = "Position your hands", onReady }) => {
   const [step, setStep] = useState(3); // 3, 2, 1, 0 (START)
+  const onReadyRef = useRef(onReady);
+
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  }, [onReady]);
 
   useEffect(() => {
     soundEngine.playCountdownTick();
@@ -23,17 +28,22 @@ const MatchCountdown = ({ title = "Get Ready", subtitle = "Position your hands",
     }, 2400);
 
     const timer4 = setTimeout(() => {
-      onReady();
+      if (onReadyRef.current) onReadyRef.current();
     }, 3000);
+
+    const triggerSkip = () => {
+      clearTimeout(timer1);
+      clearTimeout(timer2);
+      clearTimeout(timer3);
+      clearTimeout(timer4);
+      soundEngine.playCountdownGo();
+      if (onReadyRef.current) onReadyRef.current();
+    };
 
     const handleKey = (e) => {
       if (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') {
-        clearTimeout(timer1);
-        clearTimeout(timer2);
-        clearTimeout(timer3);
-        clearTimeout(timer4);
-        soundEngine.playCountdownGo();
-        onReady();
+        e.preventDefault();
+        triggerSkip();
       }
     };
 
@@ -45,21 +55,31 @@ const MatchCountdown = ({ title = "Get Ready", subtitle = "Position your hands",
       clearTimeout(timer4);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [onReady]);
+  }, []);
+
+  const handleSkipClick = () => {
+    soundEngine.playCountdownGo();
+    if (onReadyRef.current) onReadyRef.current();
+  };
 
   return (
     <div
+      role="status"
+      aria-live="polite"
+      aria-label={`${title}: ${step === 0 ? 'Start' : step}`}
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.88)',
+        backgroundColor: 'rgba(9, 9, 18, 0.9)',
         backdropFilter: 'blur(12px)',
         zIndex: 99999,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        color: 'white',
+        color: '#F8FAFC',
+        padding: '1.5rem',
+        textAlign: 'center',
         userSelect: 'none',
         animation: 'fadeIn 0.2s ease-out'
       }}
@@ -73,7 +93,7 @@ const MatchCountdown = ({ title = "Get Ready", subtitle = "Position your hands",
         }
       `}</style>
 
-      <div style={{ fontSize: '1.1rem', letterSpacing: '4px', textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
+      <div style={{ fontSize: '1rem', letterSpacing: '0.2em', textTransform: 'uppercase', color: '#CBD5E1', marginBottom: '0.75rem', fontWeight: '700' }}>
         {title}
       </div>
 
@@ -81,21 +101,38 @@ const MatchCountdown = ({ title = "Get Ready", subtitle = "Position your hands",
         key={`count-${step}`}
         style={{
           fontSize: step === 0 ? 'clamp(3rem, 9vw, 5.5rem)' : 'clamp(5rem, 15vw, 9rem)',
-          fontWeight: '900',
+          fontWeight: '800',
           fontFamily: 'var(--font-display)',
           lineHeight: 1,
-          background: step === 0 ? 'linear-gradient(135deg, #10b981, #06b6d4)' : 'linear-gradient(135deg, #a855f7, #6366f1)',
+          background: step === 0 ? 'linear-gradient(135deg, #34D399, #22D3EE)' : 'linear-gradient(135deg, #A5B4FC, #6366F1)',
           WebkitBackgroundClip: 'text',
           WebkitTextFillColor: 'transparent',
-          filter: 'drop-shadow(0 0 35px rgba(99, 102, 241, 0.45))',
+          filter: 'drop-shadow(0 0 28px rgba(99, 102, 241, 0.35))',
           animation: 'omniCountPulse 0.75s cubic-bezier(0.2, 0.9, 0.3, 1) forwards'
         }}
       >
         {step === 0 ? 'START!' : step}
       </div>
 
-      <div style={{ fontSize: '0.95rem', color: 'var(--text-tertiary)', marginTop: '2rem' }}>
-        {subtitle} · <span style={{ color: 'var(--primary)', cursor: 'pointer', textDecoration: 'underline' }} onClick={onReady}>Press Space to Skip</span>
+      <div style={{ fontSize: '0.95rem', color: '#CBD5E1', marginTop: '2rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+        <span>{subtitle}</span>
+        <span aria-hidden="true">·</span>
+        <button
+          type="button"
+          onClick={handleSkipClick}
+          style={{
+            background: 'rgba(99, 102, 241, 0.2)',
+            border: '1px solid rgba(165, 180, 252, 0.4)',
+            borderRadius: '6px',
+            color: '#E0E7FF',
+            fontSize: '0.85rem',
+            fontWeight: '600',
+            padding: '0.25rem 0.65rem',
+            cursor: 'pointer'
+          }}
+        >
+          Skip Countdown (Space)
+        </button>
       </div>
     </div>
   );

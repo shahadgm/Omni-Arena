@@ -30,9 +30,21 @@ const ROUTE_METADATA = {
     title: 'Community Feedback & Feature Requests — Omni Arena',
     description: 'Share suggestions, report bugs, and vote on upcoming features for Omni Arena educational and esports competitions.'
   },
+  '/leaderboard': {
+    title: 'Leaderboards & Rankings — Omni Arena',
+    description: 'Browse live standings, practice high scores, and medal rankings across all Omni Arena tournaments and disciplines.'
+  },
   '/tournament/create': {
-    title: 'Host New Tournament (PIN Access) — Omni Arena',
-    description: 'Create private or public competition rooms with instant PIN codes, custom question sets, and live Olympic podiums on Omni Arena.'
+    title: 'Host New Tournament (Code Access) — Omni Arena',
+    description: 'Create private or public competition rooms with access codes, custom question sets, and live Olympic podiums on Omni Arena.'
+  },
+  '/admin': {
+    title: 'Admin Login — Omni Arena',
+    description: 'Administrator authentication gate for Omni Arena.'
+  },
+  '/admin/login': {
+    title: 'Admin Login — Omni Arena',
+    description: 'Administrator authentication gate for Omni Arena.'
   },
   '/admin/dashboard': {
     title: 'Organizer Management Portal — Omni Arena',
@@ -41,8 +53,8 @@ const ROUTE_METADATA = {
 };
 
 /**
- * RouteSEO automatically syncs document.title, canonical URL, description meta tag,
- * and Open Graph / Twitter Card tags as users and search crawlers navigate routes in the SPA.
+ * RouteSEO automatically syncs document.title, canonical URL, robots directives,
+ * description meta tag, and Open Graph / Twitter Card tags across SPA navigation.
  */
 export default function RouteSEO() {
   const location = useLocation();
@@ -62,10 +74,39 @@ export default function RouteSEO() {
           title: 'Tournament Leaderboard & Podium — Omni Arena',
           description: 'Real-time standings, fastest finish times, accuracy rankings, and medal winners on Omni Arena.'
         };
+      } else if (pathname.startsWith('/tournament/edit') || pathname.startsWith('/admin/tournament')) {
+        meta = {
+          title: 'Edit Tournament — Omni Arena',
+          description: 'Manage tournament schedule, format, and question sets on Omni Arena.'
+        };
       } else {
-        meta = ROUTE_METADATA['/'];
+        meta = {
+          title: 'Page Not Found — Omni Arena',
+          description: 'The requested page could not be found on Omni Arena.'
+        };
       }
     }
+
+    const isNoIndex =
+      pathname.startsWith('/admin') ||
+      pathname.startsWith('/tournament/') ||
+      pathname === '/history' ||
+      (pathname.startsWith('/arena/') && !pathname.startsWith('/arena/practice-')) ||
+      (!ROUTE_METADATA[pathname] && !pathname.startsWith('/arena/') && !pathname.startsWith('/leaderboard'));
+
+    const robotsValue = isNoIndex
+      ? 'noindex, nofollow'
+      : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+
+    ['robots', 'googlebot'].forEach((name) => {
+      let tag = document.querySelector(`meta[name="${name}"]`);
+      if (!tag) {
+        tag = document.createElement('meta');
+        tag.name = name;
+        document.head.appendChild(tag);
+      }
+      tag.setAttribute('content', robotsValue);
+    });
 
     if (meta?.title) {
       document.title = meta.title;

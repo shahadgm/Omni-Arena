@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { validateSudokuGrid } from '../../utils/puzzleGenerators';
 
-const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, title = "Sudoku Tournament" }) => {
+const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange, title = "Sudoku Tournament" }) => {
   // 9x9 user grid
   const [userGrid, setUserGrid] = useState(null);
   const [initialGrid, setInitialGrid] = useState(null);
@@ -34,6 +34,12 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, title = "Sudok
   const [showVictoryModal, setShowVictoryModal] = useState(false);
 
   const hasSubmittedRef = useRef(false);
+
+  useEffect(() => {
+    if (onPauseChange) {
+      onPauseChange(showCountdown || showVictoryModal);
+    }
+  }, [showCountdown, showVictoryModal, onPauseChange]);
 
   // Initialize or re-initialize board on puzzle change
   useEffect(() => {
@@ -147,8 +153,8 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, title = "Sudok
     if (newVal !== null) {
       soundEngine.playPlaceDigit();
 
-      // Check if this placement completed all 9 of this digit
-      if ((digitCounts[num] || 0) + 1 === 9) {
+      // Check if this placement completed all 9 of this digit without conflicts
+      if ((digitCounts[num] || 0) + 1 === 9 && !currentValidation.conflicts?.[r]?.[c]) {
         soundEngine.playBoxComplete();
       }
 
@@ -608,9 +614,9 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, title = "Sudok
         {/* ========================================================= */}
         {/* Numpad & Controls: 9 Themed Digit Keys + Notes Mode */}
         {/* ========================================================= */}
-        <div style={{ marginTop: '1.5rem', width: '100%', maxWidth: '480px' }}>
+        <div style={{ marginTop: '1.25rem', width: '100%', maxWidth: '480px' }}>
           {/* Notes Mode & Erase & Undo Header Row */}
-          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
             <button
               type="button"
               onClick={() => {
@@ -880,7 +886,15 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, title = "Sudok
       {/* 5. Victory & Share Card Modal */}
       <ShareCardModal
         isOpen={showVictoryModal}
-        onClose={() => setShowVictoryModal(false)}
+        onClose={() => {
+          setShowVictoryModal(false);
+          onSolve({
+            points: 100,
+            accuracy: 100,
+            isComplete: true,
+            timeElapsed
+          });
+        }}
         gameTitle={`${title} [${puzzle.difficulty || 'Classic'}]`}
         timeElapsed={timeElapsed}
         accuracy={100}

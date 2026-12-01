@@ -1,35 +1,55 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { dbService } from '../services/db';
 import { generateNonogram, generateShikaku, generateSudoku, solveSudoku, generateClues } from '../utils/puzzleGenerators';
-import NonogramBoard from '../components/puzzles/NonogramBoard';
-import ShikakuBoard from '../components/puzzles/ShikakuBoard';
-import SudokuBoard from '../components/puzzles/SudokuBoard';
 import Card from '../components/ui/Card';
-import { Trophy } from 'lucide-react';
+import Button from '../components/ui/Button';
+import { Trophy, RotateCcw, Home, Award } from 'lucide-react';
 import { useAntiCheat } from '../hooks/useAntiCheat';
+
+const NonogramBoard = lazy(() => import('../components/puzzles/NonogramBoard'));
+const ShikakuBoard = lazy(() => import('../components/puzzles/ShikakuBoard'));
+const SudokuBoard = lazy(() => import('../components/puzzles/SudokuBoard'));
 
 const MultiPuzzleArena = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const studentId = localStorage.getItem('studentId');
-  
+  const isPractice = id.startsWith('practice-');
+
   const [puzzles, setPuzzles] = useState([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [timeElapsed, setTimeElapsed] = useState(0);
+  const [timerPaused, setTimerPaused] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [puzzleScores, setPuzzleScores] = useState([]);
+  const [finalStats, setFinalStats] = useState(null);
+
+  const solvedIndicesRef = useRef(new Set());
+  const isSubmitting = useRef(false);
 
   useEffect(() => {
-    if (!studentId && !id.startsWith('practice-')) {
+    if (!studentId && !isPractice) {
       navigate('/dashboard');
       return;
     }
 
+    // Reset state cleanly if :id changes
+    setCurrentIdx(0);
+    setTimeElapsed(0);
+    setTimerPaused(false);
+    setCompleted(false);
+    setPuzzleScores([]);
+    setFinalStats(null);
+    solvedIndicesRef.current = new Set();
+    isSubmitting.current = false;
+
+    const parseGridSafe = (val) => (Array.isArray(val) ? val : typeof val === 'string' ? JSON.parse(val) : null);
+
     const initPuzzles = async () => {
       setLoading(true);
-      if (id.startsWith('practice-')) {
-        // Single puzzle for practice
+      if (isPractice) {
         let puz = null;
         let type = '';
         if (id.startsWith('practice-nonogram')) {
@@ -37,7 +57,7 @@ const MultiPuzzleArena = () => {
           puz = generateNonogram(id);
         } else if (id.startsWith('practice-sudoku')) {
           type = 'sudoku';
-          puz = generateSudoku(id);
+          puz = { ...generateSudoku(id), id, isPractice: true };
         } else {
           type = 'shikaku';
           puz = generateShikaku(id);
@@ -50,42 +70,44 @@ const MultiPuzzleArena = () => {
           return;
         }
 
-        // Support new multi-puzzle format or fallback to legacy single-puzzle format
         if (t.puzzles && Array.isArray(t.puzzles) && t.puzzles.length > 0) {
           const loadedPuzzles = t.puzzles.map((pConfig, index) => {
             if (pConfig.type === 'nonogram') {
-              if (pConfig.customGrid) return { type: 'nonogram', data: generateClues(pConfig.customGrid) };
+              const grid = parseGridSafe(pConfig.customGrid);
+              if (grid) return { type: 'nonogram', data: generateClues(grid) };
               return { type: 'nonogram', data: generateNonogram(id + index, pConfig.size) };
             } else if (pConfig.type === 'sudoku') {
-              if (pConfig.customGrid) {
-                const initialGrid = Array.isArray(pConfig.customGrid) ? pConfig.customGrid : JSON.parse(pConfig.customGrid);
+              const initialGrid = parseGridSafe(pConfig.customGrid);
+              if (initialGrid) {
                 const solution = solveSudoku(initialGrid) || initialGrid;
-                return { type: 'sudoku', data: { size: 9, initialGrid, solution, difficulty: pConfig.size || 'medium' } };
+                return { type: 'sudoku', data: { size: 9, initialGrid, solution, difficulty: pConfig.size || 'medium', isPractice: false } };
               }
-              return { type: 'sudoku', data: generateSudoku(id + index, pConfig.size) };
+              return { type: 'sudoku', data: { ...generateSudoku(id + index, pConfig.size), isPractice: false } };
             } else {
-              if (pConfig.customGrid) return { type: 'shikaku', data: { size: pConfig.customGrid.length, grid: pConfig.customGrid } };
+              const grid = parseGridSafe(pConfig.customGrid);
+              if (grid) return { type: 'shikaku', data: { size: grid.length, grid } };
               return { type: 'shikaku', data: generateShikaku(id + index, pConfig.size) };
             }
           });
           setPuzzles(loadedPuzzles);
         } else {
-          // Legacy support for older tournaments
           let puz = null;
           if (t.gameType === 'nonogram') {
-            puz = t.customPuzzle ? generateClues(t.customPuzzle) : generateNonogram(id, t.puzzleSize);
+            const grid = parseGridSafe(t.customPuzzle);
+            puz = grid ? generateClues(grid) : generateNonogram(id, t.puzzleSize);
             setPuzzles([{ type: 'nonogram', data: puz }]);
           } else if (t.gameType === 'sudoku') {
-            if (t.customPuzzle) {
-              const initialGrid = Array.isArray(t.customPuzzle) ? t.customPuzzle : JSON.parse(t.customPuzzle);
+            const initialGrid = parseGridSafe(t.customPuzzle);
+            if (initialGrid) {
               const solution = solveSudoku(initialGrid) || initialGrid;
-              puz = { size: 9, initialGrid, solution, difficulty: t.difficulty || 'medium' };
+              puz = { size: 9, initialGrid, solution, difficulty: t.difficulty || 'medium', isPractice: false };
             } else {
-              puz = generateSudoku(id, t.difficulty || t.puzzleSize);
+              puz = { ...generateSudoku(id, t.difficulty || t.puzzleSize), isPractice: false };
             }
             setPuzzles([{ type: 'sudoku', data: puz }]);
           } else if (t.gameType === 'shikaku') {
-            puz = t.customPuzzle ? { size: t.customPuzzle.length, grid: t.customPuzzle } : generateShikaku(id, t.puzzleSize);
+            const grid = parseGridSafe(t.customPuzzle);
+            puz = grid ? { size: grid.length, grid } : generateShikaku(id, t.puzzleSize);
             setPuzzles([{ type: 'shikaku', data: puz }]);
           } else {
             navigate('/dashboard');
@@ -96,22 +118,17 @@ const MultiPuzzleArena = () => {
       setLoading(false);
     };
     initPuzzles();
-  }, [id, navigate, studentId]);
+  }, [id, navigate, studentId, isPractice]);
 
   useEffect(() => {
     let timer;
-    if (puzzles.length > 0 && !completed && !loading) {
+    if (puzzles.length > 0 && !completed && !loading && !timerPaused) {
       timer = setInterval(() => {
         setTimeElapsed(prev => prev + 1);
       }, 1000);
     }
     return () => clearInterval(timer);
-  }, [completed, puzzles.length, loading]);
-
-  const [puzzleScores, setPuzzleScores] = useState([]);
-  const [finalStats, setFinalStats] = useState(null);
-  const solvedIndicesRef = useRef(new Set());
-  const isSubmitting = useRef(false);
+  }, [completed, puzzles.length, loading, timerPaused]);
 
   const handleSolve = async (puzzleScore) => {
     if (solvedIndicesRef.current.has(currentIdx)) return;
@@ -124,12 +141,13 @@ const MultiPuzzleArena = () => {
     if (currentIdx < puzzles.length - 1) {
       setCurrentIdx(prev => prev + 1);
     } else {
-      // Completed all puzzles
       if (isSubmitting.current) return;
       isSubmitting.current = true;
-      try {
-        localStorage.removeItem(`started_${id}_${studentId}`);
-      } catch (e) {}
+      if (studentId) {
+        try {
+          localStorage.removeItem(`started_${id}_${studentId}`);
+        } catch (_e) {}
+      }
 
       setCompleted(true);
       const avgPoints = Math.round(updatedScores.reduce((sum, p) => sum + (p.points ?? 100), 0) / puzzles.length);
@@ -138,8 +156,8 @@ const MultiPuzzleArena = () => {
       const displayScore = avgPoints;
 
       setFinalStats({ points: avgPoints, accuracy: avgAccuracy, time: timeElapsed });
-      
-      if (!id.startsWith('practice-')) {
+
+      if (studentId) {
         try {
           await dbService.saveResult(id, {
             studentId,
@@ -155,13 +173,37 @@ const MultiPuzzleArena = () => {
           console.error('Failed to save puzzle result:', err);
         }
       }
-      
-      setTimeout(() => navigate(`/leaderboard/${id}`), 2500);
+
+      if (!isPractice) {
+        setTimeout(() => navigate(`/leaderboard/${id}`), 2500);
+      }
     }
   };
 
-  const handleSurrender = () => {
-    navigate('/dashboard');
+  const handleSurrender = async () => {
+    if (isPractice) {
+      navigate('/dashboard');
+      return;
+    }
+    if (!isSubmitting.current && studentId) {
+      isSubmitting.current = true;
+      try {
+        localStorage.removeItem(`started_${id}_${studentId}`);
+      } catch (_e) {}
+      try {
+        await dbService.saveResult(id, {
+          studentId,
+          score: 0,
+          displayScore: 0,
+          accuracy: 0,
+          timeElapsed,
+          progress: Math.round((currentIdx / (puzzles.length || 1)) * 100),
+          abandoned: true,
+          wpm: 0
+        });
+      } catch (_e) {}
+    }
+    navigate(`/leaderboard/${id}`);
   };
 
   useAntiCheat(() => {
@@ -169,14 +211,19 @@ const MultiPuzzleArena = () => {
       isSubmitting.current = true;
       try {
         localStorage.removeItem(`started_${id}_${studentId}`);
-      } catch (e) {}
+      } catch (_e) {}
 
       setCompleted(true);
+      const earnedPoints = puzzleScores.length > 0
+        ? Math.round(puzzleScores.reduce((sum, p) => sum + (p.points ?? 100), 0) / (puzzles.length || 1))
+        : 0;
+      const earnedScore = earnedPoints > 0 ? Math.max(1, (earnedPoints * 100000) - timeElapsed) : 0;
+
       dbService.saveResult(id, {
         studentId,
-        score: 0,
-        displayScore: 0,
-        accuracy: 0,
+        score: earnedScore,
+        displayScore: earnedPoints,
+        accuracy: earnedPoints,
         timeElapsed,
         progress: Math.round((currentIdx / (puzzles.length || 1)) * 100),
         wpm: 0
@@ -187,29 +234,47 @@ const MultiPuzzleArena = () => {
         navigate(`/leaderboard/${id}`);
       });
     }
-  }, id.startsWith('practice-'));
+  }, isPractice);
 
   if (loading) return <div className="page-wrapper">Loading Puzzles...</div>;
 
   if (completed) {
     return (
       <div className="container" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <Card style={{ textAlign: 'center', padding: '4rem 2rem', maxWidth: '500px', width: '100%' }}>
-          <Trophy size={64} color="var(--accent-primary)" style={{ margin: '0 auto 1.5rem' }} />
-          <h2 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>Tournament Complete!</h2>
-          <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>Great effort, {studentId}!</p>
-          <div style={{ background: 'var(--bg-tertiary)', padding: '1.5rem', borderRadius: '12px', marginBottom: '1.5rem' }}>
-            <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: 'var(--accent-primary)', marginBottom: '0.25rem' }}>
-              {finalStats?.points ?? 100} <span style={{ fontSize: '1.25rem', color: 'var(--text-secondary)' }}>/ 100 pts</span>
+        <Card style={{ textAlign: 'center', padding: '2.75rem 1.75rem', maxWidth: '500px', width: '100%' }}>
+          <Trophy size={60} color="var(--primary-text)" style={{ margin: '0 auto 1rem' }} />
+          <h2 style={{ fontSize: '1.85rem', marginBottom: '0.4rem', fontFamily: 'var(--font-display)' }}>
+            {isPractice ? 'Practice Complete!' : 'Tournament Complete!'}
+          </h2>
+          <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
+            {isPractice ? 'Well solved!' : 'Submission recorded.'}
+          </p>
+          <div style={{ background: 'var(--surface-2)', padding: '1.35rem', borderRadius: '12px', marginBottom: '1.5rem', border: '1px solid var(--border)' }}>
+            <div className="font-mono-numbers" style={{ fontSize: '2.4rem', fontWeight: 'bold', color: 'var(--primary-text)', marginBottom: '0.25rem' }}>
+              {finalStats?.points ?? 100} <span style={{ fontSize: '1.1rem', color: 'var(--text-secondary)' }}>/ 100 pts</span>
             </div>
-            <div style={{ color: 'var(--success)', fontWeight: '600', fontSize: '1.1rem', marginBottom: '0.5rem' }}>
+            <div style={{ color: 'var(--success)', fontWeight: '600', fontSize: '1.05rem', marginBottom: '0.4rem' }}>
               {finalStats?.accuracy ?? 100}% Accuracy
             </div>
-            <div style={{ color: 'var(--text-tertiary)', fontSize: '0.95rem' }}>
+            <div className="font-mono-numbers" style={{ color: 'var(--text-tertiary)', fontSize: '0.92rem' }}>
               Time Taken: <strong>{timeElapsed}s</strong>
             </div>
           </div>
-          <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>Redirecting to leaderboard...</p>
+          {isPractice ? (
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <Button onClick={() => window.location.reload()}>
+                <RotateCcw size={16} /> Play Again
+              </Button>
+              <Button variant="secondary" onClick={() => navigate(`/leaderboard/${id}`)}>
+                <Award size={16} /> Standings
+              </Button>
+              <Button variant="secondary" onClick={() => navigate('/dashboard')}>
+                <Home size={16} /> Dashboard
+              </Button>
+            </div>
+          ) : (
+            <p style={{ color: 'var(--text-tertiary)', fontSize: '0.9rem' }}>Redirecting to leaderboard...</p>
+          )}
         </Card>
       </div>
     );
@@ -221,15 +286,19 @@ const MultiPuzzleArena = () => {
   }
 
   const typeName = currentPuzzle.type === 'nonogram' ? 'Nonogram' : currentPuzzle.type === 'sudoku' ? 'Sudoku' : 'Shikaku';
-  const title = `Puzzle ${currentIdx + 1} of ${puzzles.length} - ${typeName}`;
+  const title = puzzles.length > 1 ? `Puzzle ${currentIdx + 1} of ${puzzles.length} - ${typeName}` : typeName;
 
-  if (currentPuzzle.type === 'nonogram') {
-    return <NonogramBoard key={`nonogram-${currentIdx}`} puzzle={currentPuzzle.data} onSolve={handleSolve} timeElapsed={timeElapsed} onSurrender={handleSurrender} title={title} />;
-  } else if (currentPuzzle.type === 'sudoku') {
-    return <SudokuBoard key={`sudoku-${currentIdx}`} puzzle={currentPuzzle.data} onSolve={handleSolve} timeElapsed={timeElapsed} onSurrender={handleSurrender} title={title} />;
-  } else {
-    return <ShikakuBoard key={`shikaku-${currentIdx}`} puzzle={currentPuzzle.data} onSolve={handleSolve} timeElapsed={timeElapsed} onSurrender={handleSurrender} title={title} />;
-  }
+  return (
+    <Suspense fallback={<div className="page-wrapper">Loading puzzle board...</div>}>
+      {currentPuzzle.type === 'nonogram' ? (
+        <NonogramBoard key={`nonogram-${currentIdx}`} puzzle={currentPuzzle.data} onSolve={handleSolve} timeElapsed={timeElapsed} onSurrender={handleSurrender} title={title} />
+      ) : currentPuzzle.type === 'sudoku' ? (
+        <SudokuBoard key={`sudoku-${currentIdx}`} puzzle={currentPuzzle.data} onSolve={handleSolve} timeElapsed={timeElapsed} onSurrender={handleSurrender} onPauseChange={setTimerPaused} title={title} />
+      ) : (
+        <ShikakuBoard key={`shikaku-${currentIdx}`} puzzle={currentPuzzle.data} onSolve={handleSolve} timeElapsed={timeElapsed} onSurrender={handleSurrender} title={title} />
+      )}
+    </Suspense>
+  );
 };
 
 export default MultiPuzzleArena;

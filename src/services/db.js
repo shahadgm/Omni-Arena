@@ -1,6 +1,21 @@
 import { db, auth, googleProvider, getSafeAuth, getSafeGoogleProvider } from './firebase';
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where } from 'firebase/firestore';
+import {
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
+  query, where, writeBatch, arrayUnion, arrayRemove, limit
+} from 'firebase/firestore';
 import { signInWithPopup } from 'firebase/auth';
+
+async function deleteQueryInBatches(q) {
+  const snapshot = await getDocs(q);
+  if (snapshot.empty) return;
+  const docs = snapshot.docs;
+  const CHUNK_SIZE = 450;
+  for (let i = 0; i < docs.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    docs.slice(i, i + CHUNK_SIZE).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+}
 
 export const dbService = {
   async getTournaments() {
@@ -48,12 +63,7 @@ export const dbService = {
       // Delete associated leaderboard results if any
       try {
         const q = query(collection(db, 'results'), where('competitionId', '==', id));
-        const snapshot = await getDocs(q);
-        const deletePromises = [];
-        snapshot.forEach((document) => {
-          deletePromises.push(deleteDoc(doc(db, 'results', document.id)));
-        });
-        await Promise.all(deletePromises);
+        await deleteQueryInBatches(q);
       } catch (err) {
         console.warn("Could not delete associated results:", err);
       }
@@ -66,12 +76,7 @@ export const dbService = {
   async resetLeaderboard(competitionId) {
     try {
       const q = query(collection(db, 'results'), where('competitionId', '==', competitionId));
-      const snapshot = await getDocs(q);
-      const deletePromises = [];
-      snapshot.forEach((document) => {
-        deletePromises.push(deleteDoc(doc(db, 'results', document.id)));
-      });
-      await Promise.all(deletePromises);
+      await deleteQueryInBatches(q);
     } catch (error) {
       console.error("Error resetting leaderboard:", error);
       throw error;
@@ -87,27 +92,16 @@ export const dbService = {
           where('competitionId', '==', competitionId),
           where('studentId', '==', studentId)
         );
-        const snapshot = await getDocs(q);
-        const deletePromises = [];
-        snapshot.forEach((document) => {
-          deletePromises.push(deleteDoc(doc(db, 'results', document.id)));
-        });
-        await Promise.all(deletePromises);
+        await deleteQueryInBatches(q);
       } catch (_delErr) {
         // Result deletion is blocked by security rules; continue with retake authorization
       }
 
-      // 2. Authorize retake in tournament document
+      // 2. Authorize retake atomically in tournament document
       const tournamentRef = doc(db, 'tournaments', competitionId);
-      const tSnap = await getDoc(tournamentRef);
-      if (tSnap.exists()) {
-        const currentAllowed = tSnap.data().allowedRetakes || [];
-        if (!currentAllowed.includes(studentId)) {
-          await updateDoc(tournamentRef, {
-            allowedRetakes: [...currentAllowed, studentId]
-          });
-        }
-      }
+      await updateDoc(tournamentRef, {
+        allowedRetakes: arrayUnion(studentId)
+      });
       return true;
     } catch (error) {
       console.error("Error allowing student retake:", error);
@@ -118,13 +112,9 @@ export const dbService = {
   async consumeRetake(competitionId, studentId) {
     try {
       const tournamentRef = doc(db, 'tournaments', competitionId);
-      const tSnap = await getDoc(tournamentRef);
-      if (tSnap.exists()) {
-        const currentAllowed = tSnap.data().allowedRetakes || [];
-        await updateDoc(tournamentRef, {
-          allowedRetakes: currentAllowed.filter(s => s !== studentId)
-        });
-      }
+      await updateDoc(tournamentRef, {
+        allowedRetakes: arrayRemove(studentId)
+      });
     } catch (error) {
       console.error("Error consuming retake:", error);
     }
@@ -147,8 +137,12 @@ export const dbService = {
   async saveResult(competitionId, result) {
     try {
       const user = authService.getCurrentUser();
-      const newRef = doc(collection(db, 'results'));
       const studentId = result.studentId || user?.username || localStorage.getItem('studentId') || 'unknown';
+      const isPractice = typeof competitionId === 'string' && competitionId.startsWith('practice-');
+      const safeStudentKey = studentId.replace(/[^a-zA-Z0-9:_-]/g, '_');
+      const newRef = isPractice
+        ? doc(collection(db, 'results'))
+        : doc(db, 'results', `${competitionId}_${safeStudentKey}`);
       const plainName = (result.displayName || user?.displayName || localStorage.getItem('displayName') || studentId)
         .replace(/^guest:/, '')
         .replace(/_[a-z0-9]{5,8}$/, '');
@@ -196,20 +190,35 @@ export const dbService = {
     try {
       const q = query(collection(db, 'results'), where('competitionId', '==', competitionId));
       const snapshot = await getDocs(q);
-      const data = [];
+      const rawData = [];
       snapshot.forEach(doc => {
-        data.push({ id: doc.id, ...doc.data() });
+        rawData.push({ id: doc.id, ...doc.data() });
       });
-      
-      return data.sort((a, b) => {
-        const scoreA = a.score || 0;
-        const scoreB = b.score || 0;
-        
-        if (scoreB !== scoreA) return scoreB - scoreA;
-        if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
-        if ((b.progress || 0) !== (a.progress || 0)) return (b.progress || 0) - (a.progress || 0);
-        if ((b.charsTyped || 0) !== (a.charsTyped || 0)) return (b.charsTyped || 0) - (a.charsTyped || 0);
-        return b.wpm - a.wpm;
+
+      const compareEntries = (a, b) => {
+        const scoreDiff = (b.score || 0) - (a.score || 0);
+        if (scoreDiff !== 0) return scoreDiff;
+        const accDiff = (b.accuracy || 0) - (a.accuracy || 0);
+        if (accDiff !== 0) return accDiff;
+        const progDiff = (b.progress || 0) - (a.progress || 0);
+        if (progDiff !== 0) return progDiff;
+        if (typeof a.timeElapsed === 'number' && typeof b.timeElapsed === 'number' && a.timeElapsed !== b.timeElapsed) {
+          return a.timeElapsed - b.timeElapsed;
+        }
+        const charsDiff = (b.charsTyped || 0) - (a.charsTyped || 0);
+        if (charsDiff !== 0) return charsDiff;
+        return (b.wpm || 0) - (a.wpm || 0);
+      };
+
+      rawData.sort(compareEntries);
+
+      // Keep best entry per participant so retakes/practice repeats don't duplicate leaderboard slots
+      const seen = new Set();
+      return rawData.filter(entry => {
+        const key = (entry.studentId || entry.id).toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
       });
     } catch (error) {
       console.error("Error fetching leaderboard:", error);
@@ -239,6 +248,13 @@ export const dbService = {
     if (!code) return null;
     try {
       const cleanCode = code.trim().toUpperCase();
+      const q = query(collection(db, 'tournaments'), where('accessCode', '==', cleanCode), limit(1));
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        const d = snap.docs[0];
+        return { id: d.id, ...d.data() };
+      }
+      // Fallback for legacy mixed-case or whitespace-padded codes
       const all = await this.getTournaments();
       return all.find(t => t.accessCode && t.accessCode.trim().toUpperCase() === cleanCode) || null;
     } catch (error) {
@@ -250,9 +266,16 @@ export const dbService = {
   async getUserTournaments(username) {
     if (!username) return [];
     try {
+      const trimmed = username.trim();
+      const lower = trimmed.toLowerCase();
+      const variants = trimmed === lower ? [lower] : [trimmed, lower];
+      const q = query(collection(db, 'tournaments'), where('createdBy', 'in', variants));
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      }
       const all = await this.getTournaments();
-      const cleanUser = username.trim().toLowerCase();
-      return all.filter(t => t.createdBy && t.createdBy.trim().toLowerCase() === cleanUser);
+      return all.filter(t => t.createdBy && t.createdBy.trim().toLowerCase() === lower);
     } catch (error) {
       console.error("Error fetching user tournaments:", error);
       return [];
@@ -298,6 +321,24 @@ export const dbService = {
       return list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     } catch (error) {
       console.error("Error fetching feedback list:", error);
+      return [];
+    }
+  },
+
+  async getRecentReviews(maxItems = 3) {
+    try {
+      const q = query(collection(db, 'feedback'), where('type', '==', 'review'));
+      const snapshot = await getDocs(q);
+      const list = [];
+      snapshot.forEach(docSnap => {
+        const d = docSnap.data();
+        if (d.rating && d.rating >= 4) {
+          list.push({ id: docSnap.id, ...d });
+        }
+      });
+      return list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, maxItems);
+    } catch (error) {
+      console.error("Error fetching public reviews:", error);
       return [];
     }
   },
@@ -513,9 +554,7 @@ export const authService = {
         data.role === 'admin' ||
         cleanUsername === 'admin' ||
         cleanUsername === 'shahad' ||
-        cleanUsername === 'shahadgm' ||
-        cleanUsername.includes('shahad') ||
-        cleanUsername.startsWith('admin');
+        cleanUsername === 'shahadgm';
 
       const sessionUser = {
         username: data.username || cleanUsername,
@@ -817,8 +856,6 @@ export const authService = {
       uName === 'admin' ||
       uName === 'shahad' ||
       uName === 'shahadgm' ||
-      uName.includes('shahad') ||
-      uName.startsWith('admin') ||
       user.role === 'admin' ||
       localStorage.getItem('isAdmin') === 'true'
     );

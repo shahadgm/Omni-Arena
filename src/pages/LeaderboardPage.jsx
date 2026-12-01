@@ -57,6 +57,17 @@ const LeaderboardPage = () => {
     { id: 'practice-sudoku-easy', name: 'Sudoku (Easy)', format: 'Logic', icon: <Grid size={20} color="var(--disc-puzzle)" /> }
   ];
 
+  const showErrorDialog = (title, message) => {
+    setConfirmAction({
+      title,
+      message,
+      confirmText: "Close",
+      cancelText: null,
+      variant: "danger",
+      onConfirm: () => setConfirmAction(null)
+    });
+  };
+
   const handleToggleHideLeaderboard = () => {
     if (!tournament || !isManager) return;
     const newHide = !tournament.hideLeaderboard;
@@ -71,10 +82,10 @@ const LeaderboardPage = () => {
         try {
           await dbService.updateTournament(id, { hideLeaderboard: newHide });
           setTournament(prev => ({ ...prev, hideLeaderboard: newHide }));
+          setConfirmAction(null);
         } catch (err) {
           console.error("Error updating leaderboard visibility:", err);
-        } finally {
-          setConfirmAction(null);
+          showErrorDialog("Update Failed", err?.message || "Could not update leaderboard visibility.");
         }
       }
     });
@@ -94,21 +105,25 @@ const LeaderboardPage = () => {
         try {
           await dbService.updateTournament(id, { showQuizAnswers: newShow });
           setTournament(prev => ({ ...prev, showQuizAnswers: newShow }));
+          setConfirmAction(null);
         } catch (err) {
           console.error("Error updating quiz answer visibility:", err);
-        } finally {
-          setConfirmAction(null);
+          showErrorDialog("Update Failed", err?.message || "Could not update answer visibility.");
         }
       }
     });
   };
 
-  const handleAllowRetake = (targetStudentId) => {
+  const handleAllowRetake = (targetStudentId, onSuccess) => {
     let resolvedId = targetStudentId;
+    const targetLower = targetStudentId.toLowerCase();
+    const cleanName = (str) => (str || '').replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '').toLowerCase();
     const match = leaderboard.find(e => 
-      e.studentId.toLowerCase() === targetStudentId.toLowerCase() ||
-      e.studentId.toLowerCase() === `guest:${targetStudentId.toLowerCase()}` ||
-      (e.displayName && e.displayName.toLowerCase() === targetStudentId.toLowerCase())
+      e.studentId.toLowerCase() === targetLower ||
+      e.studentId.toLowerCase() === `guest:${targetLower}` ||
+      e.studentId.toLowerCase().startsWith(`guest:${targetLower}_`) ||
+      cleanName(e.studentId) === targetLower ||
+      cleanName(e.displayName) === targetLower
     );
     if (match) {
       resolvedId = match.studentId;
@@ -126,22 +141,23 @@ const LeaderboardPage = () => {
         try {
           await dbService.allowStudentRetake(id, resolvedId);
           setLeaderboard(prev => prev.filter(e => e.studentId !== resolvedId));
+          setConfirmAction(null);
+          if (onSuccess) onSuccess();
         } catch (err) {
           console.error("Error resetting attempt:", err);
+          showErrorDialog("Retake Failed", err?.message || "Could not clear this participant's attempt lock.");
         } finally {
           setActionLoading(false);
-          setConfirmAction(null);
         }
       }
     });
   };
 
-  const handleManualRetake = async (e) => {
+  const handleManualRetake = (e) => {
     e.preventDefault();
     const targetId = retakeInput.trim();
     if (!targetId) return;
-    await handleAllowRetake(targetId);
-    setRetakeInput('');
+    handleAllowRetake(targetId, () => setRetakeInput(''));
   };
 
   useEffect(() => {
@@ -204,15 +220,14 @@ const LeaderboardPage = () => {
   const isQuiz = gameType === 'quiz';
   const isMap = gameType === 'map';
 
-  const handleGrantMarks = async (entryId, questionIndex) => {
+  const handleGrantMarks = (entryId, questionIndex) => {
     if (!isManager) return;
     
     const entry = leaderboard.find(e => e.id === entryId);
     if (!entry || !entry.quizDetails) return;
     
-    const qDetails = [...entry.quizDetails];
-    const targetQ = qDetails[questionIndex];
-    if (targetQ.isCorrect) return;
+    const targetQ = entry.quizDetails[questionIndex];
+    if (!targetQ || targetQ.isCorrect) return;
     
     setConfirmAction({
       title: "Grant Marks?",
@@ -220,12 +235,13 @@ const LeaderboardPage = () => {
       confirmText: "Grant Marks",
       variant: "primary",
       onConfirm: async () => {
-        targetQ.isCorrect = true;
-        targetQ.pointsAwarded = targetQ.maxPoints;
+        const qDetails = entry.quizDetails.map((q, idx) =>
+          idx === questionIndex ? { ...q, isCorrect: true, pointsAwarded: q.maxPoints } : q
+        );
         
         const newCorrectAnswers = qDetails.filter(q => q.isCorrect).length;
         const newScore = qDetails.reduce((sum, q) => sum + (q.pointsAwarded || 0), 0);
-        const totalQuestions = entry.totalQuestions || qDetails.length;
+        const totalQuestions = entry.totalQuestions || qDetails.length || 1;
         const newAccuracy = Math.round((newCorrectAnswers / totalQuestions) * 100);
         
         const updatedFields = {
@@ -240,30 +256,53 @@ const LeaderboardPage = () => {
           setLeaderboard(prev => {
             const newBoard = prev.map(e => e.id === entryId ? { ...e, ...updatedFields } : e);
             return newBoard.sort((a, b) => {
-              if (b.score !== a.score) return b.score - a.score;
-              if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
-              if ((b.progress || 0) !== (a.progress || 0)) return (b.progress || 0) - (a.progress || 0);
+              const scoreDiff = (b.score || 0) - (a.score || 0);
+              if (scoreDiff !== 0) return scoreDiff;
+              const accDiff = (b.accuracy || 0) - (a.accuracy || 0);
+              if (accDiff !== 0) return accDiff;
+              const progDiff = (b.progress || 0) - (a.progress || 0);
+              if (progDiff !== 0) return progDiff;
+              if (typeof a.timeElapsed === 'number' && typeof b.timeElapsed === 'number') {
+                return a.timeElapsed - b.timeElapsed;
+              }
               return 0;
             });
           });
+          setConfirmAction(null);
         } catch (error) {
           console.error('Error updating marks:', error);
-        } finally {
-          setConfirmAction(null);
+          showErrorDialog("Grading Failed", error?.message || "Could not update marks for this submission.");
         }
       }
     });
   };
 
+  // Compute competition ranking (1, 1, 3) when score, accuracy, progress, and time match
+  const rankedLeaderboard = useMemo(() => {
+    let lastRank = 1;
+    return leaderboard.map((entry, idx) => {
+      if (idx === 0) return { ...entry, rank: 1 };
+      const prev = leaderboard[idx - 1];
+      const sameScore = (entry.score || 0) === (prev.score || 0);
+      const sameAcc = (entry.accuracy || 0) === (prev.accuracy || 0);
+      const sameProg = (entry.progress || 0) === (prev.progress || 0);
+      const sameTime = (entry.timeElapsed ?? null) === (prev.timeElapsed ?? null);
+      if (!(sameScore && sameAcc && sameProg && sameTime)) {
+        lastRank = idx + 1;
+      }
+      return { ...entry, rank: lastRank };
+    });
+  }, [leaderboard]);
+
   // Filtered and Paginated Leaderboard
   const filtered = useMemo(() => {
-    if (!searchQuery.trim()) return leaderboard;
+    if (!searchQuery.trim()) return rankedLeaderboard;
     const q = searchQuery.toLowerCase().trim();
-    return leaderboard.filter(e => 
+    return rankedLeaderboard.filter(e => 
       (e.displayName && e.displayName.toLowerCase().includes(q)) ||
       (e.studentId && e.studentId.toLowerCase().includes(q))
     );
-  }, [leaderboard, searchQuery]);
+  }, [rankedLeaderboard, searchQuery]);
 
   const totalPages = Math.ceil(filtered.length / pageSize) || 1;
   const paginated = useMemo(() => {
@@ -273,12 +312,12 @@ const LeaderboardPage = () => {
 
   const myRankIndex = useMemo(() => {
     if (!myStudentId) return -1;
-    return leaderboard.findIndex(e => e.studentId.toLowerCase() === myStudentId);
-  }, [leaderboard, myStudentId]);
+    return rankedLeaderboard.findIndex(e => e.studentId.toLowerCase() === myStudentId);
+  }, [rankedLeaderboard, myStudentId]);
 
   const top3 = useMemo(() => {
-    return leaderboard.slice(0, 3);
-  }, [leaderboard]);
+    return rankedLeaderboard.slice(0, 3);
+  }, [rankedLeaderboard]);
 
   const gridCols = isMap
     ? (isManager ? '60px 1fr 110px 90px 90px 110px' : '60px 1fr 120px 100px 90px')
@@ -300,6 +339,8 @@ const LeaderboardPage = () => {
   // ========================================================
   if (!id) {
     const filteredTourneys = availableTournaments.filter(t => {
+      const isCreator = !isGuest && currentUser?.username && typeof t.createdBy === 'string' && !t.createdBy.startsWith('guest:') && t.createdBy.toLowerCase() === currentUser.username.toLowerCase();
+      if (t.isPrivate && !isAdmin && !isCreator) return false;
       const gType = t.gameType || 'typing';
       if (dirCategoryFilter !== 'all') {
         if (dirCategoryFilter === 'logic-puzzle') {
@@ -537,7 +578,7 @@ const LeaderboardPage = () => {
               <div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', textTransform: 'uppercase', fontWeight: '700' }}>Your Standing</div>
                 <div style={{ fontSize: '1.05rem', fontWeight: '800', color: 'var(--text-primary)' }}>
-                  Rank #{myRankIndex + 1} <span style={{ fontSize: '0.8rem', color: 'var(--primary-text)', fontWeight: '600' }}>({leaderboard[myRankIndex].score} pts)</span>
+                  Rank #{rankedLeaderboard[myRankIndex]?.rank ?? (myRankIndex + 1)} <span style={{ fontSize: '0.8rem', color: 'var(--primary-text)', fontWeight: '600' }}>({rankedLeaderboard[myRankIndex]?.score} pts)</span>
                 </div>
               </div>
             </div>
@@ -640,12 +681,12 @@ const LeaderboardPage = () => {
             Clear any participant's attempt lock so they can re-enter this tournament and record a new score.
           </p>
 
-          <form onSubmit={handleManualRetake} style={{ display: 'flex', gap: '0.75rem', maxWidth: '450px' }}>
+          <form onSubmit={handleManualRetake} style={{ display: 'flex', gap: '0.75rem', maxWidth: '450px', flexWrap: 'wrap' }}>
             <Input 
               placeholder="Candidate Name or Admission No..."
               value={retakeInput}
               onChange={(e) => setRetakeInput(e.target.value)}
-              style={{ fontSize: '0.9rem', padding: '0.65rem 0.85rem' }}
+              style={{ fontSize: '0.9rem', padding: '0.65rem 0.85rem', flex: '1 1 200px' }}
             />
             <Button type="submit" disabled={actionLoading} style={{ whiteSpace: 'nowrap', padding: '0.65rem 1.1rem' }}>
               Grant Retake
@@ -891,7 +932,7 @@ const LeaderboardPage = () => {
                         {/* Desktop Table Rows */}
                         <div>
                           {paginated.map((entry, idx) => {
-                            const absoluteRank = (currentPage - 1) * pageSize + idx + 1;
+                            const absoluteRank = entry.rank ?? ((currentPage - 1) * pageSize + idx + 1);
                             const isMyRow = myStudentId && entry.studentId.toLowerCase() === myStudentId;
                             const canExpand = Boolean(
                               entry.sectionDetails || 
@@ -1057,7 +1098,7 @@ const LeaderboardPage = () => {
                     {/* MOBILE VIEW: Responsive Touch Cards (<= 640px) */}
                     <div className="leaderboard-mobile-list" style={{ padding: '0.75rem' }}>
                       {paginated.map((entry, idx) => {
-                        const absoluteRank = (currentPage - 1) * pageSize + idx + 1;
+                        const absoluteRank = entry.rank ?? ((currentPage - 1) * pageSize + idx + 1);
                         const isMyRow = myStudentId && entry.studentId.toLowerCase() === myStudentId;
                         const canExpand = Boolean(
                           entry.sectionDetails || 
@@ -1185,10 +1226,10 @@ const LeaderboardPage = () => {
                                       <div key={qIdx} style={{ background: 'var(--surface-2)', padding: '0.5rem 0.75rem', borderRadius: '6px', fontSize: '0.8rem' }}>
                                         <div><strong>Q{qIdx + 1}:</strong> {qd.question}</div>
                                         <div style={{ color: qd.isCorrect ? 'var(--success)' : 'var(--danger)', fontSize: '0.75rem', marginTop: '0.15rem' }}>
-                                          Your answer: "{qd.userAnswer}" {qd.isCorrect ? '✓' : `✗ (Correct: "${qd.correctAnswer}")`}
+                                          {isManager ? 'Answer:' : 'Your answer:'} "{qd.userAnswer}" {qd.isCorrect ? '✓' : `✗ (Correct: "${qd.correctAnswer}")`}
                                         </div>
                                         {isManager && !qd.isCorrect && (
-                                          <Button onClick={() => handleGrantMarks(entry.id, qIdx)} style={{ fontSize: '0.7rem', padding: '0.2rem 0.5rem', marginTop: '0.35rem' }}>
+                                          <Button onClick={(e) => { e.stopPropagation(); handleGrantMarks(entry.id, qIdx); }} style={{ fontSize: '0.7rem', padding: '0.2rem 0.5rem', marginTop: '0.35rem' }}>
                                             Grant Mark
                                           </Button>
                                         )}
@@ -1244,6 +1285,7 @@ const LeaderboardPage = () => {
           title={confirmAction.title}
           message={confirmAction.message}
           confirmText={confirmAction.confirmText}
+          cancelText={confirmAction.cancelText}
           variant={confirmAction.variant}
           icon={confirmAction.icon}
         />

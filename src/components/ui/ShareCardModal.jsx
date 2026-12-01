@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import Card from './Card';
 import Button from './Button';
 import { Trophy, Check, Share2, Clock, Target, Sparkles, X } from 'lucide-react';
@@ -15,6 +15,16 @@ const ShareCardModal = ({
   onContinue
 }) => {
   const [copied, setCopied] = useState(false);
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKey = (e) => {
+      if (e.key === 'Escape' && onClose) onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -26,16 +36,16 @@ const ShareCardModal = ({
   let rankColor = 'var(--text-secondary)';
   if (accuracy >= 98 && timeElapsed < 300) {
     rank = 'Grandmaster';
-    rankColor = '#f59e0b';
+    rankColor = 'var(--gold)';
   } else if (accuracy >= 90) {
     rank = 'Expert';
-    rankColor = '#a855f7';
+    rankColor = 'var(--disc-quiz)';
   } else if (accuracy >= 75) {
     rank = 'Challenger';
-    rankColor = '#06b6d4';
+    rankColor = 'var(--disc-typing)';
   }
 
-  const shareText = `🏆 OmniArena Tournament Result\n🎮 ${gameTitle}\n⏱️ Time: ${timeFormatted} · 🎯 Accuracy: ${accuracy}% · ⭐ Score: ${score}\n🏅 Rank: ${rank}\nPlay live on https://omni-arena.vercel.app`;
+  const shareText = `🏆 Omni Arena Result\n🎮 ${gameTitle}\n⏱️ Time: ${timeFormatted} · 🎯 Accuracy: ${accuracy}% · ⭐ Score: ${score}\n🏅 Rank: ${rank}\nPlay live on https://omni-arena.vercel.app`;
 
   const handleCopy = async () => {
     soundEngine.playClick();
@@ -52,10 +62,16 @@ const ShareCardModal = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && onClose) onClose();
+      }}
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.78)',
+        backgroundColor: 'var(--overlay-bg)',
         backdropFilter: 'blur(10px)',
         zIndex: 99999,
         display: 'flex',
@@ -66,33 +82,26 @@ const ShareCardModal = ({
       }}
     >
       <Card
+        onClick={(e) => e.stopPropagation()}
         style={{
           maxWidth: '480px',
           width: '100%',
           padding: '2.25rem 1.75rem',
           borderRadius: '20px',
-          border: '1.5px solid var(--border)',
+          border: '1px solid var(--border)',
           background: 'var(--surface)',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.65)',
+          boxShadow: 'var(--shadow-lg)',
           textAlign: 'center',
-          position: 'relative'
+          position: 'relative',
+          maxHeight: '92vh',
+          overflowY: 'auto'
         }}
       >
         <button
           type="button"
           onClick={onClose}
-          style={{
-            position: 'absolute',
-            top: '1.25rem',
-            right: '1.25rem',
-            background: 'var(--surface-2)',
-            border: '1px solid var(--border)',
-            borderRadius: '8px',
-            color: 'var(--text-secondary)',
-            cursor: 'pointer',
-            padding: '0.4rem',
-            display: 'flex'
-          }}
+          aria-label="Close victory summary"
+          className="modal-close-btn"
         >
           <X size={18} />
         </button>
@@ -106,40 +115,43 @@ const ShareCardModal = ({
             width: '64px',
             height: '64px',
             borderRadius: '18px',
-            background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(168, 85, 247, 0.2))',
+            background: 'var(--primary-glow)',
             border: '1.5px solid var(--primary)',
             color: 'var(--primary)',
-            marginBottom: '1rem',
+            margin: '0 auto 0.25rem',
             boxShadow: '0 8px 24px var(--primary-glow)'
           }}
         >
           <Trophy size={32} />
         </div>
 
-        <h2 style={{ fontSize: '1.6rem', fontWeight: '800', margin: '0 0 0.25rem 0', color: 'var(--text-primary)' }}>
-          Victory Achieved!
-        </h2>
-        <div style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
-          {gameTitle}
+        <div>
+          <h2 id={titleId} style={{ fontSize: '1.6rem', fontWeight: '800', margin: '0 0 0.25rem 0', color: 'var(--text-primary)', fontFamily: 'var(--font-display)' }}>
+            Victory Achieved!
+          </h2>
+          <div style={{ fontSize: '0.95rem', color: 'var(--text-secondary)' }}>
+            {gameTitle}
+          </div>
         </div>
 
         {/* Rank Badge */}
-        <div
-          style={{
-            display: 'inline-block',
-            padding: '0.35rem 1rem',
-            borderRadius: '20px',
-            background: 'var(--surface-2)',
-            border: `1px solid ${rankColor}`,
-            color: rankColor,
-            fontWeight: 'bold',
-            fontSize: '0.85rem',
-            marginBottom: '1.5rem',
-            letterSpacing: '1px',
-            textTransform: 'uppercase'
-          }}
-        >
-          ★ {rank} Rank
+        <div>
+          <span
+            style={{
+              display: 'inline-block',
+              padding: '0.35rem 1rem',
+              borderRadius: '20px',
+              background: 'var(--surface-2)',
+              border: `1px solid ${rankColor}`,
+              color: rankColor,
+              fontWeight: '700',
+              fontSize: '0.85rem',
+              letterSpacing: '0.06em',
+              textTransform: 'uppercase'
+            }}
+          >
+            ★ {rank} Rank
+          </span>
         </div>
 
         {/* Stats Grid */}
@@ -147,15 +159,14 @@ const ShareCardModal = ({
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(3, 1fr)',
-            gap: '0.75rem',
-            marginBottom: '1.75rem'
+            gap: '0.75rem'
           }}
         >
           <div style={{ background: 'var(--surface-2)', padding: '0.85rem 0.5rem', borderRadius: '12px', border: '1px solid var(--border)' }}>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', marginBottom: '0.25rem' }}>
               <Clock size={12} /> Time
             </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+            <div className="font-mono-numbers" style={{ fontSize: '1.2rem', fontWeight: '800', color: 'var(--text-primary)' }}>
               {timeFormatted}
             </div>
           </div>
@@ -164,7 +175,7 @@ const ShareCardModal = ({
             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', marginBottom: '0.25rem' }}>
               <Target size={12} /> Accuracy
             </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--success)', fontFamily: 'var(--font-mono)' }}>
+            <div className="font-mono-numbers" style={{ fontSize: '1.2rem', fontWeight: '800', color: 'var(--success)' }}>
               {accuracy}%
             </div>
           </div>
@@ -173,26 +184,32 @@ const ShareCardModal = ({
             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', marginBottom: '0.25rem' }}>
               <Sparkles size={12} /> Points
             </div>
-            <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--primary)', fontFamily: 'var(--font-mono)' }}>
+            <div className="font-mono-numbers" style={{ fontSize: '1.2rem', fontWeight: '800', color: 'var(--primary-text)' }}>
               {score}
             </div>
           </div>
         </div>
 
+        {extraStats && extraStats.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', justifyContent: 'center' }}>
+            {extraStats.map((item, idx) => (
+              <div key={idx} style={{ background: 'var(--surface-2)', padding: '0.4rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                <strong style={{ color: 'var(--text-primary)' }}>{item.label}:</strong> {item.value}
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Buttons */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
           <Button
             type="button"
+            variant="primary"
             onClick={handleCopy}
             style={{
               padding: '0.85rem 1rem',
               fontWeight: '700',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '0.5rem',
-              background: copied ? 'var(--success)' : 'var(--primary)',
-              transition: 'all 0.15s ease'
+              background: copied ? 'var(--success)' : undefined
             }}
           >
             {copied ? <Check size={18} /> : <Share2 size={18} />}

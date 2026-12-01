@@ -24,6 +24,8 @@ const ArenaRouter = () => {
   const [tournamentName, setTournamentName] = useState('Tournament');
   const [tournamentObj, setTournamentObj] = useState(null);
   const [isCodeLocked, setIsCodeLocked] = useState(false);
+  const [unlockTick, setUnlockTick] = useState(0);
+  const [isRetakeEntry, setIsRetakeEntry] = useState(false);
   const [accessCodeInput, setAccessCodeInput] = useState('');
   const [accessCodeError, setAccessCodeError] = useState('');
   const [routeModal, setRouteModal] = useState(null);
@@ -39,10 +41,7 @@ const ArenaRouter = () => {
   const studentId = localStorage.getItem('studentId');
   const antiCheatKey = `started_${id}_${studentId}`;
   const isPractice = id?.startsWith('practice-');
-  const isMobileDevice = typeof navigator !== 'undefined' && (
-    /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-    (navigator.maxTouchPoints && navigator.maxTouchPoints > 2)
-  );
+  const isMobileDevice = typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
   const togglePracticeFullscreen = async () => {
     try {
@@ -161,14 +160,25 @@ const ArenaRouter = () => {
         return;
       }
 
+      if (!isPractice && !studentId) {
+        setRouteModal({
+          title: "Entry Required",
+          message: "Please enter your contestant name or sign in on the homepage before joining a live tournament.",
+          buttonText: "Go to Home",
+          onConfirm: () => navigate('/')
+        });
+        return;
+      }
+
       if (studentId && !id.startsWith('practice-')) {
         const isRetakeAllowed = t.allowedRetakes && Array.isArray(t.allowedRetakes) && t.allowedRetakes.includes(studentId);
         
         if (isRetakeAllowed) {
-          // Admin granted candidate another chance: clear local lockout and consume authorization
+          // Admin granted candidate another chance: clear local lockout and defer consume until match start
           localStorage.removeItem(antiCheatKey);
-          await dbService.consumeRetake(id, studentId);
+          setIsRetakeEntry(true);
         } else {
+          setIsRetakeEntry(false);
           const participated = await dbService.hasParticipated(id, studentId);
           if (participated) {
             localStorage.removeItem(antiCheatKey);
@@ -190,6 +200,7 @@ const ArenaRouter = () => {
               displayScore: 0,
               accuracy: 0,
               progress: 0,
+              wpm: 0,
               abandoned: true,
               timestamp: new Date().toISOString()
             });
@@ -205,18 +216,20 @@ const ArenaRouter = () => {
       }
     };
     fetchTournament();
-  }, [id, navigate, studentId, antiCheatKey]);
+  }, [id, navigate, studentId, antiCheatKey, isPractice, unlockTick]);
   
   const handleUnlockCode = (e) => {
     e.preventDefault();
     if (!tournamentObj?.accessCode) {
       setIsCodeLocked(false);
+      setUnlockTick(t => t + 1);
       return;
     }
     if (accessCodeInput.trim().toUpperCase() === tournamentObj.accessCode.trim().toUpperCase()) {
       sessionStorage.setItem(`unlocked_${id}`, 'true');
       setIsCodeLocked(false);
       setAccessCodeError('');
+      setUnlockTick(t => t + 1);
     } else {
       setAccessCodeError('Incorrect tournament code. Please check and try again.');
     }
@@ -240,6 +253,10 @@ const ArenaRouter = () => {
     }
     
     if (studentId && !isPractice) {
+      if (isRetakeEntry) {
+        dbService.consumeRetake(id, studentId).catch(() => {});
+        setIsRetakeEntry(false);
+      }
       // Mark as started ONLY when they actually click start
       localStorage.setItem(antiCheatKey, 'true');
     }
@@ -260,6 +277,8 @@ const ArenaRouter = () => {
 
           <form onSubmit={handleUnlockCode} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <Input 
+              id="private-tournament-code"
+              aria-label="Private tournament code"
               placeholder="ENTER TOURNAMENT CODE"
               value={accessCodeInput}
               onChange={e => { setAccessCodeInput(e.target.value.toUpperCase()); setAccessCodeError(''); }}
@@ -313,6 +332,7 @@ const ArenaRouter = () => {
                     <button
                       key={preset.id}
                       type="button"
+                      aria-pressed={isCurrent}
                       onClick={() => {
                         setDrillMinutes(preset.durationMinutes);
                         setSearchParams({ duration: preset.durationMinutes.toString() });

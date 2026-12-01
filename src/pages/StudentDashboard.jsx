@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
-import { ConfirmModal } from '../components/ui/Modal';
+import { ConfirmModal, AlertModal } from '../components/ui/Modal';
 import { dbService, authService } from '../services/db';
 import { 
   Play, Trophy, Keyboard, Grid, Square, Grid3X3, HelpCircle, 
@@ -25,6 +25,8 @@ const StudentDashboard = () => {
   const [searchError, setSearchError] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const [pendingDeleteModal, setPendingDeleteModal] = useState(null);
+  const [actionAlert, setActionAlert] = useState(null);
+  const [recentHistory, setRecentHistory] = useState([]);
 
   const navigate = useNavigate();
   const currentUser = authService.getCurrentUser();
@@ -48,6 +50,18 @@ const StudentDashboard = () => {
         ? data.filter(t => typeof t.createdBy === 'string' && !t.createdBy.startsWith('guest:') && t.createdBy.toLowerCase() === currentUser.username.toLowerCase())
         : [];
       setMyTournaments(userCreated.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
+
+      // 3. Fetch recent personal participation for registered users
+      if (!authService.isGuest() && currentUser?.username) {
+        try {
+          const hist = await dbService.getStudentHistory(currentUser.username);
+          const nameMap = {};
+          data.forEach(t => { nameMap[t.id] = t.name; });
+          setRecentHistory((hist || []).slice(0, 3).map(h => ({ ...h, tournamentName: nameMap[h.competitionId] || h.competitionId })));
+        } catch (_histErr) {
+          // Ignore non-critical history preview fetch error
+        }
+      }
     } catch (err) {
       console.error('Error fetching tournaments:', err);
     } finally {
@@ -116,10 +130,18 @@ const StudentDashboard = () => {
     navigate(`/arena/${target.id}`);
   };
 
-  const handleCopyCode = (code, id) => {
-    navigator.clipboard.writeText(code);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  const handleCopyCode = async (code, id) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(code);
+        setCopiedId(id);
+        setTimeout(() => setCopiedId(null), 2000);
+      } else {
+        setActionAlert({ title: 'Copy Code', message: `Share this tournament code manually: ${code}`, variant: 'primary' });
+      }
+    } catch (_err) {
+      setActionAlert({ title: 'Copy Code', message: `Share this tournament code manually: ${code}`, variant: 'primary' });
+    }
   };
 
   const handleDeleteTournament = async (id, name) => {
@@ -148,6 +170,7 @@ const StudentDashboard = () => {
     } catch (err) {
       console.error("Error executing delete:", err);
       setPendingDeleteModal(null);
+      setActionAlert({ title: 'Delete Failed', message: err.message || 'Could not delete tournament.', variant: 'danger' });
     }
   };
 
@@ -161,7 +184,7 @@ const StudentDashboard = () => {
     { id: 'practice-sudoku-easy', name: 'Sudoku (Easy)', format: 'Logic', desc: 'Classic 9x9 number grid with generous starter clues.', icon: <Grid3X3 size={24} /> },
     { id: 'practice-sudoku-medium', name: 'Sudoku (Medium)', format: 'Logic', desc: 'Deduce row, column, and box numbers with strategic elimination.', icon: <Grid3X3 size={24} /> },
     { id: 'practice-crossword', name: 'Crossword Puzzle', format: 'Crossword', desc: 'Fill intersecting across and down words from clues.', icon: <Sparkles size={24} /> },
-    { id: 'practice-map', name: 'World Geography Map', format: 'Map', desc: 'Pinpoint world capitals, landmarks, and countries.', icon: <MapPin size={24} /> },
+    { id: 'practice-map', name: 'India & World Map Trainer', format: 'Map', desc: 'Unlabeled vector maps across Indian states, cities, landmarks, countries & landforms.', icon: <MapPin size={24} /> },
   ];
 
   const getBadgeClass = (gt = '') => {
@@ -215,6 +238,8 @@ const StudentDashboard = () => {
           </div>
           <form onSubmit={handleSearchCode} style={{ display: 'flex', gap: '0.5rem' }}>
             <Input 
+              id="join-room-code"
+              aria-label="Tournament room code"
               placeholder="e.g. ABC123" 
               value={searchCode}
               onChange={(e) => setSearchCode(e.target.value.toUpperCase())}
@@ -291,16 +316,18 @@ const StudentDashboard = () => {
 
       {/* SECTION 1: Live Now (Public Tournaments) */}
       <div style={{ marginBottom: '3.5rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
           <div>
             <h2 style={{ fontSize: '1.5rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Globe size={22} color="var(--accent-primary)" /> Live Competitions
             </h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Public tournaments currently active and open to all candidates</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>Public tournaments currently active and open to all candidates</p>
           </div>
-          <Button onClick={() => navigate('/tournament/create')} variant="secondary" style={{ padding: '0.55rem 1rem', fontSize: '0.875rem' }}>
-            <Plus size={16} /> Host Tournament
-          </Button>
+          {!isGuest && (
+            <Button onClick={() => navigate('/tournament/create')} variant="secondary" style={{ padding: '0.55rem 1rem', fontSize: '0.875rem' }}>
+              <Plus size={16} /> Host Tournament
+            </Button>
+          )}
         </div>
 
         {loading ? (
@@ -312,12 +339,14 @@ const StudentDashboard = () => {
             <Trophy size={40} style={{ color: 'var(--text-tertiary)', margin: '0 auto 1rem', opacity: 0.5 }} />
             <h3 style={{ fontSize: '1.2rem', fontWeight: '600', marginBottom: '0.4rem' }}>No Public Competitions Live Right Now</h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', maxWidth: '480px', margin: '0 auto 1.5rem' }}>
-              Have an access code for a private room? Enter it in the box above, host your own tournament, or train in a solo practice arena.
+              Have an access code for a private room? Enter it in the box above, or train in any solo practice arena below.
             </p>
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
-              <Button onClick={() => navigate('/tournament/create')} style={{ fontSize: '0.9rem' }}>
-                <Plus size={16} /> Host Competition
-              </Button>
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+              {!isGuest && (
+                <Button onClick={() => navigate('/tournament/create')} style={{ fontSize: '0.9rem' }}>
+                  <Plus size={16} /> Host Competition
+                </Button>
+              )}
               <Button variant="secondary" onClick={() => practiceRef.current?.scrollIntoView({ behavior: 'smooth' })} style={{ fontSize: '0.9rem' }}>
                 Solo Practice
               </Button>
@@ -357,6 +386,40 @@ const StudentDashboard = () => {
           </div>
         )}
       </div>
+
+      {/* SECTION 1B: Recent Participation (Registered Users) */}
+      {!isGuest && recentHistory.length > 0 && (
+        <div style={{ marginBottom: '3rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.35rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
+                <Clock size={20} color="var(--primary-text)" /> Recent Participation
+              </h2>
+            </div>
+            <Button variant="secondary" onClick={() => navigate('/history')} style={{ padding: '0.45rem 0.9rem', fontSize: '0.825rem' }}>
+              View Full History <ArrowRight size={14} />
+            </Button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.9rem' }}>
+            {recentHistory.map((item, idx) => (
+              <Card key={item.id || idx} style={{ padding: '1rem 1.15rem', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {item.tournamentName}
+                  </strong>
+                  <span className="font-mono-numbers" style={{ fontSize: '0.88rem', fontWeight: '700', color: item.abandoned ? 'var(--danger)' : 'var(--primary-text)' }}>
+                    {item.abandoned ? 'Voided' : item.wpm !== undefined ? `${item.wpm} WPM` : `${item.score ?? 0} pts`}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
+                  <span>{item.accuracy !== undefined ? `${item.accuracy}% accuracy` : 'Completed'}</span>
+                  <span>{item.date ? new Date(item.date).toLocaleDateString() : ''}</span>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* SECTION 2: Hosted by You (When Available) */}
       {myTournaments.length > 0 && (
@@ -478,17 +541,19 @@ const StudentDashboard = () => {
               </span>
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>
-              Made up by the app: new map questions every time across India states, 60+ Indian cities, 60+ famous tourist spots, mountains, oceans, and world countries.
+              Fresh map challenges across India states, 60 Indian cities, 60 tourist spots, mountains, oceans, deserts, grasslands, plateaus, and 176 world countries.
             </p>
             <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.6rem', flexWrap: 'wrap' }}>
               {[
-                { id: 'india-states', label: '🇮🇳 India States' },
-                { id: 'india-cities', label: '🏙️ 60+ Cities' },
-                { id: 'india-tourist', label: '🏛️ 60+ Tourist Sites' },
-                { id: 'mountain-ranges', label: '🏔️ Mountain Ranges' },
-                { id: 'oceans-seas-lakes', label: '🌊 Oceans & Seas' },
-                { id: 'deserts', label: '🏜️ Deserts' },
-                { id: 'countries-world', label: '🌍 World Countries' },
+                { id: 'india-states', label: 'India States' },
+                { id: 'india-cities', label: '60 Cities' },
+                { id: 'india-tourist', label: '60 Tourist Sites' },
+                { id: 'mountain-ranges', label: 'Mountain Ranges' },
+                { id: 'oceans-seas-lakes', label: 'Oceans & Seas' },
+                { id: 'deserts', label: 'Deserts' },
+                { id: 'grasslands', label: 'Grasslands' },
+                { id: 'plateaus', label: 'Plateaus' },
+                { id: 'countries-world', label: '176 Countries' },
               ].map(cat => (
                 <button
                   key={cat.id}
@@ -571,10 +636,12 @@ const StudentDashboard = () => {
                   </div>
                   <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                     {[
-                      { mins: 2, label: '2m', icon: '⏱️' },
-                      { mins: 10, label: '10m', icon: '🔥' },
-                      { mins: 15, label: '15m', icon: '💪' },
-                      { mins: 30, label: '30m', icon: '🏆' },
+                      { mins: 1, label: '1m' },
+                      { mins: 2, label: '2m' },
+                      { mins: 5, label: '5m' },
+                      { mins: 10, label: '10m' },
+                      { mins: 15, label: '15m' },
+                      { mins: 30, label: '30m' },
                     ].map(d => (
                       <button
                         key={d.mins}
@@ -587,7 +654,7 @@ const StudentDashboard = () => {
                           background: 'var(--surface-2)',
                           border: '1px solid var(--border)',
                           borderRadius: '6px',
-                          padding: '0.25rem 0.5rem',
+                          padding: '0.25rem 0.55rem',
                           fontSize: '0.75rem',
                           fontWeight: '600',
                           color: 'var(--text-secondary)',
@@ -599,7 +666,7 @@ const StudentDashboard = () => {
                         }}
                         title={`Start ${d.mins}-minute drill`}
                       >
-                        <span>{d.icon}</span> {d.label}
+                        {d.label}
                       </button>
                     ))}
                   </div>
@@ -613,12 +680,12 @@ const StudentDashboard = () => {
                   </div>
                   <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                     {[
-                      { id: 'india-states', label: '🇮🇳 India' },
-                      { id: 'india-cities', label: '🏙️ Cities' },
-                      { id: 'india-tourist', label: '🏛️ Tourist Sites' },
-                      { id: 'mountain-ranges', label: '🏔️ Mountains' },
-                      { id: 'oceans-seas-lakes', label: '🌊 Oceans' },
-                      { id: 'countries-world', label: '🌍 World' },
+                      { id: 'india-states', label: 'India' },
+                      { id: 'india-cities', label: 'Cities' },
+                      { id: 'india-tourist', label: 'Sites' },
+                      { id: 'mountain-ranges', label: 'Mountains' },
+                      { id: 'oceans-seas-lakes', label: 'Oceans' },
+                      { id: 'countries-world', label: 'World' },
                     ].map(c => (
                       <button
                         key={c.id}
@@ -657,9 +724,17 @@ const StudentDashboard = () => {
                 >
                   Train <Play size={14} />
                 </Button>
-                <Button variant="secondary" onClick={() => navigate(`/leaderboard/${item.id}`)} style={{ padding: '0.6rem 0.8rem' }} title="Practice Standings">
-                  <Trophy size={15} />
-                </Button>
+                {item.format !== 'Map' && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => navigate(`/leaderboard/${item.id}`)}
+                    style={{ padding: '0.6rem 0.8rem' }}
+                    title="Practice Standings"
+                    aria-label={`View standings for ${item.name}`}
+                  >
+                    <Trophy size={15} />
+                  </Button>
+                )}
               </div>
             </Card>
           ))}
@@ -686,6 +761,14 @@ const StudentDashboard = () => {
           sessionStorage.setItem('omni_custom_map_set', JSON.stringify(newSet));
           navigate('/arena/practice-map?custom=true');
         }}
+      />
+
+      <AlertModal
+        isOpen={!!actionAlert}
+        onClose={() => setActionAlert(null)}
+        title={actionAlert?.title || 'Notice'}
+        message={actionAlert?.message || ''}
+        variant={actionAlert?.variant || 'primary'}
       />
     </div>
   );
