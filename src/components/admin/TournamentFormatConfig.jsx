@@ -1,0 +1,876 @@
+import React from 'react';
+import Card from '../ui/Card';
+import Button from '../ui/Button';
+import Input from '../ui/Input';
+import { Plus, Trash2, Globe, BookOpen, MapPin, AlertCircle, CheckCircle2 } from 'lucide-react';
+
+const validateJsonGrid = (rawText) => {
+  if (!rawText || !rawText.trim()) return { valid: true, empty: true };
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!Array.isArray(parsed) || parsed.length === 0 || !Array.isArray(parsed[0])) {
+      return { valid: false, message: 'Must be a non-empty 2D JSON array (e.g. [[...]]).' };
+    }
+    return { valid: true, empty: false, sizeLabel: `${parsed.length}×${parsed[0].length}` };
+  } catch (err) {
+    return { valid: false, message: err.message };
+  }
+};
+
+const LOGIC_STARTERS = [
+  { id: 'single-nonogram', label: '1× Nonogram (10×10)', preset: [{ type: 'nonogram', size: '10x10', customGrid: '' }] },
+  { id: 'single-shikaku', label: '1× Shikaku (7×7)', preset: [{ type: 'shikaku', size: '7x7', customGrid: '' }] },
+  { id: 'single-sudoku', label: '1× Sudoku (Medium)', preset: [{ type: 'sudoku', size: 'medium', customGrid: '' }] },
+  {
+    id: 'multi-mix',
+    label: 'Multi-Puzzle Mix (3 Stages)',
+    preset: [
+      { type: 'nonogram', size: '7x7', customGrid: '' },
+      { type: 'shikaku', size: '7x7', customGrid: '' },
+      { type: 'sudoku', size: 'easy', customGrid: '' }
+    ]
+  }
+];
+
+const TournamentFormatConfig = ({
+  gameType,
+  fieldErrors = {},
+  // Typing props
+  type,
+  setType,
+  useCustomText,
+  setUseCustomText,
+  customSections,
+  onAddSection,
+  onUpdateSection,
+  onRemoveSection,
+  // Quiz props
+  quizQuestions,
+  onAddQuizQuestion,
+  onUpdateQuizQuestion,
+  onUpdateQuizOption,
+  onRemoveQuizQuestion,
+  bulkText,
+  setBulkText,
+  onBulkImportQuiz,
+  // Logic Puzzle props
+  puzzles,
+  setPuzzles,
+  // Map props
+  mapCategory,
+  setMapCategory,
+  mapQuestionType,
+  setMapQuestionType,
+  mapLocations,
+  setMapLocations,
+  showMapBulk,
+  setShowMapBulk,
+  mapBulkText,
+  setMapBulkText,
+  onBulkImportMap,
+  onOpenNewMapSetModal,
+  onOpenMapPresetsModal,
+  onOpenMapPicker,
+  // Crossword props
+  crosswordText,
+  setCrosswordText,
+  crosswordPreview,
+  onPreviewCrossword
+}) => {
+  if (gameType === 'typing') {
+    return (
+      <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+          <div>
+            <h2 className="section-heading">Speed Typing Configuration</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+              Choose auto-generated multilingual passages or author consecutive custom text sections.
+            </p>
+          </div>
+          <label style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.55rem',
+            padding: '0.5rem 0.85rem',
+            borderRadius: '8px',
+            background: 'var(--surface-2)',
+            border: '1px solid var(--border)',
+            cursor: 'pointer',
+            fontWeight: '600',
+            fontSize: '0.88rem'
+          }}>
+            <input
+              type="checkbox"
+              id="customText"
+              checked={useCustomText}
+              onChange={(e) => setUseCustomText(e.target.checked)}
+              style={{ width: '1.05rem', height: '1.05rem', accentColor: 'var(--primary)', cursor: 'pointer' }}
+            />
+            <span>Use Custom Text</span>
+          </label>
+        </div>
+
+        {!useCustomText ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <label htmlFor="typing-language-select" style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+              Competition Language Track <span style={{ color: 'var(--danger)' }}>*</span>
+            </label>
+            <select
+              id="typing-language-select"
+              className="select-ui"
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+            >
+              <option value="English">English Only</option>
+              <option value="Arabic">Arabic Only</option>
+              <option value="Urdu">Urdu Only</option>
+              <option value="Bilingual">Bilingual (English &amp; Arabic)</option>
+              <option value="Trilingual">Trilingual (English, Arabic &amp; Urdu)</option>
+            </select>
+            <p style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', margin: '0.25rem 0 0 0' }}>
+              Passages are seeded deterministically from the built-in multilingual corpus based on the selected language track.
+            </p>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+            <div style={{ padding: '0.7rem 0.95rem', borderRadius: '8px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', color: 'var(--warning)', fontSize: '0.84rem', fontWeight: '500' }}>
+              Contestants complete each custom section in order. Text direction (LTR/RTL) updates automatically when you switch languages.
+            </div>
+
+            {fieldErrors.customText && (
+              <div className="wizard-field-error" role="alert">
+                <AlertCircle size={14} /> {fieldErrors.customText}
+              </div>
+            )}
+
+            {customSections.map((section, idx) => (
+              <div key={idx} style={{ padding: '1.1rem', background: 'var(--surface-2)', borderRadius: '10px', border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                  <h3 style={{ fontSize: '0.96rem', fontWeight: '700', margin: 0 }}>Section {idx + 1}</h3>
+                  {customSections.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveSection(idx)}
+                      aria-label={`Remove typing section ${idx + 1}`}
+                      title="Remove section"
+                      style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'inline-flex', padding: '0.2rem' }}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.35rem' }}>
+                      Section Language ({section.dir.toUpperCase()})
+                    </label>
+                    <select
+                      className="select-ui"
+                      value={section.language}
+                      onChange={(e) => onUpdateSection(idx, 'language', e.target.value)}
+                    >
+                      <option value="English">English (LTR)</option>
+                      <option value="Arabic">Arabic (RTL)</option>
+                      <option value="Urdu">Urdu (RTL)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.35rem' }}>
+                      Passage Text <span style={{ color: 'var(--danger)' }}>*</span>
+                    </label>
+                    <textarea
+                      className="textarea-ui"
+                      placeholder={`Enter ${section.language} passage text...`}
+                      value={section.text}
+                      onChange={(e) => onUpdateSection(idx, 'text', e.target.value)}
+                      dir={section.dir}
+                      rows={4}
+                      style={{
+                        fontFamily: section.dir === 'rtl' ? 'Arial, sans-serif' : 'inherit',
+                        borderColor: fieldErrors.customText && !section.text.trim() ? 'var(--danger)' : undefined
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            <Button type="button" variant="secondary" size="sm" onClick={onAddSection} style={{ alignSelf: 'flex-start' }}>
+              <Plus size={15} /> Add Section
+            </Button>
+          </div>
+        )}
+      </Card>
+    );
+  }
+
+  if (gameType === 'quiz') {
+    const totalPoints = quizQuestions.reduce((acc, q) => acc + (parseInt(q.points, 10) || 1), 0);
+    return (
+      <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+          <div>
+            <h2 className="section-heading">Quiz Questions Builder</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+              Create Multiple Choice (MCQ) or Text Input questions organized by section with custom timers and scoring.
+            </p>
+          </div>
+          <span className="status-pill status-pill-upcoming font-mono-numbers">
+            {quizQuestions.length} Question{quizQuestions.length === 1 ? '' : 's'} • {totalPoints} Pts
+          </span>
+        </div>
+
+        {fieldErrors.quiz && (
+          <div className="wizard-field-error" role="alert">
+            <AlertCircle size={14} /> {fieldErrors.quiz}
+          </div>
+        )}
+
+        {/* TSV Bulk Import */}
+        <div style={{ padding: '1rem', background: 'var(--surface-2)', border: '1px dashed var(--border)', borderRadius: '10px' }}>
+          <h3 style={{ fontSize: '0.94rem', fontWeight: '700', margin: '0 0 0.35rem 0' }}>Bulk Import (Excel / TSV)</h3>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '0.65rem', lineHeight: 1.5 }}>
+            Paste tab-separated rows: <code style={{ color: 'var(--text-primary)' }}>mcq &lt;tab&gt; Section &lt;tab&gt; Question &lt;tab&gt; Opt1..4 &lt;tab&gt; CorrectIndex(1-4) &lt;tab&gt; Secs &lt;tab&gt; Pts</code> or{' '}
+            <code style={{ color: 'var(--text-primary)' }}>text &lt;tab&gt; Section &lt;tab&gt; Question &lt;tab&gt; Answer &lt;tab&gt; Secs &lt;tab&gt; Pts</code>
+          </p>
+          <textarea
+            className="textarea-ui"
+            rows={3}
+            value={bulkText}
+            onChange={(e) => setBulkText(e.target.value)}
+            placeholder="Paste tab-separated quiz rows here..."
+            style={{ marginBottom: '0.65rem', fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
+          />
+          <Button type="button" variant="secondary" size="sm" onClick={onBulkImportQuiz} disabled={!bulkText.trim()}>
+            Import Rows
+          </Button>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+          {quizQuestions.map((q, idx) => (
+            <div key={idx} style={{ padding: '1.15rem', background: 'var(--surface-2)', borderRadius: '10px', border: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+                <h3 style={{ fontSize: '0.96rem', fontWeight: '700', margin: 0 }}>Question {idx + 1}</h3>
+                {quizQuestions.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveQuizQuestion(idx)}
+                    aria-label={`Remove question ${idx + 1}`}
+                    style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'inline-flex', padding: '0.2rem' }}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                )}
+              </div>
+
+              <div className="responsive-2col" style={{ marginBottom: '0.85rem' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Question Type</label>
+                  <select
+                    className="select-ui"
+                    value={q.type || 'mcq'}
+                    onChange={(e) => onUpdateQuizQuestion(idx, 'type', e.target.value)}
+                  >
+                    <option value="mcq">Multiple Choice (4 Options)</option>
+                    <option value="text">Single Answer (Text Input)</option>
+                  </select>
+                </div>
+                <Input
+                  label="Section / Category"
+                  placeholder="e.g. General, Math, History"
+                  value={q.section || 'General'}
+                  onChange={(e) => onUpdateQuizQuestion(idx, 'section', e.target.value)}
+                />
+              </div>
+
+              <Input
+                label="Question Text"
+                placeholder="Enter the question prompt..."
+                value={q.question}
+                onChange={(e) => onUpdateQuizQuestion(idx, 'question', e.target.value)}
+                required
+                style={{ marginBottom: '0.85rem' }}
+              />
+
+              {q.type === 'mcq' ? (
+                <div style={{ marginBottom: '0.85rem' }}>
+                  <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.45rem' }}>
+                    Answer Options (select radio button for correct option) <span style={{ color: 'var(--danger)' }}>*</span>
+                  </label>
+                  <div className="responsive-2col">
+                    {q.options.map((opt, optIdx) => (
+                      <div key={optIdx} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <input
+                          type="radio"
+                          name={`correct-${idx}`}
+                          aria-label={`Mark option ${optIdx + 1} as correct for question ${idx + 1}`}
+                          checked={q.correctOptionIndex === optIdx}
+                          onChange={() => onUpdateQuizQuestion(idx, 'correctOptionIndex', optIdx)}
+                          style={{ cursor: 'pointer', accentColor: 'var(--success)', width: '16px', height: '16px', flexShrink: 0 }}
+                        />
+                        <Input
+                          placeholder={`Option ${optIdx + 1}`}
+                          value={opt}
+                          onChange={(e) => onUpdateQuizOption(idx, optIdx, e.target.value)}
+                          required
+                          style={{ borderColor: q.correctOptionIndex === optIdx ? 'var(--success)' : undefined }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div style={{ marginBottom: '0.85rem' }}>
+                  <Input
+                    label="Expected Exact Answer"
+                    placeholder="Enter case-insensitive exact answer..."
+                    value={q.correctAnswer}
+                    onChange={(e) => onUpdateQuizQuestion(idx, 'correctAnswer', e.target.value)}
+                    required
+                    style={{ borderColor: 'var(--success)' }}
+                  />
+                </div>
+              )}
+
+              <div className="responsive-2col" style={{ maxWidth: '460px' }}>
+                <Input
+                  type="number"
+                  min="5"
+                  label="Time Limit (Seconds)"
+                  value={q.timeLimitSec}
+                  onChange={(e) => onUpdateQuizQuestion(idx, 'timeLimitSec', parseInt(e.target.value, 10) || 30)}
+                  required
+                />
+                <Input
+                  type="number"
+                  min="1"
+                  label="Points"
+                  value={q.points}
+                  onChange={(e) => onUpdateQuizQuestion(idx, 'points', parseInt(e.target.value, 10) || 1)}
+                  required
+                />
+              </div>
+            </div>
+          ))}
+
+          <Button type="button" variant="secondary" size="sm" onClick={onAddQuizQuestion} style={{ alignSelf: 'flex-start' }}>
+            <Plus size={15} /> Add Question
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  if (gameType === 'logic-puzzle') {
+    return (
+      <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
+        <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+          <h2 className="section-heading">Logic &amp; Multi-Puzzle Configuration</h2>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+            Configure a single Nonogram, Shikaku, or Sudoku board—or stack multiple stages for a full Multi-Puzzle round.
+          </p>
+        </div>
+
+        {/* Starter Templates */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          <span style={{ fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-tertiary)' }}>
+            Quick Sequence Starters
+          </span>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {LOGIC_STARTERS.map(tpl => (
+              <Button
+                key={tpl.id}
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setPuzzles(tpl.preset.map(p => ({ ...p })))}
+              >
+                {tpl.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {fieldErrors.logic && (
+          <div className="wizard-field-error" role="alert">
+            <AlertCircle size={14} /> {fieldErrors.logic}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+          {puzzles.map((puzzle, idx) => {
+            const jsonCheck = validateJsonGrid(puzzle.customGrid);
+            return (
+              <div key={idx} style={{ background: 'var(--surface-2)', padding: '1.15rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+                  <h3 style={{ fontSize: '0.98rem', fontWeight: '700', margin: 0 }}>
+                    Stage {idx + 1}: {puzzle.type.charAt(0).toUpperCase() + puzzle.type.slice(1)}
+                  </h3>
+                  {puzzles.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setPuzzles(puzzles.filter((_, i) => i !== idx))}
+                      aria-label={`Remove puzzle stage ${idx + 1}`}
+                      style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'inline-flex', padding: '0.2rem' }}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  )}
+                </div>
+
+                <div className="responsive-2col" style={{ marginBottom: '0.85rem' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Puzzle Type</label>
+                    <select
+                      className="select-ui"
+                      value={puzzle.type}
+                      onChange={(e) => {
+                        const updated = [...puzzles];
+                        const newType = e.target.value;
+                        updated[idx] = {
+                          ...updated[idx],
+                          type: newType,
+                          size: newType === 'sudoku'
+                            ? 'medium'
+                            : (['easy', 'medium', 'hard'].includes(updated[idx].size) ? '7x7' : updated[idx].size)
+                        };
+                        setPuzzles(updated);
+                      }}
+                    >
+                      <option value="nonogram">Nonogram (Picture Logic Grid)</option>
+                      <option value="shikaku">Shikaku (Area Partitioning)</option>
+                      <option value="sudoku">Sudoku (9×9 Number Grid)</option>
+                    </select>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                      {puzzle.type === 'sudoku' ? 'Sudoku Difficulty' : 'Generated Grid Size'}
+                    </label>
+                    {puzzle.type === 'sudoku' ? (
+                      <select
+                        className="select-ui"
+                        value={puzzle.size || 'medium'}
+                        onChange={(e) => {
+                          const updated = [...puzzles];
+                          updated[idx] = { ...updated[idx], size: e.target.value };
+                          setPuzzles(updated);
+                        }}
+                      >
+                        <option value="easy">Easy (~42 Clues)</option>
+                        <option value="medium">Medium (~34 Clues)</option>
+                        <option value="hard">Hard (~28 Clues)</option>
+                      </select>
+                    ) : (
+                      <select
+                        className="select-ui"
+                        value={puzzle.size}
+                        onChange={(e) => {
+                          const updated = [...puzzles];
+                          updated[idx] = { ...updated[idx], size: e.target.value };
+                          setPuzzles(updated);
+                        }}
+                      >
+                        <option value="5x5">5×5 (Quick)</option>
+                        <option value="7x7">7×7 (Standard)</option>
+                        <option value="10x10">10×10 (Challenging)</option>
+                        <option value="15x15">15×15 (Master)</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem', flexWrap: 'wrap', gap: '0.4rem' }}>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                      Custom Grid JSON (Optional — overrides procedural generation)
+                    </label>
+                    {!jsonCheck.empty && (
+                      <span style={{ fontSize: '0.75rem', fontWeight: '700', color: jsonCheck.valid ? 'var(--success)' : 'var(--danger)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                        {jsonCheck.valid ? <><CheckCircle2 size={13} /> Valid {jsonCheck.sizeLabel} array</> : <><AlertCircle size={13} /> Invalid JSON</>}
+                      </span>
+                    )}
+                  </div>
+                  <textarea
+                    className="textarea-ui"
+                    rows={3}
+                    value={puzzle.customGrid}
+                    onChange={(e) => {
+                      const updated = [...puzzles];
+                      updated[idx] = { ...updated[idx], customGrid: e.target.value };
+                      setPuzzles(updated);
+                    }}
+                    placeholder={
+                      puzzle.type === 'sudoku'
+                        ? '[[5, 3, null, null, 7, null, null, null, null], ...]'
+                        : puzzle.type === 'shikaku'
+                          ? '[[null, null, 4], [null, 2, null]]'
+                          : '[[true, false], [false, true]]'
+                    }
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '0.82rem',
+                      borderColor: !jsonCheck.valid ? 'var(--danger)' : undefined
+                    }}
+                  />
+                  {!jsonCheck.valid && (
+                    <div className="wizard-field-error">
+                      <AlertCircle size={13} /> {jsonCheck.message}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setPuzzles([...puzzles, { type: 'nonogram', size: '10x10', customGrid: '' }])}
+            style={{ alignSelf: 'flex-start' }}
+          >
+            <Plus size={15} /> Add Puzzle Stage
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  if (gameType === 'map') {
+    return (
+      <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.85rem', borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+          <div>
+            <h2 className="section-heading">Map Locations Configuration</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+              Build custom target coordinates, import sets, or pick calibrated pins interactively.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <Button type="button" size="sm" onClick={onOpenNewMapSetModal}>
+              <Plus size={14} /> New Map Set Builder
+            </Button>
+            <Button type="button" variant="secondary" size="sm" onClick={onOpenMapPresetsModal}>
+              <Globe size={14} /> Geography Library
+            </Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setShowMapBulk(!showMapBulk)}>
+              <BookOpen size={14} /> {showMapBulk ? 'Hide Bulk Import' : 'Bulk Import'}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setMapLocations([...mapLocations, { prompt: '', lat: 20, lng: 0, radiusKm: 500, fact: '' }])}
+            >
+              <Plus size={14} /> Add Custom
+            </Button>
+          </div>
+        </div>
+
+        <div className="responsive-2col" style={{ background: 'var(--surface-2)', padding: '1rem 1.15rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            <label htmlFor="map-category-select" style={{ fontSize: '0.84rem', fontWeight: '700', color: 'var(--text-primary)' }}>
+              Target Map Category
+            </label>
+            <select
+              id="map-category-select"
+              className="select-ui"
+              value={mapCategory}
+              onChange={(e) => setMapCategory(e.target.value)}
+            >
+              <option value="india-states">India: States &amp; Union Territories</option>
+              <option value="india-cities">India: Major Cities (60+)</option>
+              <option value="india-tourist">India: Famous Tourist Places (60+)</option>
+              <option value="countries-world">Countries of the World</option>
+              <option value="mountain-ranges">Mountain Ranges</option>
+              <option value="oceans-seas-lakes">Oceans, Seas &amp; Lakes</option>
+              <option value="deserts">Deserts</option>
+              <option value="grasslands-plains">Grasslands &amp; Plains</option>
+              <option value="plateaus-basins">Plateaus &amp; Basins</option>
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            <label style={{ fontSize: '0.84rem', fontWeight: '700', color: 'var(--text-primary)' }}>Question Mode</label>
+            <div className="segmented-tabs" role="group" aria-label="Map Question Mode">
+              <button
+                type="button"
+                onClick={() => setMapQuestionType('find-on-map')}
+                className={`segmented-tab${mapQuestionType === 'find-on-map' ? ' is-active' : ''}`}
+                style={{ flex: 1 }}
+              >
+                Find it on the map
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapQuestionType('name-the-place')}
+                className={`segmented-tab${mapQuestionType === 'name-the-place' ? ' is-active' : ''}`}
+                style={{ flex: 1 }}
+              >
+                Name the place
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {showMapBulk && (
+          <div style={{ background: 'var(--surface-2)', padding: '1rem', borderRadius: '10px', border: '1px dashed var(--border)' }}>
+            <h3 style={{ fontSize: '0.94rem', fontWeight: '700', margin: '0 0 0.35rem 0' }}>Bulk Import Map Locations</h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '0.65rem' }}>
+              One per line: <code>Prompt | Latitude | Longitude | AllowedRadiusKm | EducationalFact</code>
+            </p>
+            <textarea
+              className="textarea-ui"
+              rows={4}
+              value={mapBulkText}
+              onChange={(e) => setMapBulkText(e.target.value)}
+              placeholder={'Tokyo, Japan | 35.6762 | 139.6503 | 150 | Most populous city in the world\nPyramids of Giza | 29.9792 | 31.1342 | 80 | Oldest of the Seven Wonders'}
+              style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem', marginBottom: '0.65rem' }}
+            />
+            <Button type="button" size="sm" onClick={onBulkImportMap} disabled={!mapBulkText.trim()}>
+              Import Into Tournament
+            </Button>
+          </div>
+        )}
+
+        {fieldErrors.map && (
+          <div className="wizard-field-error" role="alert">
+            <AlertCircle size={14} /> {fieldErrors.map}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+          {mapLocations.map((loc, idx) => (
+            <div key={idx} style={{ background: 'var(--surface-2)', padding: '1.15rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.85rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{
+                    background: 'var(--primary-solid)',
+                    color: '#fff',
+                    borderRadius: '50%',
+                    width: '24px',
+                    height: '24px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '0.75rem',
+                    fontWeight: '700'
+                  }}>
+                    {idx + 1}
+                  </span>
+                  <h3 style={{ fontSize: '0.96rem', fontWeight: '700', margin: 0 }}>{loc.prompt || `Location ${idx + 1}`}</h3>
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => onOpenMapPicker(idx)}>
+                    <MapPin size={13} /> Pick on Map
+                  </Button>
+                  {mapLocations.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setMapLocations(mapLocations.filter((_, i) => i !== idx))}
+                      aria-label={`Delete location ${idx + 1}`}
+                      style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '0.35rem', display: 'inline-flex' }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="responsive-2col" style={{ marginBottom: '0.85rem' }}>
+                <Input
+                  label="Location Prompt / Target Name"
+                  value={loc.prompt}
+                  placeholder="e.g. Spot Mumbai, India"
+                  onChange={(e) => {
+                    const updated = [...mapLocations];
+                    updated[idx] = { ...updated[idx], prompt: e.target.value };
+                    setMapLocations(updated);
+                  }}
+                  required
+                />
+                <Input
+                  label="Study Fact / Hint (Revealed after answer)"
+                  value={loc.fact || ''}
+                  placeholder="e.g. Financial capital of India"
+                  onChange={(e) => {
+                    const updated = [...mapLocations];
+                    updated[idx] = { ...updated[idx], fact: e.target.value };
+                    setMapLocations(updated);
+                  }}
+                />
+              </div>
+
+              <div className="responsive-3col" style={{ alignItems: 'start' }}>
+                <Input
+                  type="number"
+                  step="any"
+                  label="Latitude"
+                  value={loc.lat}
+                  onChange={(e) => {
+                    const updated = [...mapLocations];
+                    updated[idx] = { ...updated[idx], lat: parseFloat(e.target.value) || 0 };
+                    setMapLocations(updated);
+                  }}
+                  required
+                />
+                <Input
+                  type="number"
+                  step="any"
+                  label="Longitude"
+                  value={loc.lng}
+                  onChange={(e) => {
+                    const updated = [...mapLocations];
+                    updated[idx] = { ...updated[idx], lng: parseFloat(e.target.value) || 0 };
+                    setMapLocations(updated);
+                  }}
+                  required
+                />
+                <div>
+                  <Input
+                    type="number"
+                    min="1"
+                    label="Allowed Radius (km)"
+                    value={loc.radiusKm}
+                    onChange={(e) => {
+                      const updated = [...mapLocations];
+                      updated[idx] = { ...updated[idx], radiusKm: parseInt(e.target.value, 10) || 50 };
+                      setMapLocations(updated);
+                    }}
+                    required
+                  />
+                  <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.4rem', flexWrap: 'wrap' }}>
+                    {[
+                      { label: 'Landmark (80km)', r: 80 },
+                      { label: 'City (180km)', r: 180 },
+                      { label: 'Country (600km)', r: 600 }
+                    ].map(preset => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          const updated = [...mapLocations];
+                          updated[idx] = { ...updated[idx], radiusKm: preset.r };
+                          setMapLocations(updated);
+                        }}
+                        style={{
+                          padding: '0.2rem 0.5rem',
+                          borderRadius: '5px',
+                          background: loc.radiusKm === preset.r ? 'var(--primary-solid)' : 'var(--surface)',
+                          color: loc.radiusKm === preset.r ? '#fff' : 'var(--text-secondary)',
+                          border: '1px solid var(--border)',
+                          fontSize: '0.72rem',
+                          fontWeight: '600',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+    );
+  }
+
+  if (gameType === 'crossword') {
+    const lines = crosswordText.split('\n').filter(l => l.trim());
+    const invalidLine = lines.find(l => l.indexOf(' ') === -1 || !l.slice(0, l.indexOf(' ')).trim() || !l.slice(l.indexOf(' ') + 1).trim());
+
+    return (
+      <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+          <div>
+            <h2 className="section-heading">Crossword Words &amp; Clues</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+              Enter one <code>word clue</code> pair per line (word followed by a space and clue text).
+            </p>
+          </div>
+          <span className="status-pill status-pill-upcoming font-mono-numbers">
+            {lines.length} Clue Pair{lines.length === 1 ? '' : 's'}
+          </span>
+        </div>
+
+        <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+          <strong>Example format:</strong>{' '}
+          <code>angle A shape made by two lines meeting</code> • <code>brake Stop a vehicle</code>
+        </div>
+
+        <div>
+          <textarea
+            className="textarea-ui"
+            aria-label="Crossword words and clues"
+            value={crosswordText}
+            onChange={(e) => setCrosswordText(e.target.value)}
+            placeholder={'angle A shape made by two lines meeting\nbrake Stop a vehicle / sounds like something broken'}
+            rows={9}
+            style={{
+              fontFamily: 'var(--font-mono)',
+              fontSize: '0.86rem',
+              lineHeight: '1.55',
+              borderColor: fieldErrors.crossword || invalidLine ? 'var(--danger)' : undefined
+            }}
+            required
+          />
+          {(fieldErrors.crossword || invalidLine) && (
+            <div className="wizard-field-error" role="alert">
+              <AlertCircle size={14} /> {fieldErrors.crossword || `Invalid format on line: "${invalidLine}". Expected "word clue".`}
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <Button type="button" variant="secondary" size="sm" onClick={onPreviewCrossword} style={{ alignSelf: 'flex-start' }}>
+            Preview Crossword Grid
+          </Button>
+
+          {crosswordPreview && (
+            <div style={{ padding: '1rem', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '10px', display: 'flex', justifyContent: 'center', overflowX: 'auto' }}>
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: `repeat(${crosswordPreview[0].length}, 30px)`,
+                gridTemplateRows: `repeat(${crosswordPreview.length}, 30px)`,
+                border: '2px solid var(--border)',
+                backgroundColor: '#000'
+              }}>
+                {crosswordPreview.map((row, r) =>
+                  Array.from(row).map((cell, c) => (
+                    <div
+                      key={`${r},${c}`}
+                      style={{
+                        width: '30px',
+                        height: '30px',
+                        backgroundColor: cell === '-' ? '#1a1a2e' : '#ffffff',
+                        border: cell === '-' ? 'none' : '1px solid #333',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#000000',
+                        fontWeight: 'bold',
+                        textTransform: 'uppercase'
+                      }}
+                    >
+                      {cell !== '-' ? cell : ''}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </Card>
+    );
+  }
+
+  return null;
+};
+
+export default TournamentFormatConfig;

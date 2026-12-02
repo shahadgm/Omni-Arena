@@ -1,44 +1,167 @@
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Card from '../../components/ui/Card';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
 import PageHeader from '../../components/ui/PageHeader';
 import { SkeletonCardGrid } from '../../components/ui/Skeleton';
+import { toast } from '../../components/ui/Toast';
 import { ConfirmModal, AlertModal } from '../../components/ui/Modal';
 import NewMapSetModal from '../../components/map/NewMapSetModal';
+import TournamentFormatConfig from '../../components/admin/TournamentFormatConfig';
+import {
+  TOURNAMENT_STEPS,
+  FORMAT_OPTIONS,
+  getLocalTimezoneLabel,
+  formatWindowDuration,
+  TournamentStepper,
+  EditMetadataBanner,
+  TournamentReviewStep
+} from '../../components/admin/TournamentWizardSteps';
 import { dbService, authService } from '../../services/db';
-import { Plus, Trash2, Globe, Lock, Key, RefreshCw, MapPin, Navigation, BookOpen } from 'lucide-react';
+import {
+  Trash2, Globe, Lock, Key, RefreshCw, AlertCircle,
+  ArrowLeft, ArrowRight, Clock, Calendar, UserCheck, Send, CheckCircle2
+} from 'lucide-react';
 
 const MapPinPickerModal = React.lazy(() => import('../../components/map/MapPinPickerModal'));
 const MapPresetPickerModal = React.lazy(() => import('../../components/map/MapPresetPickerModal'));
 
+const DEFAULT_CUSTOM_SECTIONS = [{ language: 'English', text: '', dir: 'ltr' }];
+const DEFAULT_QUIZ_QUESTIONS = [{ type: 'mcq', section: 'General', question: '', options: ['', '', '', ''], correctOptionIndex: 0, correctAnswer: '', timeLimitSec: 30, points: 1 }];
+const DEFAULT_PUZZLES = [{ type: 'nonogram', size: '10x10', customGrid: '' }];
+const DEFAULT_MAP_LOCATIONS = [{ prompt: 'Spot India', lat: 20.5937, lng: 78.9629, radiusKm: 500, fact: 'Home to the ancient Indus Valley Civilization and the Himalayas.' }];
+const DEFAULT_CROSSWORD = 'angle A shape made by two lines meeting\nbrake Stop a vehicle / sounds like something broken';
+
+const toLocalInputValue = (dateObj) => {
+  const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+  if (isNaN(d.getTime())) return '';
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+
 const CreateTournament = () => {
   const navigate = useNavigate();
   const { id } = useParams();
-  
+  const isEditMode = Boolean(id);
+
+  // Step 1: Basic Information
   const [name, setName] = useState('');
   const [gameType, setGameType] = useState('typing');
   const [type, setType] = useState('English');
+
+  // Step 2: Format Specific Configuration
+  const [useCustomText, setUseCustomText] = useState(false);
+  const [customSections, setCustomSections] = useState(DEFAULT_CUSTOM_SECTIONS);
+  const [quizQuestions, setQuizQuestions] = useState(DEFAULT_QUIZ_QUESTIONS);
+  const [bulkText, setBulkText] = useState('');
+  const [puzzles, setPuzzles] = useState(DEFAULT_PUZZLES);
+  const [mapCategory, setMapCategory] = useState('india-states');
+  const [mapQuestionType, setMapQuestionType] = useState('find-on-map');
+  const [mapLocations, setMapLocations] = useState(DEFAULT_MAP_LOCATIONS);
+  const [activeMapPickerIdx, setActiveMapPickerIdx] = useState(null);
+  const [showMapPresetsModal, setShowMapPresetsModal] = useState(false);
+  const [showNewMapSetModal, setShowNewMapSetModal] = useState(false);
+  const [showMapBulk, setShowMapBulk] = useState(false);
+  const [mapBulkText, setMapBulkText] = useState('');
+  const [crosswordText, setCrosswordText] = useState(DEFAULT_CROSSWORD);
+  const [crosswordPreview, setCrosswordPreview] = useState(null);
+
+  // Step 3: Schedule & Duration
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [timeLimit, setTimeLimit] = useState(0);
-  
-  // Privacy & Access
+
+  // Step 4: Access & Participation
   const [isPrivate, setIsPrivate] = useState(false);
   const [accessCode, setAccessCode] = useState('');
   const [hideLeaderboard, setHideLeaderboard] = useState(false);
   const [showQuizAnswers, setShowQuizAnswers] = useState(false);
-  
-  // Edit unlock state
+
+  // Wizard UI, Validation & Submission State
+  const [currentStep, setCurrentStep] = useState(0);
+  const [maxUnlockedStep, setMaxUnlockedStep] = useState(0);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [stepErrors, setStepErrors] = useState({});
   const [tournamentData, setTournamentData] = useState(null);
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingDeleteModal, setPendingDeleteModal] = useState(false);
-  const [alertInfo, setAlertInfo] = useState(null); // { message, title, variant, onConfirm }
-  const showAlert = (message, title = "Notice", variant = "warning", onConfirm = null) => {
+  const [pendingPublishConfirm, setPendingPublishConfirm] = useState(null);
+  const [pendingLeavePath, setPendingLeavePath] = useState(null);
+  const [alertInfo, setAlertInfo] = useState(null);
+  const allowNavigationRef = useRef(false);
+
+  const showAlert = useCallback((message, title = 'Notice', variant = 'warning', onConfirm = null) => {
     setAlertInfo({ message, title, variant, onConfirm });
-  };
-  
+  }, []);
+
+  const buildSnapshot = useCallback((overrides = {}) => ({
+    basic: JSON.stringify({
+      name: (overrides.name ?? name).trim(),
+      gameType: overrides.gameType ?? gameType
+    }),
+    config: JSON.stringify({
+      type: overrides.type ?? type,
+      useCustomText: overrides.useCustomText ?? useCustomText,
+      customSections: overrides.customSections ?? customSections,
+      quizQuestions: overrides.quizQuestions ?? quizQuestions,
+      puzzles: overrides.puzzles ?? puzzles,
+      mapCategory: overrides.mapCategory ?? mapCategory,
+      mapQuestionType: overrides.mapQuestionType ?? mapQuestionType,
+      mapLocations: overrides.mapLocations ?? mapLocations,
+      crosswordText: overrides.crosswordText ?? crosswordText
+    }),
+    schedule: JSON.stringify({
+      startTime: overrides.startTime ?? startTime,
+      endTime: overrides.endTime ?? endTime,
+      timeLimit: Number(overrides.timeLimit ?? timeLimit) || 0
+    }),
+    access: JSON.stringify({
+      isPrivate: Boolean(overrides.isPrivate ?? isPrivate),
+      accessCode: (overrides.accessCode ?? accessCode).trim().toUpperCase(),
+      hideLeaderboard: Boolean(overrides.hideLeaderboard ?? hideLeaderboard),
+      showQuizAnswers: Boolean(overrides.showQuizAnswers ?? showQuizAnswers)
+    })
+  }), [
+    name, gameType, type, useCustomText, customSections, quizQuestions, puzzles,
+    mapCategory, mapQuestionType, mapLocations, crosswordText, startTime, endTime,
+    timeLimit, isPrivate, accessCode, hideLeaderboard, showQuizAnswers
+  ]);
+
+  const [initialSnapshot, setInitialSnapshot] = useState(() => buildSnapshot({
+    name: '',
+    gameType: 'typing',
+    type: 'English',
+    useCustomText: false,
+    customSections: DEFAULT_CUSTOM_SECTIONS,
+    quizQuestions: DEFAULT_QUIZ_QUESTIONS,
+    puzzles: DEFAULT_PUZZLES,
+    mapCategory: 'india-states',
+    mapQuestionType: 'find-on-map',
+    mapLocations: DEFAULT_MAP_LOCATIONS,
+    crosswordText: DEFAULT_CROSSWORD,
+    startTime: '',
+    endTime: '',
+    timeLimit: 0,
+    isPrivate: false,
+    accessCode: '',
+    hideLeaderboard: false,
+    showQuizAnswers: false
+  }));
+
+  const currentSnapshot = useMemo(() => buildSnapshot(), [buildSnapshot]);
+
+  const changedSections = useMemo(() => {
+    const diffs = [];
+    if (currentSnapshot.basic !== initialSnapshot.basic) diffs.push('Basic Info');
+    if (currentSnapshot.config !== initialSnapshot.config) diffs.push('Configuration');
+    if (currentSnapshot.schedule !== initialSnapshot.schedule) diffs.push('Schedule');
+    if (currentSnapshot.access !== initialSnapshot.access) diffs.push('Access');
+    return diffs;
+  }, [currentSnapshot, initialSnapshot]);
+
+  const hasUnsavedChanges = isUnlocked && changedSections.length > 0;
+
   const generateRandomCode = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let result = '';
@@ -46,50 +169,8 @@ const CreateTournament = () => {
       result += chars.charAt(Math.floor(Math.random() * chars.length));
     }
     setAccessCode(result);
+    setFieldErrors(prev => ({ ...prev, accessCode: '' }));
   };
-  
-  // Custom text option (Typing)
-  const [useCustomText, setUseCustomText] = useState(false);
-  const [customSections, setCustomSections] = useState([
-    { language: 'English', text: '', dir: 'ltr' }
-  ]);
-
-  // Quiz options
-  const [quizQuestions, setQuizQuestions] = useState([
-    { type: 'mcq', question: '', options: ['', '', '', ''], correctOptionIndex: 0, correctAnswer: '', timeLimitSec: 30, points: 1 }
-  ]);
-  const [bulkText, setBulkText] = useState('');
-
-  // Logic puzzles options
-  const [puzzles, setPuzzles] = useState([
-    { type: 'nonogram', size: '10x10', customGrid: '' }
-  ]);
-
-  // Map options & interactive authoring
-  const [mapCategory, setMapCategory] = useState('india-states');
-  const [mapQuestionType, setMapQuestionType] = useState('find-on-map');
-  const [mapLocations, setMapLocations] = useState([
-    { prompt: 'Spot India', lat: 20.5937, lng: 78.9629, radiusKm: 500, fact: 'Home to the ancient Indus Valley Civilization and the Himalayas.' }
-  ]);
-  const [activeMapPickerIdx, setActiveMapPickerIdx] = useState(null);
-  const [showMapPresetsModal, setShowMapPresetsModal] = useState(false);
-  const [showNewMapSetModal, setShowNewMapSetModal] = useState(false);
-  const [showMapBulk, setShowMapBulk] = useState(false);
-  const [mapBulkText, setMapBulkText] = useState('');
-
-  const handleSaveNewMapSet = (newSet) => {
-    if (newSet.title && !name) {
-      setName(newSet.title);
-    }
-    if (newSet.category) setMapCategory(newSet.category);
-    if (newSet.questionType) setMapQuestionType(newSet.questionType);
-    setMapLocations(newSet.locations);
-    showAlert(`Loaded map set "${newSet.title}" with ${newSet.locations.length} locations (${newSet.questionType === 'name-the-place' ? 'Name the place' : 'Find it on map'}).`, "Map Set Loaded", "primary");
-  };
-
-  // Crossword options
-  const [crosswordText, setCrosswordText] = useState('angle A shape made by two lines meeting\nbrake Stop a vehicle / sounds like something broken');
-  const [crosswordPreview, setCrosswordPreview] = useState(null);
 
   useEffect(() => {
     const checkAccessAndLoad = async () => {
@@ -99,91 +180,177 @@ const CreateTournament = () => {
       }
       const verifiedAdmin = await authService.refreshAdminClaim();
       if (!verifiedAdmin) {
-        showAlert("Administrator custom claim privileges are required to create or edit tournaments.", "Administrator Required", "warning", () => navigate('/dashboard'));
+        showAlert(
+          'Administrator custom claim privileges are required to create or edit tournaments.',
+          'Administrator Required',
+          'warning',
+          () => navigate('/dashboard')
+        );
         return;
       }
-      if (id) {
-        const t = await dbService.getAdminTournament(id);
-        if (!t) {
-          showAlert("Tournament not found.", "Tournament Missing", "danger", () => navigate('/admin/dashboard'));
-          return;
-        }
-        setTournamentData(t);
-        setIsUnlocked(true);
 
-        setName(t.name);
-          setGameType(t.gameType || 'typing');
-          setType(t.type || 'English');
-          const formatLocal = (isoString) => {
-            const date = new Date(isoString);
-            return new Date(date.getTime() - (date.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
-          };
-          setStartTime(formatLocal(t.startTime));
-          setEndTime(formatLocal(t.endTime));
-          if (t.timeLimit) setTimeLimit(t.timeLimit);
-          if (t.isPrivate) {
-            setIsPrivate(true);
-            setAccessCode(t.accessCode || '');
+      if (id) {
+        try {
+          const t = await dbService.getAdminTournament(id);
+          if (!t) {
+            showAlert('Tournament not found.', 'Tournament Missing', 'danger', () => navigate('/admin/dashboard'));
+            return;
           }
-          if (t.hideLeaderboard) {
-            setHideLeaderboard(true);
-          }
-          if (t.showQuizAnswers) {
-            setShowQuizAnswers(true);
-          }
-          if (t.customText) {
-            setUseCustomText(true);
-            setCustomSections(t.customText);
-          }
-          if (t.quizQuestions) {
-            const mapped = t.quizQuestions.map(q => ({
-              ...q,
-              type: q.type || 'mcq',
-              section: q.section || 'General',
-              correctAnswer: q.correctAnswer || '',
-              points: q.points || 1
-            }));
-            setQuizQuestions(mapped);
-          }
+          setTournamentData(t);
+
+          const loadedName = t.name || '';
+          let loadedGameType = t.gameType || 'typing';
+          const loadedType = t.type || 'English';
+          const loadedStart = t.startTime ? toLocalInputValue(t.startTime) : '';
+          const loadedEnd = t.endTime ? toLocalInputValue(t.endTime) : '';
+          const loadedTimeLimit = t.timeLimit || 0;
+          const loadedIsPrivate = Boolean(t.isPrivate);
+          const loadedAccessCode = t.isPrivate ? (t.accessCode || '') : '';
+          const loadedHideLb = Boolean(t.hideLeaderboard);
+          const loadedShowQuiz = Boolean(t.showQuizAnswers);
+          const loadedUseCustom = Boolean(t.customText);
+          const loadedCustomSections = t.customText || DEFAULT_CUSTOM_SECTIONS;
+          const loadedQuiz = t.quizQuestions
+            ? t.quizQuestions.map(q => ({
+                ...q,
+                type: q.type || 'mcq',
+                section: q.section || 'General',
+                correctAnswer: q.correctAnswer || '',
+                points: q.points || 1
+              }))
+            : DEFAULT_QUIZ_QUESTIONS;
+
+          let loadedPuzzles = DEFAULT_PUZZLES;
           if (t.puzzles) {
-            setPuzzles(t.puzzles.map(p => ({
+            loadedPuzzles = t.puzzles.map(p => ({
               ...p,
               customGrid: p.customGrid ? JSON.stringify(p.customGrid, null, 2) : ''
-            })));
+            }));
           } else if (t.gameType === 'nonogram' || t.gameType === 'shikaku' || t.gameType === 'sudoku') {
-            setGameType('logic-puzzle');
-            setPuzzles([{
+            loadedGameType = 'logic-puzzle';
+            loadedPuzzles = [{
               type: t.gameType,
               size: t.gameType === 'sudoku' ? (t.difficulty || t.puzzleSize || 'medium') : (t.puzzleSize || '7x7'),
               customGrid: t.customPuzzle ? JSON.stringify(t.customPuzzle, null, 2) : ''
-            }]);
+            }];
           }
-          if (t.mapLocations) {
-            setMapLocations(t.mapLocations);
-          }
-          if (t.category) {
-            setMapCategory(t.category);
-          }
-          if (t.questionType) {
-            setMapQuestionType(t.questionType);
-          }
-          if (t.crosswordText) {
-            setCrosswordText(t.crosswordText);
-          }
+
+          const loadedMapLocs = t.mapLocations || DEFAULT_MAP_LOCATIONS;
+          const loadedMapCat = t.category || 'india-states';
+          const loadedMapQType = t.questionType || 'find-on-map';
+          const loadedCrossword = t.crosswordText || DEFAULT_CROSSWORD;
+
+          setName(loadedName);
+          setGameType(loadedGameType);
+          setType(loadedType);
+          setStartTime(loadedStart);
+          setEndTime(loadedEnd);
+          setTimeLimit(loadedTimeLimit);
+          setIsPrivate(loadedIsPrivate);
+          setAccessCode(loadedAccessCode);
+          setHideLeaderboard(loadedHideLb);
+          setShowQuizAnswers(loadedShowQuiz);
+          setUseCustomText(loadedUseCustom);
+          setCustomSections(loadedCustomSections);
+          setQuizQuestions(loadedQuiz);
+          setPuzzles(loadedPuzzles);
+          setMapLocations(loadedMapLocs);
+          setMapCategory(loadedMapCat);
+          setMapQuestionType(loadedMapQType);
+          setCrosswordText(loadedCrossword);
+
+          setInitialSnapshot(buildSnapshot({
+            name: loadedName,
+            gameType: loadedGameType,
+            type: loadedType,
+            useCustomText: loadedUseCustom,
+            customSections: loadedCustomSections,
+            quizQuestions: loadedQuiz,
+            puzzles: loadedPuzzles,
+            mapCategory: loadedMapCat,
+            mapQuestionType: loadedMapQType,
+            mapLocations: loadedMapLocs,
+            crosswordText: loadedCrossword,
+            startTime: loadedStart,
+            endTime: loadedEnd,
+            timeLimit: loadedTimeLimit,
+            isPrivate: loadedIsPrivate,
+            accessCode: loadedAccessCode,
+            hideLeaderboard: loadedHideLb,
+            showQuizAnswers: loadedShowQuiz
+          }));
+          setMaxUnlockedStep(TOURNAMENT_STEPS.length - 1);
+          setIsUnlocked(true);
+        } catch (err) {
+          showAlert(err?.message || 'Unable to load tournament details.', 'Load Error', 'danger', () => navigate('/admin/dashboard'));
+        }
       } else {
         setIsUnlocked(true);
       }
     };
-    checkAccessAndLoad();
-  }, [navigate, id]);
 
+    checkAccessAndLoad();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, navigate]);
+
+  // Warn before browser refresh / tab close with unsaved changes
+  useEffect(() => {
+    if (!hasUnsavedChanges) return undefined;
+    const handleBeforeUnload = (e) => {
+      if (allowNavigationRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  // Warn before leaving via internal links (<Link> / Navbar / Footer) with unsaved changes
+  useEffect(() => {
+    if (!hasUnsavedChanges) return undefined;
+    const handleDocClick = (e) => {
+      if (allowNavigationRef.current || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      const anchor = e.target.closest('a[href]');
+      if (!anchor) return;
+      if (anchor.target && anchor.target !== '_self') return;
+      if (anchor.hasAttribute('download')) return;
+
+      const href = anchor.getAttribute('href');
+      if (!href || href.startsWith('#')) return;
+      try {
+        const dest = new URL(anchor.href, window.location.origin);
+        if (dest.origin !== window.location.origin) return;
+        const targetPath = `${dest.pathname}${dest.search}${dest.hash}`;
+        const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        if (targetPath !== currentPath) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPendingLeavePath(targetPath);
+        }
+      } catch {
+        // Ignore malformed URLs
+      }
+    };
+
+    document.addEventListener('click', handleDocClick, true);
+    return () => document.removeEventListener('click', handleDocClick, true);
+  }, [hasUnsavedChanges]);
+
+  const safeNavigateAway = (path) => {
+    allowNavigationRef.current = true;
+    navigate(path);
+  };
+
+  // Typing Handlers
   const handleAddSection = () => {
     setCustomSections([...customSections, { language: 'English', text: '', dir: 'ltr' }]);
   };
 
   const handleUpdateSection = (idx, field, value) => {
     const updated = [...customSections];
-    updated[idx][field] = value;
+    updated[idx] = { ...updated[idx], [field]: value };
     if (field === 'language') {
       updated[idx].dir = (value === 'Arabic' || value === 'Urdu') ? 'rtl' : 'ltr';
     }
@@ -191,10 +358,10 @@ const CreateTournament = () => {
   };
 
   const handleRemoveSection = (idx) => {
-    const updated = customSections.filter((_, i) => i !== idx);
-    setCustomSections(updated);
+    setCustomSections(customSections.filter((_, i) => i !== idx));
   };
 
+  // Quiz Handlers
   const handleAddQuizQuestion = () => {
     const lastSection = quizQuestions.length > 0 ? quizQuestions[quizQuestions.length - 1].section || 'General' : 'General';
     setQuizQuestions([...quizQuestions, { type: 'mcq', section: lastSection, question: '', options: ['', '', '', ''], correctOptionIndex: 0, correctAnswer: '', timeLimitSec: 30, points: 1 }]);
@@ -202,54 +369,55 @@ const CreateTournament = () => {
 
   const handleUpdateQuizQuestion = (idx, field, value) => {
     const updated = [...quizQuestions];
-    updated[idx][field] = value;
+    updated[idx] = { ...updated[idx], [field]: value };
     setQuizQuestions(updated);
   };
 
   const handleUpdateQuizOption = (qIdx, optIdx, value) => {
     const updated = [...quizQuestions];
-    updated[qIdx].options[optIdx] = value;
+    const nextOpts = [...updated[qIdx].options];
+    nextOpts[optIdx] = value;
+    updated[qIdx] = { ...updated[qIdx], options: nextOpts };
     setQuizQuestions(updated);
   };
 
   const handleRemoveQuizQuestion = (idx) => {
-    const updated = quizQuestions.filter((_, i) => i !== idx);
-    setQuizQuestions(updated);
+    setQuizQuestions(quizQuestions.filter((_, i) => i !== idx));
   };
 
-  const handleBulkImport = () => {
+  const handleBulkImportQuiz = () => {
     if (!bulkText.trim()) return;
     try {
       const lines = bulkText.split('\n').filter(l => l.trim());
       const newQs = lines.map(line => {
         const parts = line.split('\t').map(p => p.trim());
-        const qType = parts[0].toLowerCase();
-        
+        const qType = (parts[0] || '').toLowerCase();
         if (qType === 'mcq') {
-          let _, sec, q, o1, o2, o3, o4, correct, time, pts;
+          let _t, sec, q, o1, o2, o3, o4, correct, time, pts;
           if (parts.length >= 10) {
-            [_, sec, q, o1, o2, o3, o4, correct, time, pts] = parts;
+            [_t, sec, q, o1, o2, o3, o4, correct, time, pts] = parts;
           } else {
             sec = 'General';
-            [_, q, o1, o2, o3, o4, correct, time, pts] = parts;
+            [_t, q, o1, o2, o3, o4, correct, time, pts] = parts;
           }
           return {
             type: 'mcq',
             section: sec || 'General',
             question: q || '',
             options: [o1 || '', o2 || '', o3 || '', o4 || ''],
-            correctOptionIndex: Math.max(0, parseInt(correct) - 1 || 0),
+            correctOptionIndex: Math.max(0, (parseInt(correct, 10) || 1) - 1),
             correctAnswer: '',
-            timeLimitSec: parseInt(time) || 30,
-            points: parseInt(pts) || 1
+            timeLimitSec: parseInt(time, 10) || 30,
+            points: parseInt(pts, 10) || 1
           };
-        } else if (qType === 'text') {
-          let _, sec, q, ans, time, pts;
+        }
+        if (qType === 'text') {
+          let _t, sec, q, ans, time, pts;
           if (parts.length >= 6) {
-            [_, sec, q, ans, time, pts] = parts;
+            [_t, sec, q, ans, time, pts] = parts;
           } else {
             sec = 'General';
-            [_, q, ans, time, pts] = parts;
+            [_t, q, ans, time, pts] = parts;
           }
           return {
             type: 'text',
@@ -258,51 +426,27 @@ const CreateTournament = () => {
             options: ['', '', '', ''],
             correctOptionIndex: 0,
             correctAnswer: ans || '',
-            timeLimitSec: parseInt(time) || 30,
-            points: parseInt(pts) || 1
+            timeLimitSec: parseInt(time, 10) || 30,
+            points: parseInt(pts, 10) || 1
           };
-        } else {
-          throw new Error(`Unknown question type: ${qType}`);
         }
+        throw new Error(`Unknown question type: "${qType}"`);
       });
       setQuizQuestions([...quizQuestions, ...newQs]);
       setBulkText('');
-      showAlert(`Imported ${newQs.length} questions successfully!`, "Import Complete", "primary");
+      toast.success(`Imported ${newQs.length} quiz questions.`);
     } catch (err) {
-      showAlert("Error importing: Make sure format is correct (tab-separated). " + err.message, "Import Error", "danger");
+      showAlert(`Error importing TSV rows: ${err.message}`, 'Import Error', 'danger');
     }
   };
 
-  const handlePreviewCrossword = async () => {
-    if (!crosswordText.trim()) return;
-    try {
-      const lines = crosswordText.split('\n').filter(l => l.trim());
-      const inputJson = [];
-      for (let line of lines) {
-        const firstSpaceIndex = line.indexOf(' ');
-        if (firstSpaceIndex === -1) {
-          showAlert(`Invalid line format: "${line}". Must be "word clue"`, "Format Error", "warning");
-          return;
-        }
-        const word = line.substring(0, firstSpaceIndex).trim().toLowerCase();
-        const clue = line.substring(firstSpaceIndex + 1).trim();
-        if (!word || !clue) {
-          showAlert(`Invalid line format: "${line}". Missing word or clue.`, "Missing Field", "warning");
-          return;
-        }
-        inputJson.push({ answer: word, clue });
-      }
-      const { default: clg } = await import('crossword-layout-generator');
-      const layout = clg.generateLayout(inputJson);
-      if (layout.table.length === 0) {
-        showAlert("Could not generate a crossword from these words. Try adding more crossing letters.", "Generation Issue", "warning");
-        setCrosswordPreview(null);
-      } else {
-        setCrosswordPreview(layout.table);
-      }
-    } catch (err) {
-      showAlert("Error generating preview: " + err.message, "Preview Error", "danger");
-    }
+  // Map Handlers
+  const handleSaveNewMapSet = (newSet) => {
+    if (newSet.title && !name.trim()) setName(newSet.title);
+    if (newSet.category) setMapCategory(newSet.category);
+    if (newSet.questionType) setMapQuestionType(newSet.questionType);
+    setMapLocations(newSet.locations);
+    toast.success(`Loaded map set "${newSet.title}" (${newSet.locations.length} locations).`);
   };
 
   const handleBulkImportMap = () => {
@@ -311,7 +455,6 @@ const CreateTournament = () => {
       const lines = mapBulkText.split('\n').filter(l => l.trim());
       const newLocs = [];
       for (const line of lines) {
-        // Formats supported: Prompt | Lat | Lng | Radius | Fact
         const parts = line.includes('|') ? line.split('|').map(s => s.trim()) : line.split('\t').map(s => s.trim());
         if (parts.length >= 3) {
           const prompt = parts[0];
@@ -328,50 +471,232 @@ const CreateTournament = () => {
         setMapLocations(prev => [...prev, ...newLocs]);
         setMapBulkText('');
         setShowMapBulk(false);
-        showAlert(`Imported ${newLocs.length} map locations successfully!`, "Import Successful", "primary");
+        toast.success(`Imported ${newLocs.length} map locations.`);
       } else {
-        showAlert("Could not parse map lines. Use: 'Prompt | Lat | Lng | Radius'", "Format Error", "warning");
+        showAlert('Could not parse map lines. Use: "Prompt | Lat | Lng | Radius"', 'Format Error', 'warning');
       }
-    } catch (e) {
-      showAlert("Error parsing text: " + e.message, "Import Error", "danger");
+    } catch (err) {
+      showAlert(`Error parsing text: ${err.message}`, 'Import Error', 'danger');
     }
   };
 
-  const handleCreate = async (e) => {
-    e.preventDefault();
-    
-    if(!name || !startTime || !endTime) {
-      showAlert("Please fill all required fields", "Incomplete Form", "warning");
+  // Crossword Preview
+  const parseCrosswordEntries = (text) => {
+    const lines = text.split('\n').filter(l => l.trim());
+    if (lines.length === 0) {
+      return { error: 'Please enter at least one word and clue pair.', entries: null };
+    }
+    const entries = [];
+    for (const line of lines) {
+      const firstSpaceIndex = line.indexOf(' ');
+      if (firstSpaceIndex === -1) {
+        return { error: `Invalid line format: "${line}". Must be "word clue".`, entries: null };
+      }
+      const word = line.substring(0, firstSpaceIndex).trim().toLowerCase();
+      const clue = line.substring(firstSpaceIndex + 1).trim();
+      if (!word || !clue) {
+        return { error: `Missing word or clue on line: "${line}".`, entries: null };
+      }
+      entries.push({ answer: word, clue });
+    }
+    return { error: null, entries };
+  };
+
+  const handlePreviewCrossword = async () => {
+    const { error, entries } = parseCrosswordEntries(crosswordText);
+    if (error) {
+      showAlert(error, 'Format Error', 'warning');
+      return;
+    }
+    try {
+      const { default: clg } = await import('crossword-layout-generator');
+      const layout = clg.generateLayout(entries);
+      if (!layout.table || layout.table.length === 0) {
+        showAlert('Could not generate a crossword from these words. Try adding more crossing letters.', 'Generation Issue', 'warning');
+        setCrosswordPreview(null);
+      } else {
+        setCrosswordPreview(layout.table);
+      }
+    } catch (err) {
+      showAlert(`Error generating preview: ${err.message}`, 'Preview Error', 'danger');
+    }
+  };
+
+  // Step Validation
+  const validateStep = useCallback((stepIdx) => {
+    const errs = {};
+
+    if (stepIdx === 0) {
+      const trimmed = name.trim();
+      if (!trimmed) errs.name = 'Tournament name is required.';
+      else if (trimmed.length > 100) errs.name = 'Tournament name must be 100 characters or fewer.';
+    }
+
+    if (stepIdx === 1) {
+      if (gameType === 'typing' && useCustomText) {
+        if (customSections.length === 0 || customSections.some(s => !s.text.trim())) {
+          errs.customText = 'Fill in every custom text section or disable "Use Custom Text".';
+        }
+      } else if (gameType === 'quiz') {
+        const isInvalid = quizQuestions.length === 0 || quizQuestions.some(q => {
+          if (!q.question.trim()) return true;
+          if ((q.type || 'mcq') === 'mcq' && q.options.some(o => !o.trim())) return true;
+          if (q.type === 'text' && !q.correctAnswer.trim()) return true;
+          return false;
+        });
+        if (isInvalid) {
+          errs.quiz = 'Complete every quiz question prompt and all required options/answers.';
+        }
+      } else if (gameType === 'logic-puzzle') {
+        if (puzzles.length === 0) {
+          errs.logic = 'At least one puzzle stage is required.';
+        } else {
+          for (const p of puzzles) {
+            if (p.customGrid && p.customGrid.trim()) {
+              try {
+                const parsed = JSON.parse(p.customGrid);
+                if (!Array.isArray(parsed) || parsed.length === 0 || !Array.isArray(parsed[0])) {
+                  errs.logic = 'Custom Grid JSON must be a valid non-empty 2D array.';
+                  break;
+                }
+              } catch (err) {
+                errs.logic = `Invalid Custom Grid JSON: ${err.message}`;
+                break;
+              }
+            }
+          }
+        }
+      } else if (gameType === 'map') {
+        if (mapLocations.length === 0 || mapLocations.some(l => !(l.prompt || l.name || '').trim())) {
+          errs.map = 'Every map location must have a target prompt/name.';
+        }
+      } else if (gameType === 'crossword') {
+        const { error } = parseCrosswordEntries(crosswordText);
+        if (error) errs.crossword = error;
+      }
+    }
+
+    if (stepIdx === 2) {
+      if (!startTime) errs.startTime = 'Start date and time are required.';
+      if (!endTime) errs.endTime = 'End date and time are required.';
+      if (startTime && endTime && new Date(endTime) <= new Date(startTime)) {
+        errs.endTime = 'End time must be strictly after start time.';
+      }
+      if (Number(timeLimit) < 0) {
+        errs.timeLimit = 'Attempt time limit cannot be negative.';
+      }
+    }
+
+    if (stepIdx === 3) {
+      if (isPrivate && !accessCode.trim()) {
+        errs.accessCode = 'Access PIN code is required for private tournaments.';
+      }
+    }
+
+    return errs;
+  }, [
+    name, gameType, useCustomText, customSections, quizQuestions,
+    puzzles, mapLocations, crosswordText, startTime, endTime, timeLimit, isPrivate, accessCode
+  ]);
+
+  const validateAllBeforeSubmit = () => {
+    const combinedErrors = {};
+    const stepFlagMap = {};
+    let firstInvalidStep = null;
+
+    for (let s = 0; s <= 3; s++) {
+      const sErrs = validateStep(s);
+      if (Object.keys(sErrs).length > 0) {
+        Object.assign(combinedErrors, sErrs);
+        stepFlagMap[s] = true;
+        if (firstInvalidStep === null) firstInvalidStep = s;
+      }
+    }
+
+    setFieldErrors(combinedErrors);
+    setStepErrors(stepFlagMap);
+    return firstInvalidStep;
+  };
+
+  const handleNextStep = () => {
+    const errs = validateStep(currentStep);
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(prev => ({ ...prev, ...errs }));
+      setStepErrors(prev => ({ ...prev, [currentStep]: true }));
+      toast.error(Object.values(errs)[0]);
       return;
     }
 
-    if (new Date(endTime) <= new Date(startTime)) {
-      showAlert("End Time must be strictly after Start Time.", "Invalid Schedule", "warning");
-      return;
-    }
+    setStepErrors(prev => ({ ...prev, [currentStep]: false }));
+    setFieldErrors({});
+    const nextStep = Math.min(TOURNAMENT_STEPS.length - 1, currentStep + 1);
+    setCurrentStep(nextStep);
+    setMaxUnlockedStep(prev => Math.max(prev, nextStep));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-    if (isPrivate && !accessCode.trim()) {
-      showAlert("Please enter a tournament access code for this private tournament, or click 'Generate Code'.", "Access Code Required", "warning");
+  const handleStepSelect = (targetIdx) => {
+    if (!isEditMode && targetIdx > maxUnlockedStep) return;
+    if (targetIdx > currentStep && !isEditMode) {
+      const errs = validateStep(currentStep);
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors(prev => ({ ...prev, ...errs }));
+        setStepErrors(prev => ({ ...prev, [currentStep]: true }));
+        toast.error(Object.values(errs)[0]);
+        return;
+      }
+    }
+    setCurrentStep(targetIdx);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Schedule Helper Buttons
+  const handleSetStartNow = () => {
+    const now = new Date();
+    const nowInput = toLocalInputValue(now);
+    setStartTime(nowInput);
+    if (!endTime || new Date(endTime) <= now) {
+      setEndTime(toLocalInputValue(new Date(now.getTime() + 2 * 3600 * 1000)));
+    }
+    setFieldErrors(prev => ({ ...prev, startTime: '', endTime: '' }));
+  };
+
+  const handleApplyWindowDuration = (hours) => {
+    const base = startTime ? new Date(startTime) : new Date();
+    if (!startTime) setStartTime(toLocalInputValue(base));
+    const computedEnd = new Date(base.getTime() + hours * 3600 * 1000);
+    setEndTime(toLocalInputValue(computedEnd));
+    setFieldErrors(prev => ({ ...prev, startTime: '', endTime: '' }));
+  };
+
+  // Prepare Final Payload + Ask Confirmation Before Publish/Update
+  const handleRequestSubmit = async (e) => {
+    e?.preventDefault();
+    if (isSubmitting) return;
+
+    const invalidStep = validateAllBeforeSubmit();
+    if (invalidStep !== null) {
+      setCurrentStep(invalidStep);
+      toast.error(`Please fix the highlighted errors in Step ${invalidStep + 1}.`);
       return;
     }
 
     try {
       const currentUser = authService.getCurrentUser() || { username: 'user', displayName: 'User' };
       const tournament = {
-        name,
+        name: name.trim(),
         gameType,
         type: gameType === 'typing' ? type : 'Standard',
         startTime: new Date(startTime).toISOString(),
         endTime: new Date(endTime).toISOString(),
-        timeLimit: parseInt(timeLimit) || 0,
-        isPrivate: !!isPrivate,
+        timeLimit: parseInt(timeLimit, 10) || 0,
+        isPrivate: Boolean(isPrivate),
         accessCode: isPrivate ? accessCode.trim().toUpperCase() : '',
         hideLeaderboard,
-        showQuizAnswers: gameType === 'quiz' ? !!showQuizAnswers : false,
+        showQuizAnswers: gameType === 'quiz' ? Boolean(showQuizAnswers) : false
       };
 
       if (!id) {
-        // Only set creator for new tournaments; never overwrite original creator on edit
         tournament.createdBy = currentUser.username;
         tournament.creatorName = (currentUser.displayName || currentUser.username).replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '');
         tournament.createdAt = new Date().toISOString();
@@ -379,50 +704,21 @@ const CreateTournament = () => {
 
       if (gameType === 'typing') {
         if (useCustomText) {
-          if(customSections.some(s => !s.text.trim())) {
-            showAlert("Please fill all custom text sections or disable custom text.", "Incomplete Custom Text", "warning");
-            return;
-          }
           tournament.customText = customSections;
           const langs = new Set(customSections.map(s => s.language));
-          if(langs.size > 2) tournament.type = 'Trilingual';
-          else if(langs.size === 2) tournament.type = 'Bilingual';
+          if (langs.size > 2) tournament.type = 'Trilingual';
+          else if (langs.size === 2) tournament.type = 'Bilingual';
           else tournament.type = [...langs][0] || 'English';
         }
       } else if (gameType === 'quiz') {
-        const isInvalid = quizQuestions.some(q => {
-          if (!q.question.trim()) return true;
-          if (q.type === 'mcq' && q.options.some(o => !o.trim())) return true;
-          if (q.type === 'text' && !q.correctAnswer.trim()) return true;
-          return false;
-        });
-        if(isInvalid) {
-          showAlert("Please fill all quiz questions, options, and answers completely.", "Incomplete Quiz", "warning");
-          return;
-        }
         tournament.quizQuestions = quizQuestions;
       } else if (gameType === 'logic-puzzle') {
-        const processedPuzzles = [];
-        for (let p of puzzles) {
-          let customGridObj = null;
-          if (p.customGrid.trim()) {
-            try {
-              customGridObj = JSON.parse(p.customGrid);
-              if (!Array.isArray(customGridObj)) throw new Error("Must be a 2D array");
-            } catch(err) {
-              showAlert("Invalid JSON for custom grid: " + err.message, "JSON Parse Error", "danger");
-              return;
-            }
-          }
-          processedPuzzles.push({ type: p.type, size: p.size, customGrid: customGridObj });
-        }
-        tournament.puzzles = processedPuzzles;
+        tournament.puzzles = puzzles.map(p => ({
+          type: p.type,
+          size: p.size,
+          customGrid: p.customGrid && p.customGrid.trim() ? JSON.parse(p.customGrid) : null
+        }));
       } else if (gameType === 'map') {
-        const isInvalid = mapLocations.some(l => !(l.prompt || l.name || '').trim());
-        if (isInvalid) {
-          showAlert("Please fill in prompt / names for all map locations.", "Incomplete Map Locations", "warning");
-          return;
-        }
         tournament.category = mapCategory || 'india-states';
         tournament.questionType = mapQuestionType || 'find-on-map';
         tournament.mapLocations = mapLocations.map(l => ({
@@ -437,60 +733,60 @@ const CreateTournament = () => {
           questionType: mapQuestionType || l.questionType || 'find-on-map'
         }));
       } else if (gameType === 'crossword') {
-        if (!crosswordText.trim()) {
-          showAlert("Please enter crossword words and clues.", "Crossword Required", "warning");
-          return;
-        }
-        
-        const lines = crosswordText.split('\n').filter(l => l.trim());
-        const inputJson = [];
-        for (let line of lines) {
-          const firstSpaceIndex = line.indexOf(' ');
-          if (firstSpaceIndex === -1) {
-            showAlert(`Invalid line format: "${line}". Must be "word clue"`, "Format Error", "warning");
-            return;
-          }
-          const word = line.substring(0, firstSpaceIndex).trim().toLowerCase();
-          const clue = line.substring(firstSpaceIndex + 1).trim();
-          if (!word || !clue) {
-            showAlert(`Invalid line format: "${line}". Missing word or clue.`, "Missing Word or Clue", "warning");
-            return;
-          }
-          inputJson.push({ answer: word, clue });
-        }
-        
+        const { entries } = parseCrosswordEntries(crosswordText);
         const { default: clg } = await import('crossword-layout-generator');
-        const layout = clg.generateLayout(inputJson);
-        if (layout.table.length === 0) {
-          showAlert("Could not generate a crossword from these words. Try adding more crossing letters.", "Crossword Error", "warning");
+        const layout = clg.generateLayout(entries);
+        if (!layout.table || layout.table.length === 0) {
+          setStepErrors(prev => ({ ...prev, 1: true }));
+          setFieldErrors(prev => ({ ...prev, crossword: 'Could not generate a valid intersecting grid from these words.' }));
+          setCurrentStep(1);
+          toast.error('Crossword layout could not cross these words. Please adjust clues in Step 2.');
           return;
         }
-        
-        // Flatten nested array for Firebase
-        const flatLayout = {
+        tournament.crosswordText = crosswordText;
+        tournament.crosswordLayout = {
           ...layout,
           table: layout.table.map(row => row.join(''))
         };
-        
-        tournament.crosswordText = crosswordText;
-        tournament.crosswordLayout = flatLayout;
       }
 
+      setPendingPublishConfirm({ payload: tournament });
+    } catch (err) {
+      showAlert(`Validation error: ${err.message}`, 'Validation Issue', 'danger');
+    }
+  };
+
+  const executeConfirmSubmit = async () => {
+    if (!pendingPublishConfirm?.payload || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
       if (!(await authService.refreshAdminClaim())) {
-        showAlert("Administrator authentication required to publish or edit tournaments.", "Administrator Required", "warning", () => navigate('/admin/dashboard'));
+        setPendingPublishConfirm(null);
+        showAlert(
+          'Administrator authentication required to publish or edit tournaments.',
+          'Administrator Required',
+          'warning',
+          () => safeNavigateAway('/admin/dashboard')
+        );
         return;
       }
 
       if (id) {
-        await dbService.updateTournament(id, tournament);
+        await dbService.updateTournament(id, pendingPublishConfirm.payload);
+        toast.success(`Updated "${pendingPublishConfirm.payload.name}".`);
       } else {
-        await dbService.createTournament(tournament);
+        await dbService.createTournament(pendingPublishConfirm.payload);
+        toast.success(`Published "${pendingPublishConfirm.payload.name}"!`);
       }
-      
-      navigate('/admin/dashboard');
+
+      setPendingPublishConfirm(null);
+      safeNavigateAway('/admin/dashboard');
     } catch (err) {
-      showAlert("Error saving tournament: " + err.message, "Save Error", "danger");
+      setPendingPublishConfirm(null);
+      showAlert(`Error saving tournament: ${err.message}`, 'Save Error', 'danger');
       console.error(err);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -499,1050 +795,614 @@ const CreateTournament = () => {
     try {
       const isAdmin = await authService.refreshAdminClaim();
       if (!isAdmin) {
-        showAlert("Only an authorized administrator can delete this tournament.", "Access Denied", "warning");
+        showAlert('Only an authorized administrator can delete this tournament.', 'Access Denied', 'warning');
         return;
       }
-
       setPendingDeleteModal(true);
     } catch (err) {
-      showAlert("Error deleting tournament: " + err.message, "Delete Error", "danger");
+      showAlert(`Error deleting tournament: ${err.message}`, 'Delete Error', 'danger');
     }
   };
 
   const executeDelete = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await dbService.deleteTournament(id);
       setPendingDeleteModal(false);
-      navigate('/admin/dashboard');
+      toast.success(`Deleted tournament "${name}".`);
+      safeNavigateAway('/admin/dashboard');
     } catch (err) {
-      showAlert("Error deleting tournament: " + err.message, "Delete Error", "danger");
       setPendingDeleteModal(false);
+      showAlert(`Error deleting tournament: ${err.message}`, 'Delete Error', 'danger');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   if (!isUnlocked) {
     return (
-      <div className="container" style={{ maxWidth: '820px', margin: '0 auto', paddingTop: '2.5rem' }}>
+      <div className="container" style={{ maxWidth: '880px', margin: '0 auto', paddingTop: '2.5rem' }}>
         <SkeletonCardGrid count={2} />
       </div>
     );
   }
 
+  const currentUser = authService.getCurrentUser();
+  const hostLabel = isEditMode
+    ? (tournamentData?.creatorName || tournamentData?.createdBy || 'Organizer')
+    : ((currentUser?.displayName || currentUser?.username || 'Administrator').replace(/^guest:/, ''));
+
+  const windowDurationLabel = formatWindowDuration(startTime, endTime);
+  const timezoneLabel = getLocalTimezoneLabel();
+
+  const schedulePreviewStatus = (() => {
+    if (!startTime || !endTime) return null;
+    const s = new Date(startTime);
+    const e = new Date(endTime);
+    const now = new Date();
+    if (isNaN(s.getTime()) || isNaN(e.getTime()) || e <= s) return null;
+    if (now >= s && now <= e) return { label: 'Live immediately upon publish', pill: 'status-pill status-pill-live' };
+    if (now < s) return { label: 'Scheduled for upcoming release', pill: 'status-pill status-pill-warning' };
+    return { label: 'End date is in the past (Archived)', pill: 'status-pill status-pill-ended' };
+  })();
+
   return (
-    <div className="container" style={{ maxWidth: '820px', paddingBottom: '4rem' }}>
+    <div className="container" style={{ maxWidth: '900px', paddingBottom: '4rem' }}>
       <PageHeader
         backTo="/admin/dashboard"
         backLabel="Back to Admin Console"
-        eyebrow="Tournament Builder"
-        title={id ? 'Edit Tournament' : 'Create Tournament'}
-        subtitle="Configure live schedule, privacy PINs, and discipline content."
+        eyebrow={isEditMode ? 'Edit Competition' : 'Tournament Builder'}
+        title={isEditMode ? 'Edit Tournament' : 'Create Tournament'}
+        subtitle={
+          isEditMode
+            ? 'Review or update competition settings. Original creator attribution and unchanged fields stay intact.'
+            : 'Configure format rules, schedule window, and contestant access in five guided steps.'
+        }
+        actions={isEditMode ? (
+          <Button type="button" variant="danger" size="sm" onClick={handleDeleteTournament}>
+            <Trash2 size={14} /> Delete Tournament
+          </Button>
+        ) : null}
       />
-      
-      <form onSubmit={handleCreate}>
-        <Card style={{ marginBottom: '2rem' }}>
-          <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>General Details</h2>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '1.25rem' }}>
-            <label htmlFor="tournament-game-type" style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Format / Game Type</label>
-            <select 
-              id="tournament-game-type"
-              className="select-ui"
-              value={gameType} 
-              onChange={e => setGameType(e.target.value)}
-            >
-              <option value="typing">⌨️ Typing Competition</option>
-              <option value="quiz">❓ Quiz Competition (MCQ & Text)</option>
-              <option value="logic-puzzle">🧩 Logic Puzzles (Nonogram, Shikaku, Sudoku)</option>
-              <option value="crossword">📝 Crossword Puzzle</option>
-              <option value="map">🗺️ World Map Geography</option>
-            </select>
-          </div>
-          
-          <Input 
-            label="Tournament Name" 
-            placeholder="e.g. Spring Typing Championship"
-            value={name}
-            onChange={e => setName(e.target.value)}
-            required
-          />
-          
-          <div className="responsive-2col">
-            <Input 
-              type="datetime-local" 
-              label="Start Time"
-              value={startTime}
-              onChange={e => setStartTime(e.target.value)}
-              required
-            />
-            <Input 
-              type="datetime-local" 
-              label="End Time"
-              value={endTime}
-              onChange={e => setEndTime(e.target.value)}
-              required
-            />
-          </div>
+      {isEditMode && (
+        <EditMetadataBanner
+          tournamentData={tournamentData}
+          id={id}
+          hasUnsavedChanges={hasUnsavedChanges}
+        />
+      )}
 
-          <div style={{ marginBottom: '1.5rem', marginTop: '1rem' }}>
-            <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500' }}>Time Limit (minutes)</label>
-            <Input 
-              type="number" 
-              value={timeLimit} 
-              onChange={(e) => setTimeLimit(e.target.value)} 
-              min="0"
-            />
-            <p style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', marginTop: '0.25rem' }}>Set to 0 for unlimited time.</p>
-          </div>
+      <TournamentStepper
+        steps={TOURNAMENT_STEPS}
+        currentStep={currentStep}
+        maxUnlockedStep={maxUnlockedStep}
+        isEditMode={isEditMode}
+        stepErrors={stepErrors}
+        onStepSelect={handleStepSelect}
+      />
 
-          <div style={{ marginTop: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            <label style={{ fontSize: '0.95rem', fontWeight: '600', color: 'var(--text-primary)' }}>Visibility & Access</label>
-            
-            <div role="radiogroup" aria-label="Tournament Visibility" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
-              <div 
-                role="radio"
-                aria-checked={!isPrivate}
-                tabIndex={0}
-                onClick={() => setIsPrivate(false)}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    setIsPrivate(false);
-                  }
+      <form onSubmit={handleRequestSubmit} noValidate>
+        {/* ============================================================
+            STEP 1: BASIC INFORMATION
+           ============================================================ */}
+        {currentStep === 0 && (
+          <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
+            <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+              <h2 className="section-heading">Basic Information</h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+                Name your competition, select the arena format, and confirm the organizing host.
+              </p>
+            </div>
+
+            <div>
+              <Input
+                id="tournament-name"
+                label="Tournament Name"
+                placeholder="e.g. Spring Speed Typing Championship"
+                value={name}
+                maxLength={100}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setFieldErrors(prev => ({ ...prev, name: '' }));
                 }}
-                style={{
-                  padding: '1.25rem',
-                  borderRadius: '12px',
-                  border: !isPrivate ? '2px solid var(--primary)' : '1px solid var(--border)',
-                  background: !isPrivate ? 'rgba(79, 70, 229, 0.12)' : 'var(--surface-2)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.5rem',
-                  transition: 'all 0.2s ease',
-                  outline: 'none'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: !isPrivate ? 'var(--primary-text)' : 'var(--text-secondary)' }}>
-                  <Globe size={20} />
-                  <strong style={{ fontSize: '1rem' }}>Public Tournament</strong>
-                </div>
-                <p style={{ fontSize: '0.825rem', color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
-                  Visible to everyone on the platform. Any participant can discover and join.
-                </p>
+                error={fieldErrors.name}
+                hint={`${name.trim().length}/100 characters • Shown on public dashboards and leaderboards.`}
+                required
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.6rem' }}>
+                Competition Format <span style={{ color: 'var(--danger)' }}>*</span>
+              </label>
+              <div role="radiogroup" aria-label="Competition Format" className="wizard-format-grid">
+                {FORMAT_OPTIONS.map(opt => {
+                  const Icon = opt.icon;
+                  const isSelected = gameType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() => {
+                        setGameType(opt.id);
+                        setStepErrors(prev => ({ ...prev, 1: false }));
+                        setFieldErrors({});
+                      }}
+                      className={`wizard-format-card${isSelected ? ' is-selected' : ''}`}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                        <span className={opt.badgeClass}>
+                          <Icon size={12} /> {opt.label}
+                        </span>
+                        {isSelected && <CheckCircle2 size={16} color="var(--primary-text)" />}
+                      </div>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                        {opt.desc}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+              {isEditMode && tournamentData?.gameType && gameType !== (
+                ['nonogram', 'shikaku', 'sudoku'].includes(tournamentData.gameType) ? 'logic-puzzle' : tournamentData.gameType
+              ) && (
+                <div style={{ marginTop: '0.65rem', padding: '0.65rem 0.85rem', borderRadius: '8px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', color: 'var(--warning)', fontSize: '0.8rem' }}>
+                  Format changed from original ({tournamentData.gameType.toUpperCase()}). Verify Step 2 configuration before saving.
+                </div>
+              )}
+            </div>
 
-              <div 
-                role="radio"
-                aria-checked={isPrivate}
-                tabIndex={0}
-                onClick={() => {
-                  setIsPrivate(true);
-                  if (!accessCode) generateRandomCode();
+            {/* Host Information */}
+            <div style={{ padding: '0.95rem 1.1rem', borderRadius: '10px', background: 'var(--surface-2)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'var(--primary-glow)', border: '1px solid var(--border-focus)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-text)' }}>
+                  <UserCheck size={18} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: '700', color: 'var(--text-tertiary)' }}>
+                    {isEditMode ? 'Registered Host (Preserved)' : 'Tournament Host'}
+                  </div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: '700', color: 'var(--text-primary)' }}>
+                    {hostLabel}
+                  </div>
+                </div>
+              </div>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
+                Verified Administrator session
+              </span>
+            </div>
+          </Card>
+        )}
+
+        {/* ============================================================
+            STEP 2: COMPETITION CONFIGURATION
+           ============================================================ */}
+        {currentStep === 1 && (
+          <TournamentFormatConfig
+            gameType={gameType}
+            fieldErrors={fieldErrors}
+            type={type}
+            setType={setType}
+            useCustomText={useCustomText}
+            setUseCustomText={setUseCustomText}
+            customSections={customSections}
+            onAddSection={handleAddSection}
+            onUpdateSection={handleUpdateSection}
+            onRemoveSection={handleRemoveSection}
+            quizQuestions={quizQuestions}
+            onAddQuizQuestion={handleAddQuizQuestion}
+            onUpdateQuizQuestion={handleUpdateQuizQuestion}
+            onUpdateQuizOption={handleUpdateQuizOption}
+            onRemoveQuizQuestion={handleRemoveQuizQuestion}
+            bulkText={bulkText}
+            setBulkText={setBulkText}
+            onBulkImportQuiz={handleBulkImportQuiz}
+            puzzles={puzzles}
+            setPuzzles={setPuzzles}
+            mapCategory={mapCategory}
+            setMapCategory={setMapCategory}
+            mapQuestionType={mapQuestionType}
+            setMapQuestionType={setMapQuestionType}
+            mapLocations={mapLocations}
+            setMapLocations={setMapLocations}
+            showMapBulk={showMapBulk}
+            setShowMapBulk={setShowMapBulk}
+            mapBulkText={mapBulkText}
+            setMapBulkText={setMapBulkText}
+            onBulkImportMap={handleBulkImportMap}
+            onOpenNewMapSetModal={() => setShowNewMapSetModal(true)}
+            onOpenMapPresetsModal={() => setShowMapPresetsModal(true)}
+            onOpenMapPicker={(idx) => setActiveMapPickerIdx(idx)}
+            crosswordText={crosswordText}
+            setCrosswordText={setCrosswordText}
+            crosswordPreview={crosswordPreview}
+            onPreviewCrossword={handlePreviewCrossword}
+          />
+        )}
+
+        {/* ============================================================
+            STEP 3: SCHEDULE & DURATION
+           ============================================================ */}
+        {currentStep === 2 && (
+          <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
+            <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+              <h2 className="section-heading">Schedule &amp; Duration</h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+                Define when contestants can enter this tournament and set an optional per-attempt time limit.
+              </p>
+            </div>
+
+            {/* Explicit Timezone Notice */}
+            <div style={{ padding: '0.85rem 1rem', borderRadius: '10px', background: 'var(--surface-2)', border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                <Clock size={16} color="var(--primary-text)" />
+                <span>Input timezone: <strong style={{ color: 'var(--text-primary)' }}>{timezoneLabel}</strong></span>
+              </div>
+              {schedulePreviewStatus && (
+                <span className={schedulePreviewStatus.pill}>{schedulePreviewStatus.label}</span>
+              )}
+            </div>
+
+            {/* Quick Scheduling Helpers */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-tertiary)' }}>
+                Quick Schedule Presets
+              </span>
+              <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <Button type="button" variant="secondary" size="sm" onClick={handleSetStartNow}>
+                  <Calendar size={14} /> Start Now
+                </Button>
+                {[
+                  { label: '+1 Hour', h: 1 },
+                  { label: '+3 Hours', h: 3 },
+                  { label: '+24 Hours', h: 24 },
+                  { label: '+3 Days', h: 72 },
+                  { label: '+7 Days', h: 168 }
+                ].map(opt => (
+                  <Button key={opt.label} type="button" variant="secondary" size="sm" onClick={() => handleApplyWindowDuration(opt.h)}>
+                    {opt.label} Window
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div className="responsive-2col">
+              <Input
+                id="tournament-start-time"
+                type="datetime-local"
+                label="Start Date & Time"
+                value={startTime}
+                onChange={(e) => {
+                  setStartTime(e.target.value);
+                  setFieldErrors(prev => ({ ...prev, startTime: '', endTime: '' }));
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
+                error={fieldErrors.startTime}
+                required
+              />
+              <Input
+                id="tournament-end-time"
+                type="datetime-local"
+                label="End Date & Time"
+                value={endTime}
+                onChange={(e) => {
+                  setEndTime(e.target.value);
+                  setFieldErrors(prev => ({ ...prev, endTime: '' }));
+                }}
+                error={fieldErrors.endTime}
+                required
+              />
+            </div>
+
+            {windowDurationLabel && (
+              <div style={{ padding: '0.7rem 0.95rem', borderRadius: '8px', background: 'color-mix(in srgb, var(--success) 10%, var(--surface))', border: '1px solid color-mix(in srgb, var(--success) 30%, var(--border))', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                Active admission window: <strong style={{ color: 'var(--text-primary)' }}>{windowDurationLabel}</strong>
+              </div>
+            )}
+
+            <div style={{ maxWidth: '340px' }}>
+              <Input
+                id="tournament-time-limit"
+                type="number"
+                min="0"
+                label="Per-Attempt Time Limit (Minutes)"
+                value={timeLimit}
+                onChange={(e) => {
+                  setTimeLimit(e.target.value);
+                  setFieldErrors(prev => ({ ...prev, timeLimit: '' }));
+                }}
+                error={fieldErrors.timeLimit}
+                hint="Set to 0 for unlimited attempt duration (contest still closes at End Time)."
+              />
+            </div>
+          </Card>
+        )}
+
+        {/* ============================================================
+            STEP 4: ACCESS & PARTICIPATION
+           ============================================================ */}
+        {currentStep === 3 && (
+          <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
+            <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+              <h2 className="section-heading">Access &amp; Participation Settings</h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+                Control room discovery, PIN code protection, leaderboard visibility, and quiz answer release.
+              </p>
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.9rem', fontWeight: '600', color: 'var(--text-primary)', display: 'block', marginBottom: '0.65rem' }}>
+                Visibility &amp; Room Access
+              </label>
+
+              <div role="radiogroup" aria-label="Tournament Visibility" className="responsive-2col">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!isPrivate}
+                  onClick={() => {
+                    setIsPrivate(false);
+                    setFieldErrors(prev => ({ ...prev, accessCode: '' }));
+                  }}
+                  className={`wizard-format-card${!isPrivate ? ' is-selected' : ''}`}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: !isPrivate ? 'var(--primary-text)' : 'var(--text-secondary)' }}>
+                    <Globe size={19} />
+                    <strong style={{ fontSize: '0.98rem' }}>Public Tournament</strong>
+                  </div>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                    Listed on public dashboards and open to any contestant without a PIN code.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isPrivate}
+                  onClick={() => {
                     setIsPrivate(true);
                     if (!accessCode) generateRandomCode();
-                  }
-                }}
-                style={{
-                  padding: '1.25rem',
-                  borderRadius: '12px',
-                  border: isPrivate ? '2px solid var(--primary)' : '1px solid var(--border)',
-                  background: isPrivate ? 'rgba(79, 70, 229, 0.12)' : 'var(--surface-2)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.5rem',
-                  transition: 'all 0.2s ease',
-                  outline: 'none'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: isPrivate ? 'var(--primary-text)' : 'var(--text-secondary)' }}>
-                  <Lock size={20} />
-                  <strong style={{ fontSize: '1rem' }}>Private Tournament</strong>
-                </div>
-                <p style={{ fontSize: '0.825rem', color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
-                  Hidden from public list. Only participants with the Tournament Code can enter.
-                </p>
+                  }}
+                  className={`wizard-format-card${isPrivate ? ' is-selected' : ''}`}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: isPrivate ? 'var(--primary-text)' : 'var(--text-secondary)' }}>
+                    <Lock size={19} />
+                    <strong style={{ fontSize: '0.98rem' }}>Private Tournament (PIN)</strong>
+                  </div>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                    Hidden from public lists. Only contestants with the exact PIN code or invite link can unlock and join.
+                  </span>
+                </button>
               </div>
             </div>
 
             {isPrivate && (
-              <div style={{ 
-                padding: '1.25rem', 
-                background: 'var(--surface-2)', 
-                border: '1px solid var(--border)', 
-                borderRadius: '12px',
+              <div style={{
+                padding: '1.15rem',
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                borderRadius: '10px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '0.75rem'
+                gap: '0.65rem'
               }}>
-                <label style={{ fontSize: '0.85rem', fontWeight: '500', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <Key size={16} /> Tournament Access Code:
+                <label htmlFor="tournament-access-code" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <Key size={15} /> Tournament Access Code <span style={{ color: 'var(--danger)' }}>*</span>
                 </label>
-                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                  <Input 
-                    placeholder="e.g. ARENA-789 or 642910"
-                    value={accessCode} 
-                    onChange={(e) => setAccessCode(e.target.value.toUpperCase())} 
-                    style={{ fontFamily: 'monospace', fontSize: '1.1rem', letterSpacing: '2px', textTransform: 'uppercase' }}
-                  />
-                  <Button 
-                    type="button" 
-                    variant="secondary" 
-                    onClick={generateRandomCode}
-                    style={{ whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-                    title="Generate Random Code"
-                  >
-                    <RefreshCw size={16} /> Generate Code
+                <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                  <div style={{ flex: '1 1 220px' }}>
+                    <Input
+                      id="tournament-access-code"
+                      placeholder="e.g. ARENA7 or 642910"
+                      value={accessCode}
+                      onChange={(e) => {
+                        setAccessCode(e.target.value.toUpperCase());
+                        setFieldErrors(prev => ({ ...prev, accessCode: '' }));
+                      }}
+                      error={fieldErrors.accessCode}
+                      style={{ fontFamily: 'var(--font-mono)', fontSize: '1.05rem', letterSpacing: '2px', textTransform: 'uppercase' }}
+                    />
+                  </div>
+                  <Button type="button" variant="secondary" onClick={generateRandomCode} style={{ whiteSpace: 'nowrap' }}>
+                    <RefreshCw size={15} /> Generate Code
                   </Button>
                 </div>
-                <p style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem' }}>
-                  Participants must enter this exact code on their dashboard to find and enter this tournament.
+                <p style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', margin: 0 }}>
+                  Access codes are stored securely on the backend and required on participant dashboards before entering.
                 </p>
               </div>
             )}
-            
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', marginTop: '0.5rem' }}>
-              <input 
-                type="checkbox" 
-                checked={hideLeaderboard} 
-                onChange={(e) => setHideLeaderboard(e.target.checked)} 
-                style={{ width: '18px', height: '18px', accentColor: 'var(--accent-primary)' }}
-              />
-              <span style={{ fontWeight: '500' }}>Hide Leaderboard from Contestants</span>
-            </label>
-
-            {gameType === 'quiz' && (
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem', cursor: 'pointer', marginTop: '1rem', padding: '0.75rem 1rem', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '8px' }}>
-                <input 
-                  type="checkbox" 
-                  checked={showQuizAnswers} 
-                  onChange={(e) => setShowQuizAnswers(e.target.checked)} 
-                  style={{ width: '18px', height: '18px', accentColor: 'var(--accent-primary)', marginTop: '0.15rem' }}
+            {/* Participation Preferences */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <label style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.65rem',
+                cursor: 'pointer',
+                padding: '0.9rem 1rem',
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                borderRadius: '10px'
+              }}>
+                <input
+                  type="checkbox"
+                  checked={hideLeaderboard}
+                  onChange={(e) => setHideLeaderboard(e.target.checked)}
+                  style={{ width: '18px', height: '18px', accentColor: 'var(--primary)', marginTop: '0.12rem', flexShrink: 0 }}
                 />
                 <div>
-                  <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>Reveal Answers to Contestants after Attempt</span>
-                  <div style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', marginTop: '0.2rem', lineHeight: '1.4' }}>
-                    {showQuizAnswers 
-                      ? 'Contestants will see the full answer key upon submitting their quiz.' 
-                      : 'Answers remain hidden from contestants. You can reveal or hide them anytime from the Leaderboard host controls.'}
+                  <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>Hide Leaderboard from Contestants</span>
+                  <div style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', marginTop: '0.2rem', lineHeight: '1.45' }}>
+                    Contestants cannot view standings until you publish the leaderboard from host controls. Administrators can always view standings.
                   </div>
                 </div>
               </label>
-            )}
-          </div>
 
-          {gameType === 'typing' && !useCustomText && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '1.5rem' }}>
-              <label style={{ fontSize: '0.875rem', fontWeight: '500', color: 'var(--text-secondary)' }}>Competition Language Type</label>
-              <select 
-                value={type} 
-                onChange={e => setType(e.target.value)}
-                style={{
-                  padding: '0.75rem 1rem', borderRadius: '8px', background: 'var(--surface-2)',
-                  border: '1px solid var(--border)', color: 'var(--text-primary)', outline: 'none',
-                  fontSize: '1rem', fontFamily: 'inherit'
-                }}
-              >
-                <option value="English">English Only</option>
-                <option value="Arabic">Arabic Only</option>
-                <option value="Urdu">Urdu Only</option>
-                <option value="Bilingual">Bilingual (English & Arabic)</option>
-                <option value="Trilingual">Trilingual (English, Arabic, & Urdu)</option>
-              </select>
-            </div>
-          )}
-        </Card>
-
-        {gameType === 'typing' && (
-          <Card style={{ marginBottom: '2rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h2 style={{ fontSize: '1.25rem' }}>Text Content</h2>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <input 
-                  type="checkbox" 
-                  id="customText" 
-                  checked={useCustomText}
-                  onChange={e => setUseCustomText(e.target.checked)}
-                  style={{ width: '1.2rem', height: '1.2rem', cursor: 'pointer' }}
-                />
-                <label htmlFor="customText" style={{ cursor: 'pointer' }}>Use Custom Text</label>
-              </div>
-            </div>
-
-            {!useCustomText ? (
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-                The system will automatically generate random text based on the selected competition type.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                <p style={{ color: 'var(--warning)', fontSize: '0.9rem' }}>
-                  Note: Each section will be presented consecutively to the student.
-                </p>
-                
-                {customSections.map((section, idx) => (
-                  <div key={idx} style={{ padding: '1rem', background: 'rgba(255,255,255,0.03)', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
-                      <h3 style={{ fontSize: '1rem' }}>Section {idx + 1}</h3>
-                      {customSections.length > 1 && (
-                        <button type="button" onClick={() => handleRemoveSection(idx)} style={{ background: 'none', border: 'none', color: 'var(--error)', cursor: 'pointer' }}>
-                          <Trash2 size={18} />
-                        </button>
-                      )}
-                    </div>
-                    
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                      <select 
-                        value={section.language} 
-                        onChange={e => handleUpdateSection(idx, 'language', e.target.value)}
-                        style={{
-                          padding: '0.75rem', borderRadius: '8px', background: 'var(--bg-tertiary)',
-                          border: '1px solid var(--glass-border)', color: 'var(--text-primary)', outline: 'none',
-                        }}
-                      >
-                        <option value="English">English</option>
-                        <option value="Arabic">Arabic</option>
-                        <option value="Urdu">Urdu</option>
-                      </select>
-                      
-                      <textarea 
-                        placeholder={`Enter ${section.language} text here...`}
-                        value={section.text}
-                        onChange={e => handleUpdateSection(idx, 'text', e.target.value)}
-                        dir={section.dir}
-                        style={{
-                          width: '100%', height: '100px', padding: '1rem',
-                          background: 'var(--bg-tertiary)', border: '1px solid var(--glass-border)',
-                          borderRadius: '8px', color: 'var(--text-primary)', resize: 'vertical',
-                          fontFamily: section.dir === 'rtl' ? 'Arial, sans-serif' : 'inherit',
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-                
-                <Button type="button" variant="secondary" onClick={handleAddSection} style={{ alignSelf: 'flex-start' }}>
-                  <Plus size={16} /> Add Section
-                </Button>
-              </div>
-            )}
-          </Card>
-        )}
-
-        {gameType === 'quiz' && (
-          <Card style={{ marginBottom: '2rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h2 style={{ fontSize: '1.25rem' }}>Quiz Questions</h2>
-            </div>
-            
-            <div style={{ marginBottom: '2rem', padding: '1rem', background: 'rgba(255,255,255,0.02)', border: '1px dashed var(--glass-border)', borderRadius: '8px' }}>
-              <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem' }}>Bulk Import (Excel/TSV)</h3>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '0.5rem' }}>
-                Paste from Excel here. Format must be tab-separated:<br/>
-                For MCQ: <code>mcq &lt;tab&gt; Section &lt;tab&gt; Question &lt;tab&gt; Opt1 &lt;tab&gt; Opt2 &lt;tab&gt; Opt3 &lt;tab&gt; Opt4 &lt;tab&gt; CorrectIndex(1-4) &lt;tab&gt; TimeLimit &lt;tab&gt; Points</code><br/>
-                For Text: <code>text &lt;tab&gt; Section &lt;tab&gt; Question &lt;tab&gt; CorrectAnswer &lt;tab&gt; TimeLimit &lt;tab&gt; Points</code>
-              </p>
-              <textarea 
-                value={bulkText}
-                onChange={e => setBulkText(e.target.value)}
-                placeholder="Paste tab-separated data here..."
-                style={{
-                  width: '100%', height: '80px', padding: '0.75rem',
-                  background: 'var(--bg-tertiary)', border: '1px solid var(--glass-border)',
-                  borderRadius: '8px', color: 'var(--text-primary)', resize: 'vertical',
-                  marginBottom: '1rem'
-                }}
-              />
-              <Button type="button" variant="secondary" onClick={handleBulkImport}>
-                Import Data
-              </Button>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-              {quizQuestions.map((q, idx) => (
-                <div key={idx} style={{ padding: '1.5rem', background: 'rgba(255,255,255,0.03)', borderRadius: '8px', border: '1px solid var(--glass-border)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
-                    <h3 style={{ fontSize: '1rem' }}>Question {idx + 1}</h3>
-                    {quizQuestions.length > 1 && (
-                      <button type="button" onClick={() => handleRemoveQuizQuestion(idx)} style={{ background: 'none', border: 'none', color: 'var(--error)', cursor: 'pointer' }}>
-                        <Trash2 size={18} />
-                      </button>
-                    )}
-                  </div>
-                  
-                  <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
-                    <select 
-                      value={q.type || 'mcq'} 
-                      onChange={e => handleUpdateQuizQuestion(idx, 'type', e.target.value)}
-                      style={{
-                        padding: '0.75rem', borderRadius: '8px', background: 'var(--bg-tertiary)',
-                        border: '1px solid var(--glass-border)', color: 'var(--text-primary)', outline: 'none',
-                        flex: '1 1 180px', minWidth: '160px'
-                      }}
-                    >
-                      <option value="mcq">Multiple Choice</option>
-                      <option value="text">Single Answer (Text Input)</option>
-                    </select>
-                    <Input 
-                      placeholder="Section Name (e.g. GK, Math)"
-                      value={q.section || 'General'}
-                      onChange={e => handleUpdateQuizQuestion(idx, 'section', e.target.value)}
-                      style={{ flex: '1 1 200px', minWidth: '180px' }}
-                    />
-                  </div>
-
-                  <Input 
-                    label="Question Text" 
-                    placeholder="Enter the question..."
-                    value={q.question}
-                    onChange={e => handleUpdateQuizQuestion(idx, 'question', e.target.value)}
-                    required
-                    style={{ marginBottom: '1rem' }}
-                  />
-                  
-                  {q.type === 'mcq' ? (
-                    <div className="responsive-2col" style={{ marginBottom: '1rem' }}>
-                      {q.options.map((opt, optIdx) => (
-                        <div key={optIdx} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <input 
-                            type="radio" 
-                            name={`correct-${idx}`}
-                            checked={q.correctOptionIndex === optIdx}
-                            onChange={() => handleUpdateQuizQuestion(idx, 'correctOptionIndex', optIdx)}
-                            style={{ cursor: 'pointer' }}
-                            title="Mark as correct answer"
-                          />
-                          <Input 
-                            placeholder={`Option ${optIdx + 1}`}
-                            value={opt}
-                            onChange={e => handleUpdateQuizOption(idx, optIdx, e.target.value)}
-                            required
-                            style={{ borderColor: q.correctOptionIndex === optIdx ? 'var(--success)' : '' }}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div style={{ marginBottom: '1rem' }}>
-                      <Input 
-                        label="Correct Answer" 
-                        placeholder="Enter the exact answer string..."
-                        value={q.correctAnswer}
-                        onChange={e => handleUpdateQuizQuestion(idx, 'correctAnswer', e.target.value)}
-                        required
-                        style={{ borderColor: 'var(--success)' }}
-                      />
-                    </div>
-                  )}
-                  
-                  <div className="responsive-2col" style={{ maxWidth: '460px' }}>
-                    <Input 
-                      type="number"
-                      label="Time Limit (Seconds)" 
-                      value={q.timeLimitSec}
-                      onChange={e => handleUpdateQuizQuestion(idx, 'timeLimitSec', parseInt(e.target.value) || 30)}
-                      required
-                    />
-                    <Input 
-                      type="number"
-                      label="Points" 
-                      value={q.points}
-                      onChange={e => handleUpdateQuizQuestion(idx, 'points', parseInt(e.target.value) || 1)}
-                      required
-                    />
-                  </div>
-                </div>
-              ))}
-              
-              <Button type="button" variant="secondary" onClick={handleAddQuizQuestion} style={{ alignSelf: 'flex-start' }}>
-                <Plus size={16} /> Add Question
-              </Button>
-            </div>
-          </Card>
-        )}
-
-        {gameType === 'logic-puzzle' && (
-          <Card style={{ marginBottom: '2rem' }}>
-            <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>Puzzle Sequence Configuration</h2>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-              {puzzles.map((puzzle, idx) => (
-                <div key={idx} style={{ 
-                  background: 'var(--bg-tertiary)', 
-                  padding: '1.5rem', 
-                  borderRadius: '12px',
-                  border: '1px solid var(--glass-border)'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                    <h3 style={{ fontSize: '1.1rem', fontWeight: 'bold' }}>Puzzle {idx + 1}</h3>
-                    {puzzles.length > 1 && (
-                      <button 
-                        type="button" 
-                        onClick={() => {
-                          const updated = puzzles.filter((_, i) => i !== idx);
-                          setPuzzles(updated);
-                        }}
-                        style={{ background: 'transparent', border: 'none', color: 'var(--error)', cursor: 'pointer' }}
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    )}
-                  </div>
-                  
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      <label style={{ fontSize: '0.875rem', fontWeight: '500', color: 'var(--text-secondary)' }}>Puzzle Type</label>
-                      <select 
-                        value={puzzle.type} 
-                        onChange={e => {
-                          const updated = [...puzzles];
-                          const newType = e.target.value;
-                          updated[idx].type = newType;
-                          if (newType === 'sudoku') {
-                            updated[idx].size = 'medium';
-                          } else if (['easy', 'medium', 'hard'].includes(updated[idx].size)) {
-                            updated[idx].size = '7x7';
-                          }
-                          setPuzzles(updated);
-                        }}
-                        style={{
-                          padding: '0.75rem 1rem', borderRadius: '8px', background: 'var(--surface-2)',
-                          border: '1px solid var(--border)', color: 'var(--text-primary)', outline: 'none'
-                        }}
-                      >
-                        <option value="nonogram">Nonogram</option>
-                        <option value="shikaku">Shikaku</option>
-                        <option value="sudoku">Sudoku</option>
-                      </select>
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      <label style={{ fontSize: '0.875rem', fontWeight: '500', color: 'var(--text-secondary)' }}>
-                        {puzzle.type === 'sudoku' ? 'Difficulty' : 'Generated Size'}
-                      </label>
-                      {puzzle.type === 'sudoku' ? (
-                        <select 
-                          value={puzzle.size || 'medium'} 
-                          onChange={e => {
-                            const updated = [...puzzles];
-                            updated[idx].size = e.target.value;
-                            setPuzzles(updated);
-                          }}
-                          style={{
-                            padding: '0.75rem 1rem', borderRadius: '8px', background: 'var(--surface-2)',
-                            border: '1px solid var(--border)', color: 'var(--text-primary)', outline: 'none'
-                          }}
-                        >
-                          <option value="easy">Easy (~42 Clues)</option>
-                          <option value="medium">Medium (~34 Clues)</option>
-                          <option value="hard">Hard (~28 Clues)</option>
-                        </select>
-                      ) : (
-                        <select 
-                          value={puzzle.size} 
-                          onChange={e => {
-                            const updated = [...puzzles];
-                            updated[idx].size = e.target.value;
-                            setPuzzles(updated);
-                          }}
-                          style={{
-                            padding: '0.75rem 1rem', borderRadius: '8px', background: 'var(--surface-2)',
-                            border: '1px solid var(--border)', color: 'var(--text-primary)', outline: 'none'
-                          }}
-                        >
-                          <option value="5x5">5x5</option>
-                          <option value="7x7">7x7</option>
-                          <option value="10x10">10x10</option>
-                          <option value="15x15">15x15</option>
-                        </select>
-                      )}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label style={{ fontSize: '0.875rem', fontWeight: '500', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>
-                      Custom Grid JSON (Optional - overrides auto-generation)
-                    </label>
-                    <textarea 
-                      value={puzzle.customGrid}
-                      onChange={e => {
-                        const updated = [...puzzles];
-                        updated[idx].customGrid = e.target.value;
-                        setPuzzles(updated);
-                      }}
-                      placeholder={
-                        puzzle.type === 'sudoku'
-                          ? "[[5, 3, null, null, 7, null, null, null, null], [6, null, null, 1, 9, 5, null, null, null], ...]"
-                          : puzzle.type === 'shikaku'
-                            ? "[[null, null, 4], [null, 2, null]]"
-                            : "[[true, false], [false, true]]"
-                      }
-                      style={{
-                        width: '100%', height: '100px', padding: '0.75rem',
-                        background: 'var(--bg-primary)', border: '1px solid var(--glass-border)',
-                        borderRadius: '8px', color: 'var(--text-primary)', resize: 'vertical',
-                        fontFamily: 'monospace'
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-              
-              <Button 
-                type="button" 
-                variant="secondary" 
-                onClick={() => setPuzzles([...puzzles, { type: 'nonogram', size: '10x10', customGrid: '' }])}
-                style={{ alignSelf: 'flex-start' }}
-              >
-                <Plus size={16} /> Add Puzzle
-              </Button>
-            </div>
-          </Card>
-        )}
-
-        {gameType === 'map' && (
-          <Card style={{ marginBottom: '2rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <div>
-                <h2 style={{ fontSize: '1.25rem', margin: '0 0 0.25rem 0' }}>Map Locations Configuration</h2>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
-                  Build custom target locations or pick from our curated geography library with calibrated coordinates.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <Button
-                  type="button"
-                  onClick={() => setShowNewMapSetModal(true)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', background: '#047857', borderColor: '#047857' }}
-                >
-                  <Plus size={15} /> New Map Set (Interactive Builder)
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setShowMapPresetsModal(true)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
-                >
-                  <Globe size={15} /> Geography Library
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setShowMapBulk(!showMapBulk)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
-                >
-                  <BookOpen size={15} /> {showMapBulk ? 'Hide Bulk Import' : 'Bulk Import'}
-                </Button>
-
-                <Button
-                  type="button"
-                  onClick={() => setMapLocations([...mapLocations, { prompt: '', lat: 20, lng: 0, radiusKm: 500, fact: '' }])}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
-                >
-                  <Plus size={15} /> Add Custom
-                </Button>
-              </div>
-            </div>
-
-            {/* Category & Question Type Configuration Controls */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-              gap: '1rem',
-              background: 'var(--surface-2)',
-              padding: '1rem 1.25rem',
-              borderRadius: '10px',
-              marginBottom: '1.5rem',
-              border: '1px solid var(--border)'
-            }}>
-              <div>
-                <label style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-primary)', display: 'block', marginBottom: '0.4rem' }}>
-                  Target Map Category
-                </label>
-                <select
-                  className="select-ui"
-                  value={mapCategory}
-                  onChange={(e) => setMapCategory(e.target.value)}
-                >
-                  <option value="india-states">🇮🇳 India: states and union territories</option>
-                  <option value="india-cities">🏙️ India: Major Cities (60+)</option>
-                  <option value="india-tourist">🏛️ India: Famous Tourist Places (60+)</option>
-                  <option value="countries-world">🌍 Countries of the world</option>
-                  <option value="mountain-ranges">🏔️ Mountain ranges</option>
-                  <option value="oceans-seas-lakes">🌊 Oceans, seas and lakes</option>
-                  <option value="deserts">🏜️ Deserts</option>
-                  <option value="grasslands-plains">🌾 Grasslands and plains</option>
-                  <option value="plateaus-basins">⛰️ Plateaus and basins</option>
-                </select>
-              </div>
-
-              <div>
-                <label style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-primary)', display: 'block', marginBottom: '0.4rem' }}>
-                  Question Type
-                </label>
-                <div style={{
+              {gameType === 'quiz' && (
+                <label style={{
                   display: 'flex',
-                  background: 'var(--surface)',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border)',
-                  padding: '3px'
-                }}>
-                  <button
-                    type="button"
-                    onClick={() => setMapQuestionType('find-on-map')}
-                    style={{
-                      flex: 1,
-                      padding: '0.5rem',
-                      borderRadius: '6px',
-                      fontSize: '0.85rem',
-                      fontWeight: mapQuestionType === 'find-on-map' ? '700' : '500',
-                      background: mapQuestionType === 'find-on-map' ? '#047857' : 'transparent',
-                      color: mapQuestionType === 'find-on-map' ? '#ffffff' : 'var(--text-secondary)',
-                      border: 'none',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    Find it on the map
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMapQuestionType('name-the-place')}
-                    style={{
-                      flex: 1,
-                      padding: '0.5rem',
-                      borderRadius: '6px',
-                      fontSize: '0.85rem',
-                      fontWeight: mapQuestionType === 'name-the-place' ? '700' : '500',
-                      background: mapQuestionType === 'name-the-place' ? '#047857' : 'transparent',
-                      color: mapQuestionType === 'name-the-place' ? '#ffffff' : 'var(--text-secondary)',
-                      border: 'none',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    Name the place
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Bulk Import Drawer */}
-            {showMapBulk && (
-              <div style={{
-                background: 'var(--surface-2)',
-                padding: '1.25rem',
-                borderRadius: '10px',
-                border: '1px solid var(--border)',
-                marginBottom: '1.5rem'
-              }}>
-                <h3 style={{ fontSize: '0.95rem', fontWeight: 'bold', marginBottom: '0.4rem' }}>
-                  Bulk Import Map Locations
-                </h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '0.75rem' }}>
-                  Paste locations line by line in the format: <br />
-                  <code style={{ background: 'var(--surface)', padding: '0.15rem 0.4rem', borderRadius: '4px' }}>
-                    Prompt | Latitude | Longitude | AllowedRadiusKm | EducationalFact
-                  </code>
-                </p>
-                <textarea
-                  rows={4}
-                  value={mapBulkText}
-                  onChange={e => setMapBulkText(e.target.value)}
-                  placeholder={`Tokyo, Japan | 35.6762 | 139.6503 | 150 | Most populous city in the world\nPyramids of Giza | 29.9792 | 31.1342 | 80 | The oldest of the Seven Wonders\nSahara Desert | 23.4162 | 25.6628 | 1500 | Largest hot desert on Earth`}
-                  style={{
-                    width: '100%',
-                    padding: '0.75rem',
-                    borderRadius: '8px',
-                    background: 'var(--surface)',
-                    border: '1px solid var(--border)',
-                    color: 'var(--text-primary)',
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: '0.85rem',
-                    marginBottom: '0.75rem'
-                  }}
-                />
-                <Button type="button" onClick={handleBulkImportMap} style={{ fontSize: '0.85rem' }}>
-                  Import Into Tournament
-                </Button>
-              </div>
-            )}
-
-            {/* Locations List */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              {mapLocations.map((loc, idx) => (
-                <div key={idx} style={{ 
-                  background: 'var(--surface-2)', 
-                  padding: '1.25rem', 
-                  borderRadius: '12px',
-                  border: '1px solid var(--border)'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span style={{
-                        background: 'var(--primary)',
-                        color: '#fff',
-                        borderRadius: '50%',
-                        width: '24px',
-                        height: '24px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '0.75rem',
-                        fontWeight: 'bold'
-                      }}>
-                        {idx + 1}
-                      </span>
-                      <h3 style={{ fontSize: '1rem', fontWeight: 'bold', margin: 0 }}>
-                        {loc.prompt || `Location ${idx + 1}`}
-                      </h3>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => setActiveMapPickerIdx(idx)}
-                        style={{
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border)',
-                          borderRadius: '6px',
-                          color: 'var(--primary)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.35rem',
-                          padding: '0.4rem 0.75rem',
-                          fontSize: '0.8rem',
-                          fontWeight: '600',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        <MapPin size={14} /> Pick on Map
-                      </button>
-
-                      {mapLocations.length > 1 && (
-                        <button 
-                          type="button" 
-                          onClick={() => {
-                            const updated = mapLocations.filter((_, i) => i !== idx);
-                            setMapLocations(updated);
-                          }}
-                          style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '0.4rem' }}
-                          title="Delete location"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  
-                  <div className="responsive-2col" style={{ marginBottom: '0.85rem' }}>
-                    <Input 
-                      label="Location Prompt (e.g. Spot Tokyo, Japan)" 
-                      value={loc.prompt}
-                      onChange={e => {
-                        const updated = [...mapLocations];
-                        updated[idx].prompt = e.target.value;
-                        setMapLocations(updated);
-                      }}
-                      required
-                    />
-                    <Input 
-                      label="Study Fact / Hint (Revealed upon spotting)" 
-                      value={loc.fact || ''}
-                      placeholder="e.g. Home to over 37 million people"
-                      onChange={e => {
-                        const updated = [...mapLocations];
-                        updated[idx].fact = e.target.value;
-                        setMapLocations(updated);
-                      }}
-                    />
-                  </div>
-
-                  <div className="responsive-3col" style={{ alignItems: 'start' }}>
-                    <Input 
-                      type="number"
-                      step="any"
-                      label="Latitude" 
-                      value={loc.lat}
-                      onChange={e => {
-                        const updated = [...mapLocations];
-                        updated[idx].lat = parseFloat(e.target.value) || 0;
-                        setMapLocations(updated);
-                      }}
-                      required
-                    />
-                    <Input 
-                      type="number"
-                      step="any"
-                      label="Longitude" 
-                      value={loc.lng}
-                      onChange={e => {
-                        const updated = [...mapLocations];
-                        updated[idx].lng = parseFloat(e.target.value) || 0;
-                        setMapLocations(updated);
-                      }}
-                      required
-                    />
-                    <div>
-                      <Input 
-                        type="number"
-                        label="Allowed Radius (km)" 
-                        value={loc.radiusKm}
-                        onChange={e => {
-                          const updated = [...mapLocations];
-                          updated[idx].radiusKm = parseInt(e.target.value, 10) || 50;
-                          setMapLocations(updated);
-                        }}
-                        required
-                      />
-                      {/* Radius quick presets */}
-                      <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.35rem', flexWrap: 'wrap' }}>
-                        {[
-                          { label: 'Landmark (80 km)', r: 80 },
-                          { label: 'City (180 km)', r: 180 },
-                          { label: 'Country (600 km)', r: 600 }
-                        ].map(preset => (
-                          <button
-                            key={preset.label}
-                            type="button"
-                            onClick={() => {
-                              const updated = [...mapLocations];
-                              updated[idx].radiusKm = preset.r;
-                              setMapLocations(updated);
-                            }}
-                            style={{
-                              padding: '0.2rem 0.45rem',
-                              borderRadius: '4px',
-                              background: loc.radiusKm === preset.r ? 'var(--primary)' : 'var(--surface)',
-                              color: loc.radiusKm === preset.r ? '#fff' : 'var(--text-secondary)',
-                              border: '1px solid var(--border)',
-                              fontSize: '0.7rem',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Card>
-        )}
-
-        {gameType === 'crossword' && (
-          <Card style={{ marginBottom: '2rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h2 style={{ fontSize: '1.25rem' }}>Crossword Words & Clues</h2>
-            </div>
-            
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem', fontSize: '0.9rem' }}>
-              Enter the answer, a space, and then the clue. <strong>One word/clue pair per line.</strong><br/>
-              <em>Example:</em><br/>
-              <code>angle A shape made by two lines meeting</code><br/>
-              <code>brake Stop a vehicle / sounds like something broken</code>
-            </p>
-
-            <textarea 
-              value={crosswordText}
-              onChange={(e) => setCrosswordText(e.target.value)}
-              placeholder="angle A shape made by two lines meeting&#10;brake Stop a vehicle..."
-              style={{
-                width: '100%',
-                minHeight: '300px',
-                padding: '1rem',
-                borderRadius: '8px',
-                background: 'var(--surface-2)',
-                border: '1px solid var(--border)',
-                color: 'var(--text-primary)',
-                outline: 'none',
-                resize: 'vertical',
-                fontFamily: 'monospace',
-                lineHeight: '1.5'
-              }}
-              required
-            />
-            
-            <div style={{ marginTop: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <Button type="button" variant="secondary" onClick={handlePreviewCrossword} style={{ alignSelf: 'flex-start' }}>
-                Preview Layout
-              </Button>
-              
-              {crosswordPreview && (
-                <div style={{ 
-                  marginTop: '1rem',
-                  padding: '1rem',
+                  alignItems: 'flex-start',
+                  gap: '0.65rem',
+                  cursor: 'pointer',
+                  padding: '0.9rem 1rem',
                   background: 'var(--surface-2)',
                   border: '1px solid var(--border)',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  justifyContent: 'center',
-                  overflowX: 'auto'
+                  borderRadius: '10px'
                 }}>
-                  <div style={{
-                    display: 'grid', 
-                    gridTemplateColumns: `repeat(${crosswordPreview[0].length}, 30px)`, 
-                    gridTemplateRows: `repeat(${crosswordPreview.length}, 30px)`,
-                    gap: '0',
-                    border: '2px solid var(--glass-border)',
-                    backgroundColor: '#000'
-                  }}>
-                    {crosswordPreview.map((row, r) => (
-                      Array.from(row).map((cell, c) => (
-                        <div key={`${r},${c}`} style={{ 
-                          width: '30px', 
-                          height: '30px', 
-                          backgroundColor: cell === '-' ? '#1a1a2e' : '#fff',
-                          border: cell === '-' ? 'none' : '1px solid #333',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: '#000',
-                          fontWeight: 'bold',
-                          textTransform: 'uppercase'
-                        }}>
-                          {cell !== '-' ? cell : ''}
-                        </div>
-                      ))
-                    ))}
+                  <input
+                    type="checkbox"
+                    checked={showQuizAnswers}
+                    onChange={(e) => setShowQuizAnswers(e.target.checked)}
+                    style={{ width: '18px', height: '18px', accentColor: 'var(--primary)', marginTop: '0.12rem', flexShrink: 0 }}
+                  />
+                  <div>
+                    <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>Reveal Answers to Contestants after Attempt</span>
+                    <div style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', marginTop: '0.2rem', lineHeight: '1.45' }}>
+                      {showQuizAnswers
+                        ? 'Contestants will see the full answer key immediately upon submitting their quiz.'
+                        : 'Answers stay hidden from contestants. You can toggle visibility anytime from the Leaderboard manager bar.'}
+                    </div>
                   </div>
-                </div>
+                </label>
               )}
             </div>
           </Card>
         )}
 
-        <div style={{ display: 'flex', gap: '1rem', marginTop: '1.5rem', flexWrap: 'wrap' }}>
-          <Button type="submit" style={{ flex: 1, minWidth: '200px', fontSize: '1.1rem', padding: '1rem' }}>
-            {id ? 'Update Tournament' : 'Publish Tournament'}
-          </Button>
-          {id && (
-            <Button 
-              type="button" 
-              variant="danger" 
-              onClick={handleDeleteTournament} 
-              style={{ padding: '1rem 1.5rem', fontSize: '1.1rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}
-            >
-              <Trash2 size={18} /> Delete Tournament
-            </Button>
-          )}
+        {/* ============================================================
+            STEP 5: REVIEW & PUBLISH
+           ============================================================ */}
+        {currentStep === 4 && (
+          <TournamentReviewStep
+            isEditMode={isEditMode}
+            name={name}
+            gameType={gameType}
+            type={type}
+            useCustomText={useCustomText}
+            customSections={customSections}
+            quizQuestions={quizQuestions}
+            puzzles={puzzles}
+            mapCategory={mapCategory}
+            mapQuestionType={mapQuestionType}
+            mapLocations={mapLocations}
+            crosswordText={crosswordText}
+            startTime={startTime}
+            endTime={endTime}
+            timeLimit={timeLimit}
+            isPrivate={isPrivate}
+            accessCode={accessCode}
+            hideLeaderboard={hideLeaderboard}
+            showQuizAnswers={showQuizAnswers}
+            hostLabel={hostLabel}
+            changedSections={changedSections}
+            onJumpToStep={(s) => setCurrentStep(s)}
+          />
+        )}
+
+        {/* Wizard Step Footer Navigation */}
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '0.85rem',
+          flexWrap: 'wrap',
+          paddingTop: '0.5rem'
+        }}>
+          <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+            {currentStep > 0 && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setCurrentStep(prev => Math.max(0, prev - 1));
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              >
+                <ArrowLeft size={15} /> Previous
+              </Button>
+            )}
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-tertiary)', fontWeight: '600' }}>
+              Step {currentStep + 1} of {TOURNAMENT_STEPS.length}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            {isEditMode && currentStep < TOURNAMENT_STEPS.length - 1 && (
+              <Button type="button" variant="ghost" onClick={() => setCurrentStep(TOURNAMENT_STEPS.length - 1)}>
+                Jump to Review
+              </Button>
+            )}
+
+            {currentStep < TOURNAMENT_STEPS.length - 1 ? (
+              <Button type="button" variant="primary" onClick={handleNextStep}>
+                Continue to {TOURNAMENT_STEPS[currentStep + 1].shortTitle} <ArrowRight size={15} />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                disabled={isSubmitting}
+              >
+                <Send size={16} />
+                {isSubmitting
+                  ? (isEditMode ? 'Updating Tournament...' : 'Publishing Tournament...')
+                  : (isEditMode ? 'Update Tournament' : 'Publish Tournament')}
+              </Button>
+            )}
+          </div>
         </div>
       </form>
 
-      {/* Themed In-Built Delete Confirmation Modal */}
+      {/* Final Confirmation Modal Before Publish / Update */}
+      {pendingPublishConfirm && (
+        <ConfirmModal
+          isOpen={true}
+          onClose={() => !isSubmitting && setPendingPublishConfirm(null)}
+          onConfirm={executeConfirmSubmit}
+          loading={isSubmitting}
+          title={isEditMode ? 'Save Tournament Updates?' : 'Publish Tournament?'}
+          message={
+            isEditMode
+              ? `Save updates to "${pendingPublishConfirm.payload.name}"${changedSections.length > 0 ? ` (${changedSections.join(', ')})` : ''}?`
+              : `Publish "${pendingPublishConfirm.payload.name}" (${pendingPublishConfirm.payload.gameType.toUpperCase()}) with ${pendingPublishConfirm.payload.isPrivate ? 'Private PIN' : 'Public'} access?`
+          }
+          confirmText={isEditMode ? 'Confirm & Update' : 'Confirm & Publish'}
+          cancelText="Back to Review"
+          variant="primary"
+          icon={<Send size={24} />}
+        />
+      )}
+
+      {/* Unsaved Changes Leave Confirmation */}
+      {pendingLeavePath && (
+        <ConfirmModal
+          isOpen={true}
+          onClose={() => setPendingLeavePath(null)}
+          onConfirm={() => {
+            const target = pendingLeavePath;
+            setPendingLeavePath(null);
+            safeNavigateAway(target);
+          }}
+          title="Discard Unsaved Changes?"
+          message="You have unsaved edits to this tournament. Leaving now will discard your changes."
+          confirmText="Discard & Leave"
+          cancelText="Stay on Page"
+          variant="warning"
+          icon={<AlertCircle size={24} />}
+        />
+      )}
+
+      {/* Themed Delete Confirmation Modal */}
       <ConfirmModal
         isOpen={pendingDeleteModal}
-        onClose={() => setPendingDeleteModal(false)}
+        onClose={() => !isSubmitting && setPendingDeleteModal(false)}
         onConfirm={executeDelete}
+        loading={isSubmitting}
         title="Delete Tournament?"
         message={`Are you sure you want to permanently delete "${name}"? This action cannot be undone.`}
         confirmText="Delete Tournament"
@@ -1578,11 +1438,11 @@ const CreateTournament = () => {
             locationTitle={mapLocations[activeMapPickerIdx]?.prompt || `Location ${activeMapPickerIdx + 1}`}
             onConfirm={({ lat, lng, radiusKm }) => {
               const updated = [...mapLocations];
-              updated[activeMapPickerIdx] = { 
-                ...updated[activeMapPickerIdx], 
-                lat, 
-                lng, 
-                radiusKm 
+              updated[activeMapPickerIdx] = {
+                ...updated[activeMapPickerIdx],
+                lat,
+                lng,
+                radiusKm
               };
               setMapLocations(updated);
             }}
@@ -1603,7 +1463,7 @@ const CreateTournament = () => {
         </Suspense>
       )}
 
-      {/* New Map Set Interactive Builder Modal (SIBAQ Tracker Model) */}
+      {/* New Map Set Interactive Builder Modal */}
       {showNewMapSetModal && (
         <NewMapSetModal
           isOpen={true}
