@@ -12,7 +12,7 @@ import {
   Plus, Users, Calendar, Keyboard, Edit, Trash2, 
   RotateCcw, Lock, Search, Copy, Check, Eye, EyeOff, Filter,
   MessageSquare, Star, Bug, Lightbulb, Ban, UserCheck, Clock, Shield,
-  Trophy, Link2, ArrowLeft, ArrowRight
+  Trophy, Link2, ArrowLeft, ArrowRight, MoreVertical, Radio, CheckCircle2, Globe, X
 } from 'lucide-react';
 
 const AdminDashboard = () => {
@@ -34,6 +34,7 @@ const AdminDashboard = () => {
   const [revealedCodes, setRevealedCodes] = useState({});
   const [copiedId, setCopiedId] = useState(null);
   const [copiedLinkId, setCopiedLinkId] = useState(null);
+  const [actionMenuState, setActionMenuState] = useState(null); // { id, tournament, top, right } | null
   const [activeTab, setActiveTab] = useState('tournaments'); // 'tournaments' | 'users' | 'feedback' | 'practice'
 
   // Feedback State
@@ -63,7 +64,35 @@ const AdminDashboard = () => {
   const [actionLoading, setActionLoading] = useState(false);
 
   const tabsSectionRef = useRef(null);
+  const actionMenuTriggerRef = useRef(null);
+  const actionMenuRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!actionMenuState) return undefined;
+    const closeMenu = () => setActionMenuState(null);
+    const handlePointerDown = (e) => {
+      if (actionMenuRef.current?.contains(e.target)) return;
+      if (actionMenuTriggerRef.current?.contains(e.target)) return;
+      closeMenu();
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        closeMenu();
+        actionMenuTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('resize', closeMenu);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('resize', closeMenu);
+    };
+  }, [actionMenuState]);
 
   const fetchTournaments = async (append = false) => {
     const isAppend = append === true;
@@ -268,21 +297,21 @@ const AdminDashboard = () => {
 
   const handleResetLeaderboard = (id, name) => {
     setGenericConfirm({
-      title: "Reset Leaderboard?",
-      message: `Are you sure you want to reset the leaderboard for "${name}"? All candidate scores and submissions will be wiped.`,
-      confirmText: "Reset Scores",
+      title: "Restart Tournament?",
+      message: `Are you sure you want to restart "${name}"? All candidate scores and submissions on its leaderboard will be cleared.`,
+      confirmText: "Restart & Reset Scores",
       variant: "warning",
       icon: <RotateCcw size={26} />,
       onConfirm: async () => {
         try {
           await dbService.resetLeaderboard(id);
           setGenericConfirm(null);
-          toast.success(`Leaderboard reset for "${name}".`);
+          toast.success(`Restarted "${name}" and cleared leaderboard scores.`);
         } catch (err) {
           console.error("Failed to reset leaderboard:", err);
           setGenericConfirm({
-            title: "Reset Failed",
-            message: err?.message || "Could not reset the leaderboard. Please try again.",
+            title: "Restart Failed",
+            message: err?.message || "Could not restart this tournament. Please try again.",
             confirmText: "Close",
             cancelText: null,
             variant: "danger",
@@ -291,6 +320,50 @@ const AdminDashboard = () => {
         }
       }
     });
+  };
+
+  const openActionMenu = (e, tournament) => {
+    e.stopPropagation();
+    const btn = e.currentTarget;
+    if (actionMenuState?.id === tournament.id) {
+      setActionMenuState(null);
+      return;
+    }
+    const rect = btn.getBoundingClientRect();
+    const estimatedHeight = 136;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < estimatedHeight + 12 && rect.top > estimatedHeight + 12;
+    const top = openUp
+      ? Math.max(8, rect.top - estimatedHeight - 6)
+      : Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + 6);
+    const right = Math.max(8, window.innerWidth - rect.right);
+    actionMenuTriggerRef.current = btn;
+    setActionMenuState({ id: tournament.id, tournament, top, right });
+    requestAnimationFrame(() => {
+      const firstItem = actionMenuRef.current?.querySelector('[role="menuitem"]');
+      firstItem?.focus();
+    });
+  };
+
+  const handleActionMenuKeyDown = (e) => {
+    const items = Array.from(actionMenuRef.current?.querySelectorAll('[role="menuitem"]') || []);
+    const idx = items.indexOf(e.currentTarget);
+    if (idx === -1) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === 'Tab') {
+      setActionMenuState(null);
+    }
   };
 
   const toggleRevealCode = (id) => {
@@ -472,15 +545,15 @@ const AdminDashboard = () => {
   };
 
   const getStatus = (startStr, endStr) => {
-    const now = new Date();
+    const current = new Date();
     const start = new Date(startStr);
     const end = new Date(endStr);
-    if (now >= start && now <= end) {
-      return { label: 'LIVE', color: 'var(--success)', bg: 'rgba(16, 185, 129, 0.12)' };
-    } else if (now < start) {
-      return { label: 'SCHEDULED', color: 'var(--warning)', bg: 'rgba(245, 158, 11, 0.12)' };
+    if (current >= start && current <= end) {
+      return { key: 'live', label: 'LIVE', pillClass: 'status-pill status-pill-live', icon: <Radio size={12} /> };
+    } else if (current < start) {
+      return { key: 'scheduled', label: 'SCHEDULED', pillClass: 'status-pill status-pill-warning', icon: <Clock size={12} /> };
     }
-    return { label: 'ENDED', color: 'var(--text-tertiary)', bg: 'var(--surface-2)' };
+    return { key: 'ended', label: 'ENDED', pillClass: 'status-pill status-pill-ended', icon: <CheckCircle2 size={12} /> };
   };
 
   const getBadgeClass = (gt = '') => {
@@ -490,6 +563,12 @@ const AdminDashboard = () => {
     if (norm === 'crossword') return 'badge-disc badge-disc-crossword';
     if (norm === 'nonogram' || norm === 'shikaku' || norm === 'sudoku' || norm === 'logic' || norm === 'logic-puzzle') return 'badge-disc badge-disc-puzzle';
     return 'badge-disc badge-disc-typing';
+  };
+
+  const getFormatLabel = (gt = 'typing') => {
+    const norm = gt.toLowerCase();
+    if (norm === 'logic-puzzle') return 'LOGIC PUZZLE';
+    return norm.toUpperCase();
   };
 
   const practiceModes = [
@@ -524,6 +603,9 @@ const AdminDashboard = () => {
   const puzzleCount = tournaments.filter(t => ['logic-puzzle', 'nonogram', 'shikaku', 'sudoku'].includes(t.gameType)).length;
 
   // Filtered Tournaments
+  const upcomingCount = tournaments.filter(t => now < new Date(t.startTime)).length;
+  const endedCount = tournaments.filter(t => now > new Date(t.endTime)).length;
+
   const filteredTournaments = tournaments.filter(t => {
     const gType = t.gameType || 'typing';
     if (disciplineFilter !== 'all') {
@@ -543,11 +625,12 @@ const AdminDashboard = () => {
     }
 
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+      const q = searchQuery.trim().toLowerCase();
       const matchName = (t.name || '').toLowerCase().includes(q);
       const matchCode = (t.accessCode || '').toLowerCase().includes(q);
       const matchHost = (t.creatorName || t.createdBy || '').toLowerCase().includes(q);
-      if (!matchName && !matchCode && !matchHost) return false;
+      const matchId = (t.id || '').toLowerCase().includes(q);
+      if (!matchName && !matchCode && !matchHost && !matchId) return false;
     }
 
     return true;
@@ -905,38 +988,33 @@ const AdminDashboard = () => {
       {activeTab === 'tournaments' && (
         <div>
           {/* Discipline Category Filters */}
-          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', overflowX: 'auto', paddingBottom: '0.5rem', scrollbarWidth: 'none' }}>
+          <div role="group" aria-label="Filter tournaments by format" style={{ display: 'flex', gap: '0.45rem', marginBottom: '0.9rem', flexWrap: 'wrap' }}>
             {[
-              { id: 'all', label: 'All Formats', count: tournaments.length, badgeClass: '' },
-              { id: 'typing', label: 'Speed Typing', count: typingCount, badgeClass: 'badge-disc-typing' },
-              { id: 'quiz', label: 'Live Quiz', count: quizCount, badgeClass: 'badge-disc-quiz' },
-              { id: 'map', label: 'Geography Map', count: mapCount, badgeClass: 'badge-disc-map' },
-              { id: 'crossword', label: 'Crossword', count: crosswordCount, badgeClass: 'badge-disc-crossword' },
-              { id: 'logic-puzzle', label: 'Logic Puzzles', count: puzzleCount, badgeClass: 'badge-disc-puzzle' }
+              { id: 'all', label: 'All Formats', count: tournaments.length },
+              { id: 'typing', label: 'Speed Typing', count: typingCount },
+              { id: 'quiz', label: 'Live Quiz', count: quizCount },
+              { id: 'map', label: 'Geography Map', count: mapCount },
+              { id: 'crossword', label: 'Crossword', count: crosswordCount },
+              { id: 'logic-puzzle', label: 'Logic Puzzles', count: puzzleCount }
             ].map(disc => {
               const isSelected = disciplineFilter === disc.id;
               return (
                 <button
                   key={disc.id}
+                  type="button"
                   onClick={() => setDisciplineFilter(disc.id)}
-                  style={{
-                    padding: '0.45rem 0.85rem',
-                    borderRadius: '8px',
-                    border: isSelected ? '1px solid var(--primary)' : '1px solid var(--border)',
-                    background: isSelected ? 'rgba(99, 102, 241, 0.15)' : 'var(--surface)',
-                    color: isSelected ? 'var(--primary-text)' : 'var(--text-secondary)',
-                    fontWeight: '700',
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.45rem',
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s ease'
-                  }}
+                  aria-pressed={isSelected}
+                  className={`admin-filter-pill${isSelected ? ' is-active' : ''}`}
                 >
                   <span>{disc.label}</span>
-                  <span style={{ fontSize: '0.75rem', opacity: 0.8, padding: '0.1rem 0.35rem', borderRadius: '4px', background: 'var(--surface-2)' }}>
+                  <span style={{
+                    fontSize: '0.74rem',
+                    padding: '0.1rem 0.38rem',
+                    borderRadius: '5px',
+                    background: isSelected ? 'var(--primary-solid)' : 'var(--surface-2)',
+                    color: isSelected ? '#ffffff' : 'var(--text-tertiary)',
+                    fontWeight: '700'
+                  }} className="font-mono-numbers">
                     {disc.count}
                   </span>
                 </button>
@@ -945,69 +1023,137 @@ const AdminDashboard = () => {
           </div>
 
           {/* Search & Status Filter Bar */}
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: '0.85rem', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
             <div className="search-input-wrap" style={{ flex: '1', minWidth: '240px', maxWidth: '420px' }}>
               <Search size={16} />
               <input 
                 type="text"
                 className="input-ui"
-                placeholder="Search tournament name, 6-digit PIN, host..."
+                aria-label="Search tournaments by name, PIN, host, or ID"
+                placeholder="Search by name, PIN, host, or ID..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                style={{ paddingRight: searchQuery ? '2.25rem' : undefined }}
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear tournament search"
+                  title="Clear search"
+                  style={{
+                    position: 'absolute',
+                    right: '0.55rem',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '6px',
+                    color: 'var(--text-secondary)',
+                    width: '24px',
+                    height: '24px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    padding: 0
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '0.825rem', color: 'var(--text-secondary)', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                 <Filter size={14} /> Status:
               </span>
-              {[
-                { id: 'all', label: 'All' },
-                { id: 'active', label: 'Live' },
-                { id: 'upcoming', label: 'Scheduled' },
-                { id: 'ended', label: 'Ended' }
-              ].map(s => (
-                <button
-                  key={s.id}
-                  onClick={() => setStatusFilter(s.id)}
-                  style={{
-                    padding: '0.35rem 0.75rem',
-                    borderRadius: '6px',
-                    border: statusFilter === s.id ? '1px solid var(--primary)' : '1px solid var(--border)',
-                    background: statusFilter === s.id ? 'var(--primary)' : 'var(--surface-2)',
-                    color: statusFilter === s.id ? '#FFFFFF' : 'var(--text-secondary)',
-                    fontSize: '0.8rem',
-                    fontWeight: '600',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  {s.label}
-                </button>
-              ))}
+              <div className="segmented-tabs" role="group" aria-label="Filter tournaments by status">
+                {[
+                  { id: 'all', label: 'All', count: tournaments.length },
+                  { id: 'active', label: 'Live', count: liveCount },
+                  { id: 'upcoming', label: 'Scheduled', count: upcomingCount },
+                  { id: 'ended', label: 'Ended', count: endedCount }
+                ].map(s => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-pressed={statusFilter === s.id}
+                    onClick={() => setStatusFilter(s.id)}
+                    className={`segmented-tab${statusFilter === s.id ? ' is-active' : ''}`}
+                    style={{ minHeight: '34px', padding: '0.35rem 0.72rem', fontSize: '0.8rem' }}
+                  >
+                    <span>{s.label}</span>
+                    <span style={{
+                      fontSize: '0.7rem',
+                      padding: '0.05rem 0.35rem',
+                      borderRadius: '10px',
+                      background: statusFilter === s.id ? 'rgba(255,255,255,0.24)' : 'var(--surface)',
+                      color: statusFilter === s.id ? '#fff' : 'var(--text-tertiary)'
+                    }} className="font-mono-numbers">
+                      {s.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
+          </div>
+
+          {/* Active Results Summary & Quick Reset */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.85rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            <div>
+              Showing <strong style={{ color: 'var(--text-primary)' }} className="font-mono-numbers">{filteredTournaments.length}</strong> of{' '}
+              <strong style={{ color: 'var(--text-primary)' }} className="font-mono-numbers">{tournaments.length}</strong> loaded tournaments
+              {(disciplineFilter !== 'all' || statusFilter !== 'all' || searchQuery.trim()) && (
+                <span style={{ color: 'var(--primary-text)', fontWeight: '600' }}> • Filters active</span>
+              )}
+            </div>
+            {(disciplineFilter !== 'all' || statusFilter !== 'all' || searchQuery.trim()) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDisciplineFilter('all');
+                  setStatusFilter('all');
+                  setSearchQuery('');
+                }}
+                style={{
+                  background: 'transparent',
+                  border: '1px solid var(--border)',
+                  borderRadius: '6px',
+                  padding: '0.25rem 0.6rem',
+                  fontSize: '0.76rem',
+                  fontWeight: '600',
+                  color: 'var(--primary-text)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.3rem'
+                }}
+              >
+                <X size={12} /> Clear Filters
+              </button>
+            )}
           </div>
 
           {/* Tournaments List Card */}
           <Card padding="0" style={{ overflow: 'hidden' }}>
-            {/* Desktop Table View */}
+            {/* Desktop & Tablet Structured Table View */}
             <div className="admin-desktop-table" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-              <div style={{ minWidth: '780px' }}>
+              <div className="admin-table-wrap-inner">
                 {/* Table Header */}
-                <div style={{ 
-                  padding: '0.875rem 1.25rem', 
+                <div className="admin-table-grid" style={{ 
+                  padding: '0.8rem 1.25rem', 
                   background: 'var(--surface-2)', 
                   borderBottom: '1px solid var(--border)', 
-                  display: 'grid', 
-                  gridTemplateColumns: 'minmax(260px, 3fr) minmax(130px, 1.2fr) minmax(150px, 1.3fr) minmax(220px, 2fr)', 
                   fontWeight: '700', 
-                  fontSize: '0.78rem',
+                  fontSize: '0.74rem',
                   textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
+                  letterSpacing: '0.05em',
                   color: 'var(--text-tertiary)' 
                 }}>
-                  <div>Tournament & Format</div>
-                  <div>Live Status</div>
+                  <div>Tournament</div>
+                  <div>Access</div>
+                  <div>Status</div>
                   <div>Schedule</div>
                   <div style={{ textAlign: 'right' }}>Actions</div>
                 </div>
@@ -1033,186 +1179,142 @@ const AdminDashboard = () => {
                     title="No matching tournaments found"
                     description={
                       searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all'
-                        ? 'Try clearing your search terms or adjusting the format filter.'
+                        ? 'No competitions match your active search or filter criteria.'
                         : 'No tournaments have been created yet.'
                     }
+                    actions={(searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all') ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setDisciplineFilter('all');
+                          setStatusFilter('all');
+                          setSearchQuery('');
+                        }}
+                      >
+                        <X size={14} /> Clear Filters
+                      </Button>
+                    ) : null}
                   />
                 ) : (
                   <div>
                     {filteredTournaments.map((t, idx) => {
                       const status = getStatus(t.startTime, t.endTime);
                       const start = new Date(t.startTime);
+                      const end = new Date(t.endTime);
                       const isRevealed = revealedCodes[t.id];
                       const isCopied = copiedId === t.id;
-                      const isLinkCopied = copiedLinkId === t.id;
                       const gType = t.gameType || 'typing';
+                      const isMenuOpen = actionMenuState?.id === t.id;
 
                       return (
                         <div 
                           key={t.id} 
+                          className="admin-table-grid admin-table-row"
                           style={{ 
-                            padding: '1rem 1.25rem', 
                             borderBottom: idx < filteredTournaments.length - 1 ? '1px solid var(--border)' : 'none',
-                            display: 'grid', 
-                            gridTemplateColumns: 'minmax(260px, 3fr) minmax(130px, 1.2fr) minmax(150px, 1.3fr) minmax(220px, 2fr)',
-                            alignItems: 'center',
-                            gap: '0.75rem',
-                            fontSize: '0.9rem',
-                            transition: 'background-color 0.15s ease'
+                            fontSize: '0.88rem'
                           }}
-                          onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--surface-hover)'}
-                          onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                         >
-                          {/* Tournament Details */}
-                          <div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
-                              <span className={getBadgeClass(gType)}>
-                                {gType.toUpperCase()}
-                              </span>
-                              <span style={{ fontWeight: '700', fontSize: '0.95rem', color: 'var(--text-primary)' }}>
-                                {t.name}
-                              </span>
+                          {/* Column 1: Prominent Name + Format Badge + Host + ID */}
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: '750', fontSize: '0.96rem', color: 'var(--text-primary)', lineHeight: 1.3, marginBottom: '0.28rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={t.name}>
+                              {t.name}
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', fontSize: '0.76rem', color: 'var(--text-tertiary)' }}>
+                              <span className={getBadgeClass(gType)}>
+                                {getFormatLabel(gType)}
+                              </span>
                               <span>Host: <strong style={{ color: 'var(--text-secondary)' }}>{t.creatorName || t.createdBy || 'Organizer'}</strong></span>
-                              <span>•</span>
-                              <span>ID: <code style={{ fontFamily: 'var(--font-mono)' }}>{t.id.slice(0, 8)}</code></span>
-
-                              {/* Access Code Pill */}
-                              {t.isPrivate ? (
-                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.1rem 0.45rem' }}>
-                                  <Lock size={11} color="var(--primary-text)" />
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: '700', letterSpacing: '0.04em', color: 'var(--text-primary)' }}>
-                                    {isRevealed ? t.accessCode : '••••••'}
-                                  </span>
-                                  <button 
-                                    type="button"
-                                    onClick={() => toggleRevealCode(t.id)} 
-                                    title={isRevealed ? "Hide code" : "Reveal code"}
-                                    style={{ background: 'none', border: 'none', padding: '0 2px', cursor: 'pointer', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center' }}
-                                  >
-                                    {isRevealed ? <EyeOff size={12} /> : <Eye size={12} />}
-                                  </button>
-                                  <button 
-                                    type="button"
-                                    onClick={(e) => handleCopyCode(t.id, t.accessCode, e)} 
-                                    title="Copy PIN code"
-                                    style={{ background: 'none', border: 'none', padding: '0 2px', cursor: 'pointer', color: isCopied ? 'var(--success)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center' }}
-                                  >
-                                    {isCopied ? <Check size={12} color="var(--success)" /> : <Copy size={12} />}
-                                  </button>
-                                </div>
-                              ) : (
-                                <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', border: '1px solid var(--border)', borderRadius: '4px', padding: '0.05rem 0.35rem' }}>
-                                  Public Room
-                                </span>
-                              )}
+                              <span aria-hidden="true">•</span>
+                              <span title={t.id}>ID: <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>{t.id.slice(0, 8)}</code></span>
                             </div>
                           </div>
 
-                          {/* Live Status */}
+                          {/* Column 2: Access Type & PIN */}
                           <div>
-                            <span style={{ 
-                              fontSize: '0.75rem', 
-                              fontWeight: '700', 
-                              padding: '0.25rem 0.65rem', 
-                              background: status.bg, 
-                              color: status.color, 
-                              borderRadius: '6px', 
-                              display: 'inline-flex', 
-                              alignItems: 'center', 
-                              gap: '0.4rem',
-                              letterSpacing: '0.03em'
-                            }}>
-                              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: status.color, boxShadow: status.label === 'LIVE' ? '0 0 6px var(--success)' : 'none' }}></span>
+                            {t.isPrivate ? (
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '7px', padding: '0.22rem 0.48rem', fontSize: '0.78rem' }}>
+                                <Lock size={12} color="var(--primary-text)" aria-label="Private PIN room" />
+                                <span style={{ fontFamily: 'var(--font-mono)', fontWeight: '700', letterSpacing: '0.04em', color: 'var(--text-primary)' }}>
+                                  {isRevealed ? t.accessCode : '••••••'}
+                                </span>
+                                <button 
+                                  type="button"
+                                  onClick={() => toggleRevealCode(t.id)} 
+                                  title={isRevealed ? "Hide PIN code" : "Reveal PIN code"}
+                                  aria-label={isRevealed ? `Hide PIN code for ${t.name}` : `Reveal PIN code for ${t.name}`}
+                                  style={{ background: 'none', border: 'none', padding: '2px', cursor: 'pointer', color: 'var(--text-tertiary)', display: 'inline-flex', alignItems: 'center' }}
+                                >
+                                  {isRevealed ? <EyeOff size={12} /> : <Eye size={12} />}
+                                </button>
+                                <button 
+                                  type="button"
+                                  onClick={(e) => handleCopyCode(t.id, t.accessCode, e)} 
+                                  title="Copy PIN code"
+                                  aria-label={`Copy PIN code for ${t.name}`}
+                                  style={{ background: 'none', border: 'none', padding: '2px', cursor: 'pointer', color: isCopied ? 'var(--success)' : 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center' }}
+                                >
+                                  {isCopied ? <Check size={12} color="var(--success)" /> : <Copy size={12} />}
+                                </button>
+                              </div>
+                            ) : (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.32rem', fontSize: '0.76rem', fontWeight: '600', color: 'var(--text-secondary)', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '7px', padding: '0.22rem 0.55rem' }}>
+                                <Globe size={12} color="var(--text-tertiary)" /> Public
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Column 3: Status (Icon + Label) */}
+                          <div>
+                            <span className={status.pillClass}>
+                              {status.icon}
                               {status.label}
                             </span>
                           </div>
 
-                          {/* Schedule */}
-                          <div style={{ color: 'var(--text-secondary)', fontSize: '0.825rem' }}>
-                            <div className="font-mono-numbers">
-                              {start.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                          {/* Column 4: Schedule */}
+                          <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.35 }}>
+                            <div className="font-mono-numbers" style={{ color: 'var(--text-primary)', fontWeight: '600' }}>
+                              {start.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} • {start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                             </div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }} className="font-mono-numbers">
-                              {start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                            <div className="font-mono-numbers" style={{ fontSize: '0.73rem', color: 'var(--text-tertiary)' }}>
+                              Ends {end.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} • {end.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                             </div>
                           </div>
 
-                          {/* Actions */}
-                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                          {/* Column 5: Primary Actions + Three-Dot Overflow Menu */}
+                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', justifyContent: 'flex-end' }}>
                             <Button 
                               variant="secondary" 
+                              size="sm"
                               onClick={() => navigate(`/leaderboard/${t.id}`)} 
-                              style={{ padding: '0.35rem 0.65rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                              title="View leaderboard standings & manage retakes"
                             >
-                              <Users size={14} /> Standings
+                              <Trophy size={13} /> Standings
                             </Button>
                             
                             <Button 
                               variant="secondary" 
+                              size="sm"
                               onClick={() => navigate(`/admin/tournament/edit/${t.id}`)} 
-                              style={{ padding: '0.35rem 0.65rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                              title="Edit tournament details"
                             >
-                              <Edit size={14} /> Edit
+                              <Edit size={13} /> Edit
                             </Button>
 
-                            {/* Copy Direct Arena Link */}
-                            <button 
+                            <button
                               type="button"
-                              onClick={(e) => handleCopyLink(t.id, e)} 
-                              title={isLinkCopied ? "Link copied!" : "Copy direct contestant link"}
-                              style={{ 
-                                padding: '0.35rem 0.5rem', 
-                                background: 'transparent', 
-                                border: '1px solid var(--border)', 
-                                borderRadius: '6px', 
-                                color: isLinkCopied ? 'var(--success)' : 'var(--text-secondary)', 
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center'
-                              }}
+                              className="admin-action-menu-trigger"
+                              onClick={(e) => openActionMenu(e, t)}
+                              title="More tournament actions"
+                              aria-label={`More actions for ${t.name}`}
+                              aria-haspopup="menu"
+                              aria-expanded={isMenuOpen}
+                              aria-controls={isMenuOpen ? 'admin-tournament-action-menu' : undefined}
                             >
-                              {isLinkCopied ? <Check size={14} /> : <Link2 size={14} />}
-                            </button>
-
-                            {/* Reset Leaderboard */}
-                            <button 
-                              type="button"
-                              onClick={() => handleResetLeaderboard(t.id, t.name)} 
-                              title="Reset leaderboard scores"
-                              style={{ 
-                                padding: '0.35rem 0.5rem', 
-                                background: 'transparent', 
-                                border: '1px solid var(--border)', 
-                                borderRadius: '6px', 
-                                color: 'var(--warning)', 
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center'
-                              }}
-                            >
-                              <RotateCcw size={14} />
-                            </button>
-
-                            {/* Delete Tournament */}
-                            <button 
-                              type="button"
-                              onClick={() => handleDelete(t.id, t.name)} 
-                              title="Permanently delete tournament"
-                              style={{ 
-                                padding: '0.35rem 0.5rem', 
-                                background: 'transparent', 
-                                border: '1px solid var(--border)', 
-                                borderRadius: '6px', 
-                                color: 'var(--danger)', 
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center'
-                              }}
-                            >
-                              <Trash2 size={14} />
+                              <MoreVertical size={15} />
                             </button>
                           </div>
                         </div>
@@ -1227,23 +1329,49 @@ const AdminDashboard = () => {
             <div className="admin-mobile-cards" style={{ padding: '0.75rem' }}>
               {loading ? (
                 <div style={{ padding: '0.5rem 0' }}>
-                  <SkeletonRows rows={4} />
+                  <SkeletonRows count={4} />
                 </div>
+              ) : tournamentsError && tournaments.length === 0 ? (
+                <EmptyState
+                  icon={<Calendar size={28} />}
+                  title="Unable to load tournaments"
+                  description={tournamentsError}
+                  padding="2rem 1rem"
+                  actions={(
+                    <Button variant="secondary" size="sm" onClick={() => fetchTournaments()}>
+                      <RotateCcw size={14} /> Retry
+                    </Button>
+                  )}
+                />
               ) : filteredTournaments.length === 0 ? (
                 <EmptyState
                   icon={<Calendar size={28} />}
                   title="No matching tournaments"
-                  description={searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all' ? 'Try adjusting filters.' : 'No tournaments created.'}
+                  description={searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all' ? 'Try adjusting filters or search query.' : 'No tournaments created.'}
                   padding="2rem 1rem"
+                  actions={(searchQuery || statusFilter !== 'all' || disciplineFilter !== 'all') ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setDisciplineFilter('all');
+                        setStatusFilter('all');
+                        setSearchQuery('');
+                      }}
+                    >
+                      <X size={14} /> Clear Filters
+                    </Button>
+                  ) : null}
                 />
               ) : (
                 filteredTournaments.map(t => {
                   const status = getStatus(t.startTime, t.endTime);
                   const start = new Date(t.startTime);
+                  const end = new Date(t.endTime);
                   const isRevealed = revealedCodes[t.id];
                   const isCopied = copiedId === t.id;
-                  const isLinkCopied = copiedLinkId === t.id;
                   const gType = t.gameType || 'typing';
+                  const isMenuOpen = actionMenuState?.id === t.id;
 
                   return (
                     <div 
@@ -1255,146 +1383,93 @@ const AdminDashboard = () => {
                         padding: '0.85rem',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '0.65rem'
+                        gap: '0.6rem'
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.2rem' }}>
-                            <span className={getBadgeClass(gType)}>
-                              {gType.toUpperCase()}
-                            </span>
-                            <span style={{ fontWeight: '700', fontSize: '0.95rem', color: 'var(--text-primary)' }}>
-                              {t.name}
-                            </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: '750', fontSize: '0.96rem', color: 'var(--text-primary)', marginBottom: '0.25rem', lineHeight: 1.3 }}>
+                            {t.name}
                           </div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                            Host: <strong style={{ color: 'var(--text-secondary)' }}>{t.creatorName || t.createdBy || 'Organizer'}</strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', fontSize: '0.74rem', color: 'var(--text-tertiary)' }}>
+                            <span className={getBadgeClass(gType)}>
+                              {getFormatLabel(gType)}
+                            </span>
+                            <span>Host: <strong style={{ color: 'var(--text-secondary)' }}>{t.creatorName || t.createdBy || 'Organizer'}</strong></span>
+                            <span>•</span>
+                            <code>{t.id.slice(0, 8)}</code>
                           </div>
                         </div>
-                        <span style={{ 
-                          fontSize: '0.7rem', 
-                          fontWeight: '700', 
-                          padding: '0.2rem 0.5rem', 
-                          background: status.bg, 
-                          color: status.color, 
-                          borderRadius: '6px', 
-                          display: 'inline-flex', 
-                          alignItems: 'center', 
-                          gap: '0.3rem',
-                          whiteSpace: 'nowrap'
-                        }}>
-                          <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: status.color }}></span>
+                        <span className={status.pillClass}>
+                          {status.icon}
                           {status.label}
                         </span>
                       </div>
 
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: 'var(--text-secondary)', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)', padding: '0.4rem 0' }}>
-                        <div>
-                          📅 {start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} at {start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem', fontSize: '0.76rem', color: 'var(--text-secondary)', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)', padding: '0.45rem 0' }}>
+                        <div className="font-mono-numbers">
+                          {start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} • {start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} — {end.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                         </div>
                         {t.isPrivate ? (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.1rem 0.35rem' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.15rem 0.4rem' }}>
                             <Lock size={10} color="var(--primary-text)" />
-                            <span style={{ fontFamily: 'var(--font-mono)', fontWeight: '700', fontSize: '0.75rem' }}>
+                            <span style={{ fontFamily: 'var(--font-mono)', fontWeight: '700', fontSize: '0.74rem' }}>
                               {isRevealed ? t.accessCode : '••••••'}
                             </span>
                             <button 
                               type="button"
                               onClick={() => toggleRevealCode(t.id)} 
-                              style={{ background: 'none', border: 'none', padding: '0 2px', cursor: 'pointer', color: 'var(--text-tertiary)' }}
+                              title={isRevealed ? "Hide PIN code" : "Reveal PIN code"}
+                              aria-label={isRevealed ? `Hide PIN code for ${t.name}` : `Reveal PIN code for ${t.name}`}
+                              style={{ background: 'none', border: 'none', padding: '2px', cursor: 'pointer', color: 'var(--text-tertiary)', display: 'inline-flex', alignItems: 'center' }}
                             >
                               {isRevealed ? <EyeOff size={11} /> : <Eye size={11} />}
                             </button>
                             <button 
                               type="button"
                               onClick={(e) => handleCopyCode(t.id, t.accessCode, e)} 
-                              style={{ background: 'none', border: 'none', padding: '0 2px', cursor: 'pointer', color: isCopied ? 'var(--success)' : 'var(--text-secondary)' }}
+                              title="Copy PIN code"
+                              aria-label={`Copy PIN code for ${t.name}`}
+                              style={{ background: 'none', border: 'none', padding: '2px', cursor: 'pointer', color: isCopied ? 'var(--success)' : 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center' }}
                             >
                               {isCopied ? <Check size={11} color="var(--success)" /> : <Copy size={11} />}
                             </button>
                           </div>
                         ) : (
-                          <span style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>Public Room</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
+                            <Globe size={11} /> Public
+                          </span>
                         )}
                       </div>
 
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
+                      <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
                         <Button 
                           variant="secondary" 
+                          size="sm"
                           onClick={() => navigate(`/leaderboard/${t.id}`)} 
-                          style={{ padding: '0.4rem 0.5rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
+                          style={{ flex: 1 }}
                         >
-                          <Users size={13} /> Standings
+                          <Trophy size={13} /> Standings
                         </Button>
                         <Button 
                           variant="secondary" 
+                          size="sm"
                           onClick={() => navigate(`/admin/tournament/edit/${t.id}`)} 
-                          style={{ padding: '0.4rem 0.5rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
+                          style={{ flex: 1 }}
                         >
                           <Edit size={13} /> Edit
                         </Button>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end', alignItems: 'center', paddingTop: '0.2rem' }}>
-                        <button 
+                        <button
                           type="button"
-                          onClick={(e) => handleCopyLink(t.id, e)} 
-                          title="Copy direct contestant link"
-                          style={{ 
-                            flex: 1,
-                            padding: '0.4rem', 
-                            background: 'var(--surface)', 
-                            border: '1px solid var(--border)', 
-                            borderRadius: '6px', 
-                            color: isLinkCopied ? 'var(--success)' : 'var(--text-secondary)', 
-                            cursor: 'pointer',
-                            fontSize: '0.75rem',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '0.3rem'
-                          }}
+                          className="admin-action-menu-trigger"
+                          onClick={(e) => openActionMenu(e, t)}
+                          title="More tournament actions"
+                          aria-label={`More actions for ${t.name}`}
+                          aria-haspopup="menu"
+                          aria-expanded={isMenuOpen}
+                          aria-controls={isMenuOpen ? 'admin-tournament-action-menu' : undefined}
                         >
-                          {isLinkCopied ? <Check size={13} /> : <Link2 size={13} />} Copy Link
-                        </button>
-                        <button 
-                          type="button"
-                          onClick={() => handleResetLeaderboard(t.id, t.name)} 
-                          title="Reset leaderboard scores"
-                          style={{ 
-                            padding: '0.4rem 0.6rem', 
-                            background: 'var(--surface)', 
-                            border: '1px solid var(--border)', 
-                            borderRadius: '6px', 
-                            color: 'var(--warning)', 
-                            cursor: 'pointer',
-                            fontSize: '0.75rem',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.3rem'
-                          }}
-                        >
-                          <RotateCcw size={13} /> Reset
-                        </button>
-                        <button 
-                          type="button"
-                          onClick={() => handleDelete(t.id, t.name)} 
-                          title="Permanently delete tournament"
-                          style={{ 
-                            padding: '0.4rem 0.6rem', 
-                            background: 'var(--surface)', 
-                            border: '1px solid var(--border)', 
-                            borderRadius: '6px', 
-                            color: 'var(--danger)', 
-                            cursor: 'pointer',
-                            fontSize: '0.75rem',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.3rem'
-                          }}
-                        >
-                          <Trash2 size={13} /> Delete
+                          <MoreVertical size={15} />
                         </button>
                       </div>
                     </div>
@@ -1402,6 +1477,7 @@ const AdminDashboard = () => {
                 })
               )}
             </div>
+
             {tournamentsPage.hasMore && (
               <div style={{ padding: '1rem', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'center' }}>
                 <Button
@@ -1414,6 +1490,64 @@ const AdminDashboard = () => {
               </div>
             )}
           </Card>
+
+          {/* Anchored Three-Dot Secondary Action Menu */}
+          {actionMenuState && (
+            <div
+              id="admin-tournament-action-menu"
+              ref={actionMenuRef}
+              data-admin-menu-root="true"
+              role="menu"
+              aria-label={`Actions for ${actionMenuState.tournament.name}`}
+              className="admin-action-menu"
+              style={{ top: `${actionMenuState.top}px`, right: `${actionMenuState.right}px` }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className="admin-action-menuitem"
+                title="Copy direct contestant invite URL"
+                onClick={(e) => {
+                  handleCopyLink(actionMenuState.tournament.id, e);
+                  setActionMenuState(null);
+                }}
+                onKeyDown={handleActionMenuKeyDown}
+              >
+                {copiedLinkId === actionMenuState.tournament.id ? <Check size={14} color="var(--success)" /> : <Link2 size={14} />}
+                <span>{copiedLinkId === actionMenuState.tournament.id ? 'Link copied' : 'Copy link'}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="admin-action-menuitem is-warning"
+                title="Reset leaderboard scores for this competition"
+                onClick={() => {
+                  const target = actionMenuState.tournament;
+                  setActionMenuState(null);
+                  handleResetLeaderboard(target.id, target.name);
+                }}
+                onKeyDown={handleActionMenuKeyDown}
+              >
+                <RotateCcw size={14} />
+                <span>Restart</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="admin-action-menuitem is-danger"
+                title="Permanently delete this tournament"
+                onClick={() => {
+                  const target = actionMenuState.tournament;
+                  setActionMenuState(null);
+                  handleDelete(target.id, target.name);
+                }}
+                onKeyDown={handleActionMenuKeyDown}
+              >
+                <Trash2 size={14} />
+                <span>Delete</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 

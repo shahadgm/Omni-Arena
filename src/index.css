@@ -971,6 +971,161 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: var(--shadow-md);
 }
 
+/* Tournament Management Table & Action Menu */
+.admin-table-grid {
+  display: grid;
+  grid-template-columns: minmax(230px, 2.7fr) minmax(135px, 1.2fr) minmax(118px, 1fr) minmax(165px, 1.35fr) minmax(186px, auto);
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.admin-table-wrap-inner {
+  min-width: 870px;
+}
+
+.admin-table-row {
+  padding: 0.85rem 1.25rem;
+  transition: background-color 0.14s ease;
+}
+
+.admin-table-row:hover {
+  background-color: var(--surface-hover);
+}
+
+.admin-filter-pill {
+  padding: 0.44rem 0.82rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.83rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-filter-pill:hover {
+  color: var(--text-primary);
+  border-color: var(--border-focus);
+  background: var(--surface-hover);
+}
+
+.admin-filter-pill.is-active {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  color: var(--primary-text);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.admin-filter-pill:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.admin-action-menu-trigger {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.admin-action-menu-trigger:hover,
+.admin-action-menu-trigger[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--border-focus);
+}
+
+.admin-action-menu-trigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.admin-action-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 192px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.admin-action-menuitem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.admin-action-menuitem:hover,
+.admin-action-menuitem:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.admin-action-menuitem.is-warning {
+  color: var(--warning);
+}
+
+.admin-action-menuitem.is-warning:hover,
+.admin-action-menuitem.is-warning:focus-visible {
+  background: var(--warning-bg);
+}
+
+.admin-action-menuitem.is-danger {
+  color: var(--danger);
+}
+
+.admin-action-menuitem.is-danger:hover,
+.admin-action-menuitem.is-danger:focus-visible {
+  background: var(--danger-bg);
+}
+
+@media (max-width: 1080px) {
+  .admin-table-grid {
+    grid-template-columns: minmax(195px, 2.4fr) minmax(115px, 1.1fr) minmax(108px, 0.95fr) minmax(140px, 1.2fr) minmax(170px, auto);
+    gap: 0.55rem;
+  }
+
+  .admin-table-wrap-inner {
+    min-width: 750px;
+  }
+
+  .admin-table-row {
+    padding: 0.8rem 1rem;
+  }
+}
+
 @media (max-width: 768px) {
   .admin-executive-hud {
     grid-template-columns: 1fr 1fr !important;
