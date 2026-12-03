@@ -959,7 +959,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
                 Quick Controls
               </div>
               <div>• Click any highlighted cell to move your pawn (including jumps).</div>
-              <div>• Drag the <strong>Horiz</strong> or <strong>Vert</strong> wall line directly onto any board groove (or click + click a groove; press <code>R</code> while dragging to rotate).</div>
+              <div>• Drag either wall line directly onto any board groove (or tap a line + tap a groove; press <code>R</code> while dragging to rotate).</div>
               <div>• Green preview = valid barricade; red preview = blocked or seals off a player&apos;s route.</div>
             </div>
           </Card>

@@ -1,6 +1,6 @@
 import React from 'react';
 import Button from '../ui/Button';
-import { PLAYER_THEME } from './StrategyBoard';
+import { PLAYER_THEME, WallCountDots } from './StrategyBoard';
 import { Clock, Shield, Flag, Crown, AlertTriangle } from 'lucide-react';
 
 export function formatClockMs(ms) {
@@ -145,10 +145,10 @@ const StrategyMatchHUD = ({
                 ) : null}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', color: 'var(--text-secondary)', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
                   <Shield size={13} color="#f59e0b" />
-                  Barricades: <strong className="font-mono-numbers" style={{ color: 'var(--text-primary)' }}>{p.barricadesRemaining}</strong> / 10
+                  <WallCountDots remaining={p.barricadesRemaining} />
                 </span>
 
                 <span

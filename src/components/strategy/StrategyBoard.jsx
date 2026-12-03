@@ -10,6 +10,22 @@ export const PLAYER_THEME = {
   green:  { hex: '#10b981', bg: 'rgba(16, 185, 129, 0.16)', short: 'G', label: 'Green' }
 };
 
+export const WallCountDots = ({ remaining = 0, total = 10 }) => (
+  <span
+    className="strategy-wall-dots"
+    role="img"
+    aria-label={`${Math.max(0, remaining)} of ${total} barricades remaining`}
+    title={`${Math.max(0, remaining)} of ${total} walls remaining`}
+  >
+    {Array.from({ length: total }, (_, idx) => (
+      <span
+        key={idx}
+        className={`strategy-wall-dot${idx < remaining ? '' : ' is-used'}`}
+      />
+    ))}
+  </span>
+);
+
 function computeNearestGroove(clientX, clientY, rect, boardSize, dir) {
   if (!rect || rect.width <= 0 || rect.height <= 0) return null;
   const margin = 16;
@@ -322,9 +338,7 @@ const StrategyBoard = ({
 
         {state.status === 'active' && (
           <div className="strategy-wall-rack" role="group" aria-label="Draggable barricade wall lines">
-            <span style={{ fontSize: '0.75rem', fontWeight: '700', color: 'var(--text-tertiary)' }}>
-              Drag Wall ({wallsRemaining}):
-            </span>
+            <WallCountDots remaining={wallsRemaining} />
 
             <div
               role="button"
@@ -332,7 +346,7 @@ const StrategyBoard = ({
               aria-disabled={!canPlaceWallNow}
               aria-pressed={armedDir === 'H'}
               aria-label="Drag horizontal wall line onto board"
-              title="Drag onto horizontal board groove (or click + click groove / press H)"
+              title="Drag horizontal wall onto board (or click + click groove / press H)"
               draggable={false}
               onPointerDown={(e) => startWallDrag('H', e)}
               onKeyDown={(e) => {
@@ -349,7 +363,6 @@ const StrategyBoard = ({
               ].filter(Boolean).join(' ')}
             >
               <span className="strategy-wall-line-h" aria-hidden="true" />
-              <span>Horiz</span>
             </div>
 
             <div
@@ -358,7 +371,7 @@ const StrategyBoard = ({
               aria-disabled={!canPlaceWallNow}
               aria-pressed={armedDir === 'V'}
               aria-label="Drag vertical wall line onto board"
-              title="Drag onto vertical board groove (or click + click groove / press V)"
+              title="Drag vertical wall onto board (or click + click groove / press V)"
               draggable={false}
               onPointerDown={(e) => startWallDrag('V', e)}
               onKeyDown={(e) => {
@@ -375,7 +388,6 @@ const StrategyBoard = ({
               ].filter(Boolean).join(' ')}
             >
               <span className="strategy-wall-line-v" aria-hidden="true" />
-              <span>Vert</span>
             </div>
           </div>
         )}
