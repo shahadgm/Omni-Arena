@@ -44,6 +44,8 @@
   --disc-crossword-solid: #B45309;
   --disc-puzzle: #FB7185;
   --disc-puzzle-solid: #BE123C;
+  --disc-strategy: #818CF8;
+  --disc-strategy-solid: #4F46E5;
 
   /* Spacing, Radii & Elevation Tokens */
   --space-xs: 0.25rem;
@@ -75,6 +77,11 @@
   --glass-bg: var(--surface);
   --glass-border: var(--border);
   --glass-shadow: var(--shadow-sm);
+  --surface-raised: var(--surface);
+  --surface-muted: var(--surface-2);
+  --border-subtle: var(--border);
+  --primary-border: color-mix(in srgb, var(--primary) 42%, transparent);
+  --primary-subtle: color-mix(in srgb, var(--primary) 14%, transparent);
   
   --font-main: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Space Grotesk', var(--font-main);
@@ -125,6 +132,8 @@
   --disc-crossword-solid: #B45309;
   --disc-puzzle: #BE123C;
   --disc-puzzle-solid: #BE123C;
+  --disc-strategy: #4338CA;
+  --disc-strategy-solid: #4338CA;
 
   --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
   --shadow-md: 0 10px 24px -6px rgba(15, 23, 42, 0.12);
@@ -145,6 +154,11 @@
   --glass-bg: var(--surface);
   --glass-border: var(--border);
   --glass-shadow: var(--shadow-sm);
+  --surface-raised: var(--surface);
+  --surface-muted: var(--surface-2);
+  --border-subtle: var(--border);
+  --primary-border: color-mix(in srgb, var(--primary) 42%, transparent);
+  --primary-subtle: color-mix(in srgb, var(--primary) 14%, transparent);
 }
 
 * {
@@ -1396,6 +1410,193 @@ h1, h2, h3, h4, h5, h6 {
   .wizard-step-title {
     font-size: 0.72rem !important;
     line-height: 1.2;
+  }
+}
+
+/* ========================================================
+   Strategy Arena (PATHLOCK & CROWNLOCK) Styles
+   ======================================================== */
+.badge-disc-strategy {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  color: var(--primary-text);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.strategy-arena-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.strategy-board-frame {
+  width: 100%;
+  max-width: 560px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+  padding: 0.75rem;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+}
+
+.strategy-board-grid {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.strategy-cell {
+  position: relative;
+  border-radius: 5px;
+  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.strategy-cell.is-goal-top {
+  background: color-mix(in srgb, var(--primary) 11%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+}
+
+.strategy-cell.is-goal-bottom {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--danger) 28%, var(--border));
+}
+
+.strategy-cell.is-crown {
+  background: color-mix(in srgb, var(--gold) 18%, var(--surface-2));
+  border: 1.5px solid color-mix(in srgb, var(--gold) 65%, transparent);
+}
+
+.strategy-cell.is-legal-move {
+  cursor: pointer;
+  background: color-mix(in srgb, var(--primary) 22%, var(--surface-2));
+  border: 1.5px solid var(--primary);
+}
+
+.strategy-cell.is-legal-move:hover {
+  background: color-mix(in srgb, var(--primary) 34%, var(--surface-2));
+  transform: scale(1.03);
+}
+
+.strategy-cell.is-legal-move::after {
+  content: '';
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  background: var(--primary-text);
+  opacity: 0.72;
+}
+
+.strategy-cell.is-last-moved {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--gold) 55%, transparent);
+}
+
+.strategy-pawn {
+  position: relative;
+  z-index: 2;
+  width: 74%;
+  height: 74%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.76rem;
+  color: #ffffff;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.strategy-pawn.is-active-turn {
+  box-shadow: 0 0 0 3px var(--focus), 0 4px 12px rgba(0, 0, 0, 0.45);
+  transform: scale(1.06);
+}
+
+.strategy-groove-target {
+  position: relative;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  z-index: 3;
+}
+
+.strategy-wall-bar {
+  border-radius: 4px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.strategy-wall-bar.is-preview-valid {
+  background: color-mix(in srgb, var(--primary-solid) 82%, #ffffff);
+  box-shadow: 0 0 8px var(--primary-glow);
+}
+
+.strategy-wall-bar.is-preview-invalid {
+  background: color-mix(in srgb, var(--danger) 75%, transparent);
+  opacity: 0.85;
+}
+
+.strategy-player-card {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.strategy-player-card.is-turn {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary), var(--shadow-sm);
+}
+
+.strategy-player-card.is-eliminated {
+  opacity: 0.56;
+}
+
+@media (max-width: 940px) {
+  .strategy-arena-grid {
+    grid-template-columns: 1fr;
+    gap: 1.15rem;
+  }
+
+  .strategy-board-frame {
+    max-width: min(500px, 100%);
+    padding: 0.5rem;
+  }
+
+  .arena-fullscreen-fab {
+    display: none !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .strategy-board-frame {
+    padding: 0.35rem;
+  }
+
+  .strategy-pawn {
+    width: 82%;
+    height: 82%;
+    font-size: 0.65rem;
   }
 }
 

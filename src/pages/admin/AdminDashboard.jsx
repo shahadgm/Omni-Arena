@@ -561,6 +561,7 @@ const AdminDashboard = () => {
     if (norm === 'quiz') return 'badge-disc badge-disc-quiz';
     if (norm === 'map') return 'badge-disc badge-disc-map';
     if (norm === 'crossword') return 'badge-disc badge-disc-crossword';
+    if (norm === 'pathlock' || norm === 'crownlock' || norm === 'strategy') return 'badge-disc badge-disc-strategy';
     if (norm === 'nonogram' || norm === 'shikaku' || norm === 'sudoku' || norm === 'logic' || norm === 'logic-puzzle') return 'badge-disc badge-disc-puzzle';
     return 'badge-disc badge-disc-typing';
   };
@@ -568,6 +569,8 @@ const AdminDashboard = () => {
   const getFormatLabel = (gt = 'typing') => {
     const norm = gt.toLowerCase();
     if (norm === 'logic-puzzle') return 'LOGIC PUZZLE';
+    if (norm === 'pathlock') return 'PATHLOCK 2P';
+    if (norm === 'crownlock') return 'CROWNLOCK 4P';
     return norm.toUpperCase();
   };
 
@@ -585,7 +588,9 @@ const AdminDashboard = () => {
     { id: 'practice-sudoku-easy', name: 'Sudoku (Easy)', format: 'Logic', desc: 'Classic 9x9 number grid with starter clues.' },
     { id: 'practice-sudoku-medium', name: 'Sudoku (Medium)', format: 'Logic', desc: '9x9 logical number placement deduction.' },
     { id: 'practice-map', name: 'World Geography', format: 'Map', desc: 'Pinpoint world capitals, flags, and countries.' },
-    { id: 'practice-crossword', name: 'Cryptic Crossword', format: 'Crossword', desc: 'Intersecting clue word puzzle practice.' }
+    { id: 'practice-crossword', name: 'Cryptic Crossword', format: 'Crossword', desc: 'Intersecting clue word puzzle practice.' },
+    { id: 'practice-pathlock', name: 'PATHLOCK (2P)', format: 'Strategy', desc: '9×9 two-player tactical barricade race.' },
+    { id: 'practice-crownlock', name: 'CROWNLOCK (4P)', format: 'Strategy', desc: '11×11 four-player Crown center race.' }
   ];
 
   // Executive Metrics Calculations
@@ -601,6 +606,7 @@ const AdminDashboard = () => {
   const mapCount = tournaments.filter(t => t.gameType === 'map').length;
   const crosswordCount = tournaments.filter(t => t.gameType === 'crossword').length;
   const puzzleCount = tournaments.filter(t => ['logic-puzzle', 'nonogram', 'shikaku', 'sudoku'].includes(t.gameType)).length;
+  const strategyCount = tournaments.filter(t => ['pathlock', 'crownlock'].includes(t.gameType)).length;
 
   // Filtered Tournaments
   const upcomingCount = tournaments.filter(t => now < new Date(t.startTime)).length;
@@ -611,6 +617,8 @@ const AdminDashboard = () => {
     if (disciplineFilter !== 'all') {
       if (disciplineFilter === 'logic-puzzle') {
         if (!['logic-puzzle', 'nonogram', 'shikaku', 'sudoku'].includes(gType)) return false;
+      } else if (disciplineFilter === 'strategy') {
+        if (!['pathlock', 'crownlock'].includes(gType)) return false;
       } else if (gType !== disciplineFilter) {
         return false;
       }
@@ -995,7 +1003,8 @@ const AdminDashboard = () => {
               { id: 'quiz', label: 'Live Quiz', count: quizCount },
               { id: 'map', label: 'Geography Map', count: mapCount },
               { id: 'crossword', label: 'Crossword', count: crosswordCount },
-              { id: 'logic-puzzle', label: 'Logic Puzzles', count: puzzleCount }
+              { id: 'logic-puzzle', label: 'Logic Puzzles', count: puzzleCount },
+              { id: 'strategy', label: 'Strategy Boards', count: strategyCount }
             ].map(disc => {
               const isSelected = disciplineFilter === disc.id;
               return (

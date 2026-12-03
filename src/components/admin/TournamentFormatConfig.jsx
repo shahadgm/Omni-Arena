@@ -75,7 +75,12 @@ const TournamentFormatConfig = ({
   crosswordText,
   setCrosswordText,
   crosswordPreview,
-  onPreviewCrossword
+  onPreviewCrossword,
+  // Strategy props (PATHLOCK / CROWNLOCK)
+  strategyDifficulty = 'medium',
+  setStrategyDifficulty,
+  turnTimeSec = 180,
+  setTurnTimeSec
 }) => {
   if (gameType === 'typing') {
     return (
@@ -865,6 +870,72 @@ const TournamentFormatConfig = ({
               </div>
             </div>
           )}
+        </div>
+      </Card>
+    );
+  }
+
+  if (gameType === 'pathlock' || gameType === 'crownlock') {
+    const isCrownlock = gameType === 'crownlock';
+    return (
+      <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
+        <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+          <h2 className="section-heading">
+            {isCrownlock ? 'CROWNLOCK (4-Player 11×11 Strategy)' : 'PATHLOCK (2-Player 9×9 Strategy)'} Configuration
+          </h2>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
+            {isCrownlock
+              ? 'Contestants compete on an 11×11 grid to claim the center Crown first against 3 AI strategists with server-verified moves.'
+              : 'Contestants duel on a 9×9 board to reach the opposite edge first with server-enforced BFS path preservation.'}
+          </p>
+        </div>
+
+        <div className="responsive-2col" style={{ marginTop: '1.25rem', gap: '1.25rem' }}>
+          <div>
+            <label htmlFor="strategy-ai-difficulty" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>
+              Opponent AI Difficulty
+            </label>
+            <select
+              id="strategy-ai-difficulty"
+              value={strategyDifficulty}
+              onChange={(e) => setStrategyDifficulty && setStrategyDifficulty(e.target.value)}
+              className="input-field"
+            >
+              <option value="easy">Easy (Novice Strategist)</option>
+              <option value="medium">Medium (Balanced Tactical AI)</option>
+              <option value="hard">Hard (Shortest-Path Lookahead)</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="strategy-turn-clock" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>
+              Player Match Clock
+            </label>
+            <select
+              id="strategy-turn-clock"
+              value={turnTimeSec}
+              onChange={(e) => setTurnTimeSec && setTurnTimeSec(Number(e.target.value))}
+              className="input-field"
+            >
+              <option value={90}>1m 30s per player</option>
+              <option value={180}>3m 00s per player (Standard)</option>
+              <option value={300}>5m 00s per player</option>
+              <option value={600}>10m 00s per player</option>
+            </select>
+          </div>
+        </div>
+
+        <div style={{
+          marginTop: '1.25rem',
+          padding: '0.9rem 1rem',
+          borderRadius: '10px',
+          background: 'var(--surface-2)',
+          border: '1px solid var(--border)',
+          fontSize: '0.84rem',
+          color: 'var(--text-secondary)',
+          lineHeight: 1.55
+        }}>
+          <strong>Server Integrity:</strong> Every pawn step, jump, barricade placement, and clock deduction is validated inside <code>/api/rpc</code> before scoring the contestant on the tournament leaderboard.
         </div>
       </Card>
     );

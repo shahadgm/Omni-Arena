@@ -16,8 +16,10 @@ import {
   scoreCrosswordSubmission,
   scoreMapSubmission,
   scoreLogicPuzzleSubmission,
+  scoreStrategySubmission,
   buildPublicLeaderboardProjection
 } from './scoreValidators.js';
+import { createStrategyHandlers } from './strategyHandlers.js';
 
 export class ApiError extends Error {
   constructor(code, message, statusCode) {
@@ -67,7 +69,9 @@ const ALLOWED_GAME_TYPES = new Set([
   'logic-puzzle',
   'nonogram',
   'shikaku',
-  'sudoku'
+  'sudoku',
+  'pathlock',
+  'crownlock'
 ]);
 
 async function pbkdf2Hex(password, salt) {
@@ -1328,11 +1332,13 @@ export const handlers = {
     const lbRef = db.collection('leaderboardEntries').doc(resultDocId);
 
     // Pre-read tournament, secrets, access, and legacy result checks OUTSIDE transaction so all 200+ concurrent submissions touch 100% disjoint per-student documents
-    const [tSnap, sSnap, accessSnap, legacyResSnap] = await Promise.all([
+    const matchId = submission?.matchId ? String(submission.matchId).trim() : null;
+    const [tSnap, sSnap, accessSnap, legacyResSnap, matchSnap] = await Promise.all([
       tRef.get(),
       sRef.get(),
       accessRef.get(),
-      db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1).get()
+      db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1).get(),
+      matchId ? db.collection('strategyMatches').doc(matchId).get() : Promise.resolve(null)
     ]);
 
     if (!tSnap.exists) {
@@ -1400,6 +1406,14 @@ export const handlers = {
         validatedMetrics = scoreMapSubmission(tournament, submission, serverElapsedSec);
       } else if (['nonogram', 'shikaku', 'sudoku', 'logic-puzzle'].includes(gType)) {
         validatedMetrics = scoreLogicPuzzleSubmission(tournament, submission, serverElapsedSec);
+      } else if (gType === 'pathlock' || gType === 'crownlock') {
+        const authorMatchDoc = matchSnap?.exists ? matchSnap.data() : null;
+        validatedMetrics = scoreStrategySubmission(
+          tournament,
+          { ...submission, _callerUid: uid },
+          serverElapsedSec,
+          authorMatchDoc
+        );
       } else {
         validatedMetrics = scoreTypingSubmission(tournament, submission, serverElapsedSec);
       }
@@ -1537,7 +1551,15 @@ export const handlers = {
       .slice(0, maxItems);
 
     return { reviews };
-  }
+  },
+
+  ...createStrategyHandlers({
+    getOrInitAdmin,
+    ApiError,
+    assertActiveAccount,
+    sanitizeDisplayName,
+    clamp
+  })
 };
 
 export async function verifyBearerAuth(authHeader) {

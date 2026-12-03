@@ -108,6 +108,19 @@ rules_version = '2';
 //   - resetAtMs: int
 //   - updatedAtMs: int
 //
+// Collection: strategyMatches
+// Document ID: {matchId}
+// Access: Signed-in Admin, match participant, or waiting lobby read; Admin SDK (/api/rpc) only write
+// Fields:
+//   - matchId: string, gameType: string ('pathlock' | 'crownlock'), mode: string ('online' | 'tournament')
+//   - status: string ('waiting' | 'active' | 'finished' | 'abandoned')
+//   - participantUids: list<string> (non-PII Firebase Auth UIDs)
+//   - hostUid: string, hostName: string, tournamentId: string | null
+//   - maxPlayers: int (2 | 4), boardSize: int (9 | 11), currentTurn: int
+//   - players: list<map>, barricades: list<map>, moveCount: int
+//   - winnerIdx: int | null, winReason: string | null
+//   - turnStartedAtMs: int, createdAtMs: int, updatedAtMs: int
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -237,7 +250,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // 10. Default deny catch-all
+    // 10. Online multiplayer strategy matches for PATHLOCK & CROWNLOCK (Admin SDK /api/rpc write only)
+    match /strategyMatches/{matchId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        request.auth.uid in resource.data.get('participantUids', []) ||
+        resource.data.get('status', '') == 'waiting'
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 11. Default deny catch-all
     match /{document=**} {
       allow read, write: if false;
     }

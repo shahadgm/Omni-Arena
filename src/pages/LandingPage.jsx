@@ -8,7 +8,7 @@ import EmptyState from '../components/ui/EmptyState';
 import {
   Trophy, Zap, Gamepad2, Shield, Lock, User, AlertCircle, UserPlus,
   Keyboard, HelpCircle, MapPin, Sparkles, Grid, ChevronDown, ChevronRight,
-  Award, Calendar, ArrowRight, CheckCircle2, Globe, Radio
+  Award, Calendar, ArrowRight, CheckCircle2, Globe, Radio, Compass
 } from 'lucide-react';
 import { sessionService } from '../services/session';
 
@@ -80,6 +80,15 @@ const DISCIPLINES = [
     title: 'Sudoku, Nonograms & Shikaku',
     desc: 'Spatial and numerical deduction arenas featuring 9x9 Sudoku, Picross grids, and geometric rectangle partitioning.',
     cta: 'Explore Logic Games'
+  },
+  {
+    to: '/strategy',
+    badgeClass: 'badge-disc-strategy',
+    badgeText: 'Strategy',
+    icon: <Compass size={22} color="var(--disc-strategy)" />,
+    title: 'PATHLOCK & CROWNLOCK',
+    desc: 'Original 2-player 9×9 and 4-player 11×11 tactical barricade board arenas with AI, local, and live online multiplayer.',
+    cta: 'Enter Strategy Hub'
   }
 ];
 
@@ -633,7 +642,7 @@ const LandingPage = () => {
                 <Card key={t.id} hoverEffect style={{ padding: '1.35rem', justifyContent: 'space-between' }}>
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
-                      <span className={`badge-disc badge-disc-${t.gameType === 'quiz' ? 'quiz' : t.gameType === 'map' ? 'map' : t.gameType === 'crossword' ? 'crossword' : ['nonogram', 'shikaku', 'sudoku'].includes(t.gameType) ? 'puzzle' : 'typing'}`}>
+                      <span className={`badge-disc badge-disc-${t.gameType === 'quiz' ? 'quiz' : t.gameType === 'map' ? 'map' : t.gameType === 'crossword' ? 'crossword' : ['pathlock', 'crownlock'].includes(t.gameType) ? 'strategy' : ['nonogram', 'shikaku', 'sudoku'].includes(t.gameType) ? 'puzzle' : 'typing'}`}>
                         {(t.gameType || 'typing').toUpperCase()}
                       </span>
                       <span className={`status-pill ${isLive ? 'status-pill-live' : 'status-pill-upcoming'}`}>

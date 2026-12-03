@@ -19,7 +19,9 @@ const PRACTICE_TITLE_MAP = {
   'practice-sudoku-easy': 'Sudoku (Easy) Practice',
   'practice-sudoku-medium': 'Sudoku (Medium) Practice',
   'practice-crossword': 'Crossword Puzzle Practice',
-  'practice-map': 'Map Trainer Practice'
+  'practice-map': 'Map Trainer Practice',
+  'practice-pathlock': 'PATHLOCK 2P Strategy Practice',
+  'practice-crownlock': 'CROWNLOCK 4P Strategy Practice'
 };
 
 const StudentHistory = () => {
@@ -77,12 +79,14 @@ const StudentHistory = () => {
       if (type === 'logic-puzzle' || type === 'nonogram' || type === 'shikaku' || type === 'sudoku') return 'Logic Puzzle';
       if (type === 'crossword') return 'Crossword';
       if (type === 'map') return 'Map Spotting';
+      if (type === 'pathlock' || type === 'crownlock') return 'Strategy';
       return type;
     }
     if (entry.competitionId?.startsWith('practice-')) {
       if (entry.competitionId.includes('quiz')) return 'Quiz';
       if (entry.competitionId.includes('crossword')) return 'Crossword';
       if (entry.competitionId.includes('map')) return 'Map Spotting';
+      if (entry.competitionId.includes('pathlock') || entry.competitionId.includes('crownlock')) return 'Strategy';
       if (entry.competitionId.includes('nonogram') || entry.competitionId.includes('shikaku') || entry.competitionId.includes('sudoku')) return 'Logic Puzzle';
       return 'Typing Practice';
     }
@@ -225,7 +229,7 @@ const StudentHistory = () => {
 
       {!loading && history.length > 0 && (
         <div className="segmented-tabs" role="tablist" aria-label="Filter history by discipline" style={{ marginBottom: '1.25rem', width: 'fit-content', maxWidth: '100%' }}>
-          {['all', 'Typing', 'Quiz', 'Map Spotting', 'Crossword', 'Logic Puzzle'].map(cat => (
+          {['all', 'Typing', 'Quiz', 'Map Spotting', 'Crossword', 'Logic Puzzle', 'Strategy'].map(cat => (
             <button
               key={cat}
               type="button"

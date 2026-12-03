@@ -4,7 +4,7 @@ import { sessionService, SESSION_EVENT } from '../services/session';
 import soundEngine from '../utils/soundEffects';
 import {
   Keyboard, LogOut, Shield, Sun, Moon, PlusCircle, Trophy, User, Menu, X,
-  Clock, MessageSquare, Volume2, VolumeX, MapPin, Grid, Award, ChevronDown
+  Clock, MessageSquare, Volume2, VolumeX, MapPin, Grid, Award, ChevronDown, Compass
 } from 'lucide-react';
 
 const Navbar = ({ theme, toggleTheme }) => {
@@ -50,7 +50,8 @@ const Navbar = ({ theme, toggleTheme }) => {
         { id: 'leaderboard', to: '/leaderboard', label: 'Standings', prefixMatch: true, icon: <Award size={15} color="var(--gold)" /> },
         { id: 'geography', to: '/geography', label: 'Geography', icon: <MapPin size={15} color="var(--disc-map)" /> },
         { id: 'typing', to: '/typing', label: 'Typing', icon: <Keyboard size={15} color="var(--disc-typing)" /> },
-        { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> }
+        { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> },
+        { id: 'strategy', to: '/strategy', label: 'Strategy', icon: <Compass size={15} color="var(--disc-strategy)" /> }
       ];
       if (isAdmin) {
         items.push({ id: 'create', to: '/tournament/create', label: 'Create', icon: <PlusCircle size={15} /> });
@@ -67,6 +68,7 @@ const Navbar = ({ theme, toggleTheme }) => {
       { id: 'geography', to: '/geography', label: 'Geography', icon: <MapPin size={15} color="var(--disc-map)" /> },
       { id: 'typing', to: '/typing', label: 'Typing', icon: <Keyboard size={15} color="var(--disc-typing)" /> },
       { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> },
+      { id: 'strategy', to: '/strategy', label: 'Strategy', icon: <Compass size={15} color="var(--disc-strategy)" /> },
       { id: 'feedback', to: '/feedback', label: 'Feedback', icon: <MessageSquare size={15} /> }
     ];
   }, [isAuthenticated, isAdmin, isGuest]);
@@ -516,6 +518,9 @@ const Navbar = ({ theme, toggleTheme }) => {
               </Link>
               <Link to="/puzzles" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
                 <Grid size={18} color="var(--disc-puzzle)" /> Logic &amp; Crosswords
+              </Link>
+              <Link to="/strategy" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
+                <Compass size={18} color="var(--disc-strategy)" /> Strategy Boards
               </Link>
             </div>
 

@@ -18,6 +18,10 @@ const ROUTE_METADATA = {
     title: 'Daily Online Crosswords, Sudoku & Logic Puzzles — Omni Arena',
     description: 'Solve free daily crossword grids, 9x9 Sudoku challenges, and Nonogram picture logic games on the official Omni Arena platform.'
   },
+  '/strategy': {
+    title: 'PATHLOCK & CROWNLOCK Strategy Board Games — Omni Arena',
+    description: 'Play PATHLOCK (9x9 2-player tactical duel) and CROWNLOCK (11x11 4-player Crown race) vs AI, local pass-and-play, or online multiplayer.'
+  },
   '/dashboard': {
     title: 'Competitions & Tournament Dashboard — Omni Arena',
     description: 'Browse active speed typing sprints, map geography challenges, crosswords, and logic puzzle competitions on Omni Arena.'

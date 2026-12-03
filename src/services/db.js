@@ -11,6 +11,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   where
 } from 'firebase/firestore';
@@ -453,6 +454,55 @@ export const dbService = {
 
   async deleteUser(username) {
     return callFn('adminModerateUser', { username, action: 'delete' });
+  },
+
+  // Authoritative PATHLOCK & CROWNLOCK Multiplayer / Bot RPCs
+  async createStrategyMatch(options = {}) {
+    return callFn('createStrategyMatch', options);
+  },
+
+  async joinStrategyMatch(options = {}) {
+    return callFn('joinStrategyMatch', options);
+  },
+
+  async startStrategyMatch(matchId) {
+    return callFn('startStrategyMatch', { matchId });
+  },
+
+  async submitStrategyMove(matchId, action) {
+    return callFn('submitStrategyMove', { matchId, action });
+  },
+
+  async resignStrategyMatch(matchId) {
+    return callFn('resignStrategyMatch', { matchId });
+  },
+
+  async claimStrategyTimeout(matchId) {
+    return callFn('claimStrategyTimeout', { matchId });
+  },
+
+  async heartbeatStrategyMatch(matchId) {
+    return callFn('heartbeatStrategyMatch', { matchId });
+  },
+
+  async listStrategyMatches(gameType = null) {
+    return callFn('listStrategyMatches', gameType ? { gameType } : {});
+  },
+
+  subscribeStrategyMatch(matchId, onUpdate, onError) {
+    if (!matchId) return () => {};
+    const docRef = doc(db, 'strategyMatches', matchId);
+    return onSnapshot(
+      docRef,
+      (snap) => {
+        if (snap.exists()) {
+          onUpdate({ id: snap.id, ...snap.data() });
+        }
+      },
+      (err) => {
+        if (onError) onError(err);
+      }
+    );
   }
 };
 

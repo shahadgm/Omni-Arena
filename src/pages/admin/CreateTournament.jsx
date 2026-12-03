@@ -65,6 +65,8 @@ const CreateTournament = () => {
   const [mapBulkText, setMapBulkText] = useState('');
   const [crosswordText, setCrosswordText] = useState(DEFAULT_CROSSWORD);
   const [crosswordPreview, setCrosswordPreview] = useState(null);
+  const [strategyDifficulty, setStrategyDifficulty] = useState('medium');
+  const [turnTimeSec, setTurnTimeSec] = useState(180);
 
   // Step 3: Schedule & Duration
   const [startTime, setStartTime] = useState('');
@@ -109,7 +111,9 @@ const CreateTournament = () => {
       mapCategory: overrides.mapCategory ?? mapCategory,
       mapQuestionType: overrides.mapQuestionType ?? mapQuestionType,
       mapLocations: overrides.mapLocations ?? mapLocations,
-      crosswordText: overrides.crosswordText ?? crosswordText
+      crosswordText: overrides.crosswordText ?? crosswordText,
+      strategyDifficulty: overrides.strategyDifficulty ?? strategyDifficulty,
+      turnTimeSec: Number(overrides.turnTimeSec ?? turnTimeSec) || 180
     }),
     schedule: JSON.stringify({
       startTime: overrides.startTime ?? startTime,
@@ -124,8 +128,8 @@ const CreateTournament = () => {
     })
   }), [
     name, gameType, type, useCustomText, customSections, quizQuestions, puzzles,
-    mapCategory, mapQuestionType, mapLocations, crosswordText, startTime, endTime,
-    timeLimit, isPrivate, accessCode, hideLeaderboard, showQuizAnswers
+    mapCategory, mapQuestionType, mapLocations, crosswordText, strategyDifficulty, turnTimeSec,
+    startTime, endTime, timeLimit, isPrivate, accessCode, hideLeaderboard, showQuizAnswers
   ]);
 
   const [initialSnapshot, setInitialSnapshot] = useState(() => buildSnapshot({
@@ -140,6 +144,8 @@ const CreateTournament = () => {
     mapQuestionType: 'find-on-map',
     mapLocations: DEFAULT_MAP_LOCATIONS,
     crosswordText: DEFAULT_CROSSWORD,
+    strategyDifficulty: 'medium',
+    turnTimeSec: 180,
     startTime: '',
     endTime: '',
     timeLimit: 0,
@@ -239,6 +245,8 @@ const CreateTournament = () => {
           const loadedMapCat = t.category || 'india-states';
           const loadedMapQType = t.questionType || 'find-on-map';
           const loadedCrossword = t.crosswordText || DEFAULT_CROSSWORD;
+          const loadedStrategyDiff = t.strategyDifficulty || 'medium';
+          const loadedTurnTimeSec = Number(t.turnTimeSec) || 180;
 
           setName(loadedName);
           setGameType(loadedGameType);
@@ -258,6 +266,8 @@ const CreateTournament = () => {
           setMapCategory(loadedMapCat);
           setMapQuestionType(loadedMapQType);
           setCrosswordText(loadedCrossword);
+          setStrategyDifficulty(loadedStrategyDiff);
+          setTurnTimeSec(loadedTurnTimeSec);
 
           setInitialSnapshot(buildSnapshot({
             name: loadedName,
@@ -271,6 +281,8 @@ const CreateTournament = () => {
             mapQuestionType: loadedMapQType,
             mapLocations: loadedMapLocs,
             crosswordText: loadedCrossword,
+            strategyDifficulty: loadedStrategyDiff,
+            turnTimeSec: loadedTurnTimeSec,
             startTime: loadedStart,
             endTime: loadedEnd,
             timeLimit: loadedTimeLimit,
@@ -748,6 +760,9 @@ const CreateTournament = () => {
           ...layout,
           table: layout.table.map(row => row.join(''))
         };
+      } else if (gameType === 'pathlock' || gameType === 'crownlock') {
+        tournament.strategyDifficulty = ['easy', 'medium', 'hard'].includes(strategyDifficulty) ? strategyDifficulty : 'medium';
+        tournament.turnTimeSec = Math.max(30, Math.min(600, Number(turnTimeSec) || 180));
       }
 
       setPendingPublishConfirm({ payload: tournament });
@@ -1021,6 +1036,10 @@ const CreateTournament = () => {
             setCrosswordText={setCrosswordText}
             crosswordPreview={crosswordPreview}
             onPreviewCrossword={handlePreviewCrossword}
+            strategyDifficulty={strategyDifficulty}
+            setStrategyDifficulty={setStrategyDifficulty}
+            turnTimeSec={turnTimeSec}
+            setTurnTimeSec={setTurnTimeSec}
           />
         )}
 
@@ -1290,6 +1309,8 @@ const CreateTournament = () => {
             mapQuestionType={mapQuestionType}
             mapLocations={mapLocations}
             crosswordText={crosswordText}
+            strategyDifficulty={strategyDifficulty}
+            turnTimeSec={turnTimeSec}
             startTime={startTime}
             endTime={endTime}
             timeLimit={timeLimit}

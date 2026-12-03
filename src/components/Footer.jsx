@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Keyboard, MapPin, Grid, Trophy, MessageSquare, Shield, Heart } from 'lucide-react';
+import { Keyboard, MapPin, Grid, Trophy, MessageSquare, Shield, Heart, Compass } from 'lucide-react';
 
 const Footer = () => {
   return (
@@ -124,6 +124,16 @@ const Footer = () => {
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
                   <Trophy size={15} color="var(--disc-quiz)" /> Knowledge Quiz Arena
+                </Link>
+              </li>
+              <li>
+                <Link 
+                  to="/strategy" 
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
+                  onMouseOver={e => e.currentTarget.style.color = 'var(--disc-strategy)'}
+                  onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
+                >
+                  <Compass size={15} color="var(--disc-strategy)" /> PATHLOCK &amp; CROWNLOCK
                 </Link>
               </li>
             </ul>

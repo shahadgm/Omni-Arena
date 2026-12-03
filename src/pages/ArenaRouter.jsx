@@ -14,6 +14,8 @@ const QuizArena = lazy(() => import('./QuizArena'));
 const MultiPuzzleArena = lazy(() => import('./MultiPuzzleArena'));
 const MapArena = lazy(() => import('./MapArena'));
 const CrosswordArena = lazy(() => import('./CrosswordArena'));
+const PathlockArena = lazy(() => import('./PathlockArena'));
+const CrownlockArena = lazy(() => import('./CrownlockArena'));
 
 const ArenaRouter = () => {
   const { id } = useParams();
@@ -106,6 +108,12 @@ const ArenaRouter = () => {
         } else if (id.startsWith('practice-crossword')) {
           setTournamentName('Crossword Word Discovery');
           setGameType('crossword');
+        } else if (id.startsWith('practice-pathlock')) {
+          setTournamentName('PATHLOCK Strategy Duel (9×9)');
+          setGameType('pathlock');
+        } else if (id.startsWith('practice-crownlock')) {
+          setTournamentName('CROWNLOCK 4-Player Crown (11×11)');
+          setGameType('crownlock');
         } else {
           const lang = id.replace('practice-', '').replace(/-[0-9]+m$/, '').replace(/-free$/, '');
           const langTitle = lang.charAt(0).toUpperCase() + lang.slice(1);
@@ -328,7 +336,9 @@ const ArenaRouter = () => {
       'logic-puzzle': 'Solve each grid using deduction rules. Completed puzzles auto-advance cleanly to the final round.',
       nonogram: 'Shade cells matching each row and column clue count.',
       shikaku: 'Divide the grid into non-overlapping rectangles matching each numbered area.',
-      sudoku: 'Fill every row, column, and 3x3 box with digits 1–9 without repeating.'
+      sudoku: 'Fill every row, column, and 3x3 box with digits 1–9 without repeating.',
+      pathlock: 'Navigate your pawn to the opposite edge while using 10 tactical barricades. Every barricade must keep both paths open.',
+      crownlock: 'Race 3 opponents to reach the central Crown first on an 11×11 board while blocking rival corridors legally.'
     };
     const arenaGuide = instructionsMap[gameType] || instructionsMap.typing;
     return (
@@ -440,6 +450,8 @@ const ArenaRouter = () => {
       case 'nonogram': 
       case 'shikaku':
       case 'sudoku': return <MultiPuzzleArena />;
+      case 'pathlock': return <PathlockArena />;
+      case 'crownlock': return <CrownlockArena />;
       case 'typing':
       default: return <CompetitionArena />;
     }
@@ -491,6 +503,7 @@ const ArenaRouter = () => {
       {isPractice && hasStarted && !isMobileDevice && (
         <button
           onClick={togglePracticeFullscreen}
+          className="arena-fullscreen-fab"
           style={{
             position: 'fixed',
             bottom: '1.25rem',

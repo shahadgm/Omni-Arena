@@ -37,6 +37,7 @@ const FeedbackPage = lazyWithRetry(() => import('./pages/FeedbackPage'));
 const GeographyLanding = lazyWithRetry(() => import('./pages/GeographyLanding'));
 const TypingLanding = lazyWithRetry(() => import('./pages/TypingLanding'));
 const PuzzlesLanding = lazyWithRetry(() => import('./pages/PuzzlesLanding'));
+const StrategyLanding = lazyWithRetry(() => import('./pages/StrategyLanding'));
 
 const PageLoader = () => (
   <div className="container" style={{ maxWidth: '1040px', padding: '2.5rem 1rem' }}>
@@ -86,6 +87,7 @@ const AppContent = ({ theme, toggleTheme }) => {
                 <Route path="/geography" element={<GeographyLanding />} />
                 <Route path="/typing" element={<TypingLanding />} />
                 <Route path="/puzzles" element={<PuzzlesLanding />} />
+                <Route path="/strategy" element={<StrategyLanding />} />
                 <Route path="/dashboard" element={<StudentDashboard />} />
                 <Route path="/arena/:id" element={<ArenaRouter />} />
                 <Route path="/leaderboard" element={<LeaderboardPage />} />

@@ -9,7 +9,7 @@ import EmptyState from '../components/ui/EmptyState';
 import { dbService, authService } from '../services/db';
 import { 
   Trophy, ArrowLeft, RotateCcw, Search, Award, Eye, EyeOff, Lock, Crown,
-  ChevronDown, ChevronUp, Users, Calendar, Keyboard, MapPin, Grid, HelpCircle, Sparkles, Filter
+  ChevronDown, ChevronUp, Users, Calendar, Keyboard, MapPin, Grid, HelpCircle, Sparkles, Filter, Shield
 } from 'lucide-react';
 
 const LeaderboardPage = () => {
@@ -54,7 +54,9 @@ const LeaderboardPage = () => {
     { id: 'practice-crossword', name: 'Crossword Challenge', format: 'Crossword', icon: <Sparkles size={20} color="var(--disc-crossword)" /> },
     { id: 'practice-nonogram-5x5', name: 'Nonogram (5x5)', format: 'Logic', icon: <Grid size={20} color="var(--disc-puzzle)" /> },
     { id: 'practice-shikaku-5x5', name: 'Shikaku (5x5)', format: 'Logic', icon: <Grid size={20} color="var(--disc-puzzle)" /> },
-    { id: 'practice-sudoku-easy', name: 'Sudoku (Easy)', format: 'Logic', icon: <Grid size={20} color="var(--disc-puzzle)" /> }
+    { id: 'practice-sudoku-easy', name: 'Sudoku (Easy)', format: 'Logic', icon: <Grid size={20} color="var(--disc-puzzle)" /> },
+    { id: 'practice-pathlock', name: 'PATHLOCK (2P Strategy)', format: 'Strategy', icon: <Shield size={20} color="var(--disc-strategy)" /> },
+    { id: 'practice-crownlock', name: 'CROWNLOCK (4P Strategy)', format: 'Strategy', icon: <Crown size={20} color="var(--gold)" /> }
   ];
 
   const showErrorDialog = (title, message) => {
@@ -221,6 +223,7 @@ const LeaderboardPage = () => {
   }, [id, isAdmin]);
 
   const isPuzzle = gameType === 'nonogram' || gameType === 'shikaku' || gameType === 'sudoku' || gameType === 'logic-puzzle';
+  const isStrategy = gameType === 'pathlock' || gameType === 'crownlock';
   const isCrossword = gameType === 'crossword';
   const isQuiz = gameType === 'quiz';
   const isMap = gameType === 'map';
@@ -326,7 +329,7 @@ const LeaderboardPage = () => {
 
   const gridCols = isMap
     ? (isManager ? '60px 1fr 110px 90px 90px 110px' : '60px 1fr 120px 100px 90px')
-    : (isQuiz || isCrossword || isPuzzle)
+    : (isQuiz || isCrossword || isPuzzle || isStrategy)
       ? (isManager ? '60px 1fr 90px 90px 80px 80px 110px' : '60px 1fr 100px 90px 90px 80px')
       : (isManager ? '60px 1fr 80px 80px 80px 90px 80px 110px' : '60px 1fr 90px 90px 90px 100px 80px');
 
@@ -335,6 +338,7 @@ const LeaderboardPage = () => {
     if (norm === 'quiz') return 'badge-disc badge-disc-quiz';
     if (norm === 'map') return 'badge-disc badge-disc-map';
     if (norm === 'crossword') return 'badge-disc badge-disc-crossword';
+    if (norm === 'pathlock' || norm === 'crownlock' || norm === 'strategy') return 'badge-disc badge-disc-strategy';
     if (norm === 'nonogram' || norm === 'shikaku' || norm === 'sudoku' || norm === 'logic' || norm === 'logic-puzzle') return 'badge-disc badge-disc-puzzle';
     return 'badge-disc badge-disc-typing';
   };
@@ -349,6 +353,8 @@ const LeaderboardPage = () => {
       if (dirCategoryFilter !== 'all') {
         if (dirCategoryFilter === 'logic-puzzle') {
           if (!['logic-puzzle', 'nonogram', 'shikaku', 'sudoku'].includes(gType)) return false;
+        } else if (dirCategoryFilter === 'strategy') {
+          if (!['pathlock', 'crownlock'].includes(gType)) return false;
         } else if (gType !== dirCategoryFilter) {
           return false;
         }
@@ -408,7 +414,8 @@ const LeaderboardPage = () => {
               { id: 'quiz', label: 'Quiz' },
               { id: 'map', label: 'Geography' },
               { id: 'crossword', label: 'Crossword' },
-              { id: 'logic-puzzle', label: 'Logic' }
+              { id: 'logic-puzzle', label: 'Logic' },
+              { id: 'strategy', label: 'Strategy' }
             ].map(f => (
               <button
                 key={f.id}
@@ -893,10 +900,10 @@ const LeaderboardPage = () => {
                               <div style={{ textAlign: 'center' }}>Time</div>
                               <div style={{ textAlign: 'center' }}>Accuracy</div>
                             </>
-                          ) : (isQuiz || isCrossword || isPuzzle) ? (
+                          ) : (isQuiz || isCrossword || isPuzzle || isStrategy) ? (
                             <>
                               <div style={{ textAlign: 'center' }}>Score</div>
-                              <div style={{ textAlign: 'center' }}>{isCrossword || isPuzzle ? 'Time' : 'Correct'}</div>
+                              <div style={{ textAlign: 'center' }}>{isCrossword || isPuzzle || isStrategy ? 'Time' : 'Correct'}</div>
                               <div style={{ textAlign: 'center' }}>Accuracy</div>
                               <div style={{ textAlign: 'center' }}>Progress</div>
                             </>
@@ -974,7 +981,7 @@ const LeaderboardPage = () => {
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.timeElapsed}s</div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.accuracy}%</div>
                                     </>
-                                  ) : (isQuiz || isCrossword || isPuzzle) ? (
+                                  ) : (isQuiz || isCrossword || isPuzzle || isStrategy) ? (
                                     <>
                                       <div style={{ textAlign: 'center', fontWeight: '800', color: 'var(--text-primary)' }} className="tabular-nums font-mono-numbers">
                                         {isPuzzle
@@ -982,7 +989,7 @@ const LeaderboardPage = () => {
                                           : (entry.displayScore !== undefined ? entry.displayScore : entry.score)}
                                       </div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">
-                                        {isCrossword || isPuzzle ? `${entry.timeElapsed}s` : `${entry.correctAnswers}/${entry.totalQuestions}`}
+                                        {isCrossword || isPuzzle || isStrategy ? `${entry.timeElapsed}s` : `${entry.correctAnswers}/${entry.totalQuestions}`}
                                       </div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.accuracy}%</div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.progress || 0}%</div>
@@ -1136,8 +1143,8 @@ const LeaderboardPage = () => {
                                   <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem' }}>
                                     {isMap ? (
                                       <span>Time: <strong>{entry.timeElapsed}s</strong> • Acc: <strong>{entry.accuracy}%</strong></span>
-                                    ) : (isQuiz || isCrossword || isPuzzle) ? (
-                                      <span>{isCrossword || isPuzzle ? `Time: ${entry.timeElapsed}s` : `Correct: ${entry.correctAnswers}/${entry.totalQuestions}`} • Acc: <strong>{entry.accuracy}%</strong></span>
+                                    ) : (isQuiz || isCrossword || isPuzzle || isStrategy) ? (
+                                      <span>{isCrossword || isPuzzle || isStrategy ? `Time: ${entry.timeElapsed}s` : `Correct: ${entry.correctAnswers}/${entry.totalQuestions}`} • Acc: <strong>{entry.accuracy}%</strong></span>
                                     ) : (
                                       <span>{entry.wpm ? `${entry.wpm} WPM • ` : ''}Acc: <strong>{entry.accuracy}%</strong></span>
                                     )}

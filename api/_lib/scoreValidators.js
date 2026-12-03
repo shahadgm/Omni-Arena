@@ -392,6 +392,67 @@ export function scoreLogicPuzzleSubmission(tournament, submission, serverElapsed
   };
 }
 
+/**
+ * Validates and scores PATHLOCK (2P) and CROWNLOCK (4P) strategy match submissions.
+ */
+export function scoreStrategySubmission(tournament, submission, serverElapsedSec, authorMatchDoc = null) {
+  const variant = tournament?.gameType === 'crownlock' || submission?.variant === 'crownlock'
+    ? 'crownlock'
+    : 'pathlock';
+  const maxBarricades = 10;
+
+  let won = Boolean(submission?.won);
+  let barricadesUsed = clamp(Math.round(Number(submission?.barricadesUsed) || 0), 0, maxBarricades);
+  let movesCount = clamp(Math.round(Number(submission?.movesCount) || 0), 0, 500);
+  let progressPct = clamp(Math.round(Number(submission?.progress) || (won ? 100 : 25)), 0, 100);
+  const difficulty = ['easy', 'medium', 'hard'].includes(submission?.difficulty) ? submission.difficulty : 'medium';
+
+  if (authorMatchDoc && authorMatchDoc.gameType === variant) {
+    const seats = Array.isArray(authorMatchDoc.seats) ? authorMatchDoc.seats : [];
+    const uid = submission?._callerUid;
+    const seatIdx = uid ? seats.findIndex((s) => s.uid === uid) : -1;
+    if (seatIdx !== -1 && authorMatchDoc.players?.[seatIdx]) {
+      won = authorMatchDoc.status === 'finished' && authorMatchDoc.winnerIdx === seatIdx;
+      const pState = authorMatchDoc.players[seatIdx];
+      barricadesUsed = clamp(maxBarricades - (Number(pState.barricadesRemaining) ?? maxBarricades), 0, maxBarricades);
+      progressPct = won ? 100 : clamp(progressPct, 0, 95);
+    }
+  }
+
+  const clientSecs = clamp(Math.round(Number(submission?.timeElapsed) || 0), 1, 86400);
+  const timeElapsed = serverElapsedSec > 0 ? Math.max(1, serverElapsedSec) : clientSecs;
+
+  const baseWin = variant === 'crownlock' ? 1400 : 1000;
+  const diffBonus = difficulty === 'hard' ? 200 : difficulty === 'medium' ? 100 : 0;
+  const efficiencyBonus = won ? (maxBarricades - barricadesUsed) * 15 : 0;
+  const speedBonus = won ? Math.max(0, 300 - timeElapsed) : 0;
+
+  const score = won
+    ? Math.max(100, baseWin + diffBonus + efficiencyBonus + speedBonus)
+    : clamp(progressPct * 2 + Math.min(movesCount * 2, 60), 0, 260);
+
+  const accuracy = won
+    ? clamp(Math.round(80 + ((maxBarricades - barricadesUsed) * 2)), 0, 100)
+    : clamp(Math.round(progressPct * 0.6), 0, 90);
+
+  return {
+    score,
+    displayScore: score,
+    accuracy,
+    progress: won ? 100 : progressPct,
+    wpm: 0,
+    timeElapsed,
+    strategyDetails: {
+      variant,
+      outcome: won ? 'win' : sanitizeText(submission?.outcome || 'loss', 30),
+      barricadesUsed,
+      movesCount,
+      difficulty,
+      playerCount: variant === 'crownlock' ? 4 : 2
+    }
+  };
+}
+
 export function buildPublicLeaderboardProjection(competitionId, resultData) {
   return {
     competitionId,
