@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import Card from '../ui/Card';
 import Button from '../ui/Button';
 import { Modal, ConfirmModal } from '../ui/Modal';
 import Confetti from '../ui/Confetti';
@@ -12,7 +11,7 @@ import {
 } from 'lucide-react';
 import { validateSudokuGrid } from '../../utils/puzzleGenerators';
 
-const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange, title = "Sudoku Tournament" }) => {
+const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange }) => {
   // 9x9 user grid
   const [userGrid, setUserGrid] = useState(null);
   const [initialGrid, setInitialGrid] = useState(null);
@@ -327,7 +326,7 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange,
   const activeFocusDigit = hoveredDigit || selectedValue;
 
   return (
-    <div className="container" style={{ maxWidth: '840px', padding: '0 1rem' }}>
+    <div className="container" style={{ maxWidth: '1040px', padding: '0 0.75rem' }}>
       {/* Optional Esports Match Countdown */}
       {showCountdown && (
         <MatchCountdown 
@@ -340,283 +339,193 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange,
       {/* Confetti Explosion on Solve */}
       {showConfetti && <Confetti count={70} onComplete={() => setShowConfetti(false)} />}
 
-      {/* Top Bar: Surrender & Timer & Controls */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-        <button 
-          onClick={() => {
-            soundEngine.playClick();
-            setSurrenderModal(true);
-          }} 
-          style={{ 
-            background: 'var(--surface)', 
-            border: '1px solid var(--border)', 
-            borderRadius: '8px',
-            color: 'var(--text-secondary)', 
-            display: 'flex', 
-            alignItems: 'center', 
-            gap: '0.5rem', 
-            cursor: 'pointer', 
-            fontSize: '0.9rem', 
-            padding: '0.5rem 0.85rem',
-            transition: 'all 0.15s ease'
-          }}
-          onMouseEnter={e => {
-            e.currentTarget.style.color = 'var(--text-primary)';
-            e.currentTarget.style.borderColor = 'var(--border-focus)';
-          }}
-          onMouseLeave={e => {
-            e.currentTarget.style.color = 'var(--text-secondary)';
-            e.currentTarget.style.borderColor = 'var(--border)';
-          }}
-        >
-          <ArrowLeft size={16} /> Surrender
-        </button>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button
-            onClick={() => {
-              soundEngine.playClick();
-              setHotkeyHelpModal(true);
-            }}
+      <div className="arena-viewport-grid">
+        <div className="arena-stage-card" style={{ userSelect: 'none' }}>
+          <div
+            role="grid"
+            aria-label="Sudoku Board"
+            className="arena-square-board"
             style={{
-              background: 'var(--surface)',
-              border: '1px solid var(--border)',
-              borderRadius: '8px',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              padding: '0.5rem 0.75rem',
-              fontSize: '0.85rem'
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gridTemplateRows: 'repeat(3, 1fr)',
+              gap: '6px',
+              padding: '8px',
+              background: 'var(--surface-2)',
+              borderRadius: '14px',
+              border: '2px solid var(--border)',
+              boxShadow: 'var(--glass-shadow)',
+              touchAction: 'manipulation'
             }}
-            title="Keyboard Speedrun Hotkeys"
           >
-            <HelpCircle size={15} /> Hotkeys
-          </button>
+            {[0, 1, 2].map(boxRow =>
+              [0, 1, 2].map(boxCol => {
+                const boxIndex = boxRow * 3 + boxCol;
+                return (
+                  <div
+                    key={`inbuilt-box-${boxIndex}`}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, 1fr)',
+                      gridTemplateRows: 'repeat(3, 1fr)',
+                      background: 'var(--surface)',
+                      borderRadius: '8px',
+                      overflow: 'hidden',
+                      border: '1.5px solid var(--border)',
+                      boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
+                      transition: 'border-color 0.15s ease'
+                    }}
+                  >
+                    {[0, 1, 2].map(subR =>
+                      [0, 1, 2].map(subC => {
+                        const r = boxRow * 3 + subR;
+                        const c = boxCol * 3 + subC;
+                        const val = userGrid[r]?.[c];
+                        const isInitial = initialGrid[r]?.[c] !== null && initialGrid[r]?.[c] !== undefined;
+                        const isSelected = selR === r && selC === c;
+                        const isPeer = (selR === r || selC === c || (Math.floor(selR / 3) === boxRow && Math.floor(selC / 3) === boxCol)) && !isSelected;
+                        const isMatchingValue = activeFocusDigit && val === activeFocusDigit;
+                        const hasConflict = currentValidation.conflicts?.[r]?.[c];
+                        const cellNotes = notesGrid[r]?.[c];
 
-          {/* Timer HUD */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            background: 'var(--surface)',
-            padding: '0.45rem 1.1rem',
-            borderRadius: '20px',
-            border: '1px solid var(--border)',
-            color: 'var(--primary)',
-            fontSize: '1.15rem',
-            fontWeight: 'bold',
-            fontFamily: 'var(--font-mono)',
-            letterSpacing: '1px',
-            boxShadow: '0 2px 8px var(--primary-glow)'
-          }}>
-            {String(Math.floor(timeElapsed / 60)).padStart(2, '0')}:{String(timeElapsed % 60).padStart(2, '0')}
-          </div>
-        </div>
-      </div>
+                        const borderRight = subC < 2 ? '1px solid var(--border)' : 'none';
+                        const borderBottom = subR < 2 ? '1px solid var(--border)' : 'none';
 
-      <Card style={{ marginBottom: '2rem', padding: '1.75rem 1.25rem', display: 'flex', flexDirection: 'column', alignItems: 'center', userSelect: 'none' }}>
-        {/* Title & Badge */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.35rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-          <h1 style={{ fontSize: '1.45rem', fontWeight: 'bold', margin: 0, textAlign: 'center', color: 'var(--text-primary)' }}>
-            {title}
-          </h1>
-          <span style={{
-            fontSize: '0.75rem',
-            fontWeight: '700',
-            textTransform: 'uppercase',
-            letterSpacing: '1px',
-            padding: '0.2rem 0.65rem',
-            borderRadius: '999px',
-            background: puzzle.difficulty === 'easy' ? 'rgba(16, 185, 129, 0.15)' : puzzle.difficulty === 'hard' ? 'rgba(239, 68, 68, 0.15)' : 'var(--primary-glow)',
-            color: puzzle.difficulty === 'easy' ? 'var(--success)' : puzzle.difficulty === 'hard' ? 'var(--danger)' : 'var(--primary)',
-            border: `1px solid ${puzzle.difficulty === 'easy' ? 'rgba(16, 185, 129, 0.35)' : puzzle.difficulty === 'hard' ? 'rgba(239, 68, 68, 0.35)' : 'var(--primary)'}`
-          }}>
-            {puzzle.difficulty || 'Classic 9x9'}
-          </span>
-        </div>
+                        let bg = 'transparent';
+                        if (isSelected) {
+                          bg = 'var(--primary-glow)';
+                        } else if (hasConflict) {
+                          bg = 'rgba(239, 68, 68, 0.2)';
+                        } else if (isMatchingValue) {
+                          bg = 'rgba(99, 102, 241, 0.22)';
+                        } else if (isPeer) {
+                          bg = 'var(--surface-hover)';
+                        }
 
-        <p style={{ color: 'var(--text-secondary)', textAlign: 'center', marginBottom: '1rem', maxWidth: '500px', fontSize: '0.85rem', lineHeight: 1.5 }}>
-          Fill every row, column, and 3×3 in-built box with digits 1 to 9. Use numpad or keyboard hotkeys.
-        </p>
+                        let textColor = 'var(--text-primary)';
+                        if (hasConflict) {
+                          textColor = 'var(--danger)';
+                        } else if (isInitial) {
+                          textColor = 'var(--text-primary)';
+                        } else {
+                          textColor = 'var(--primary)';
+                        }
 
-        {/* Live HUD: Placed, Conflicts, Accuracy */}
-        <div style={{
-          display: 'flex',
-          gap: '1.5rem',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginBottom: '1.25rem',
-          fontSize: '0.85rem',
-          fontFamily: 'var(--font-mono)'
-        }}>
-          <div style={{ color: 'var(--text-secondary)' }}>
-            Placed: <span style={{ color: 'var(--primary)', fontWeight: 'bold' }}>{currentValidation.filledCount}</span> / {currentValidation.emptyTarget}
-          </div>
-          {currentValidation.conflictCount > 0 ? (
-            <div style={{ color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: '600' }}>
-              <AlertTriangle size={15} /> {currentValidation.conflictCount} Conflict{currentValidation.conflictCount > 1 ? 's' : ''}
-            </div>
-          ) : (
-            <div style={{ color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: '600' }}>
-              <CheckCircle2 size={15} /> Valid Grid
-            </div>
-          )}
-        </div>
-
-        {/* ========================================================= */}
-        {/* Sudoku Board: 9 Distinct In-Built Boxes in Website's Theme */}
-        {/* ========================================================= */}
-        <div 
-          role="grid"
-          aria-label="Sudoku Board"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
-            gridTemplateRows: 'repeat(3, 1fr)',
-            gap: '8px',
-            padding: '10px',
-            background: 'var(--surface-2)',
-            borderRadius: '16px',
-            border: '2px solid var(--border)',
-            boxShadow: 'var(--glass-shadow)',
-            maxWidth: '480px',
-            width: '100%',
-            touchAction: 'manipulation'
-          }}
-        >
-          {[0, 1, 2].map(boxRow =>
-            [0, 1, 2].map(boxCol => {
-              const boxIndex = boxRow * 3 + boxCol;
-              return (
-                <div
-                  key={`inbuilt-box-${boxIndex}`}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
-                    gridTemplateRows: 'repeat(3, 1fr)',
-                    background: 'var(--surface)',
-                    borderRadius: '10px',
-                    overflow: 'hidden',
-                    border: '1.5px solid var(--border)',
-                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
-                    transition: 'border-color 0.15s ease'
-                  }}
-                >
-                  {[0, 1, 2].map(subR =>
-                    [0, 1, 2].map(subC => {
-                      const r = boxRow * 3 + subR;
-                      const c = boxCol * 3 + subC;
-                      const val = userGrid[r]?.[c];
-                      const isInitial = initialGrid[r]?.[c] !== null && initialGrid[r]?.[c] !== undefined;
-                      const isSelected = selR === r && selC === c;
-                      const isPeer = (selR === r || selC === c || (Math.floor(selR / 3) === boxRow && Math.floor(selC / 3) === boxCol)) && !isSelected;
-                      const isMatchingValue = activeFocusDigit && val === activeFocusDigit;
-                      const hasConflict = currentValidation.conflicts?.[r]?.[c];
-                      const cellNotes = notesGrid[r]?.[c];
-
-                      // Internal cell dividers within the 3x3 box
-                      const borderRight = subC < 2 ? '1px solid var(--border)' : 'none';
-                      const borderBottom = subR < 2 ? '1px solid var(--border)' : 'none';
-
-                      // Cell Background states
-                      let bg = 'transparent';
-                      if (isSelected) {
-                        bg = 'var(--primary-glow)';
-                      } else if (hasConflict) {
-                        bg = 'rgba(239, 68, 68, 0.2)';
-                      } else if (isMatchingValue) {
-                        bg = 'rgba(99, 102, 241, 0.22)';
-                      } else if (isPeer) {
-                        bg = 'var(--surface-hover)';
-                      }
-
-                      // Cell text color states
-                      let textColor = 'var(--text-primary)';
-                      if (hasConflict) {
-                        textColor = 'var(--danger)';
-                      } else if (isInitial) {
-                        textColor = 'var(--text-primary)';
-                      } else {
-                        textColor = 'var(--primary)';
-                      }
-
-                      return (
-                        <div
-                          key={`cell-${r}-${c}`}
-                          onClick={() => {
-                            soundEngine.playClick();
-                            setSelectedCell([r, c]);
-                          }}
-                          style={{
-                            width: '100%',
-                            aspectRatio: '1 / 1',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: 'clamp(1.1rem, 2.7vw, 1.45rem)',
-                            fontWeight: isInitial ? '800' : '700',
-                            fontFamily: 'var(--font-mono)',
-                            color: textColor,
-                            background: bg,
-                            borderRight: borderRight,
-                            borderBottom: borderBottom,
-                            cursor: 'pointer',
-                            outline: isSelected ? '2.5px solid var(--primary)' : isMatchingValue && !isSelected ? '1px solid var(--primary)' : 'none',
-                            outlineOffset: '-2px',
-                            transition: 'background 0.12s ease',
-                            position: 'relative'
-                          }}
-                        >
-                          {val ? (
-                            <span>{val}</span>
-                          ) : cellNotes && cellNotes.size > 0 ? (
-                            <div style={{
-                              display: 'grid',
-                              gridTemplateColumns: 'repeat(3, 1fr)',
-                              gridTemplateRows: 'repeat(3, 1fr)',
+                        return (
+                          <div
+                            key={`cell-${r}-${c}`}
+                            onClick={() => {
+                              soundEngine.playClick();
+                              setSelectedCell([r, c]);
+                            }}
+                            style={{
                               width: '100%',
-                              height: '100%',
-                              padding: '2px',
-                              boxSizing: 'border-box'
-                            }}>
-                              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => (
-                                <div
-                                  key={`note-${n}`}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    fontSize: 'clamp(0.55rem, 1.1vw, 0.7rem)',
-                                    fontFamily: 'var(--font-mono)',
-                                    fontWeight: 'bold',
-                                    color: activeFocusDigit === n ? 'var(--primary)' : 'var(--text-secondary)',
-                                    opacity: cellNotes.has(n) ? (activeFocusDigit === n ? 1 : 0.75) : 0,
-                                    lineHeight: 1
-                                  }}
-                                >
-                                  {n}
-                                </div>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              );
-            })
-          )}
+                              aspectRatio: '1 / 1',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: 'clamp(1rem, 2.3vw, 1.35rem)',
+                              fontWeight: isInitial ? '800' : '700',
+                              fontFamily: 'var(--font-mono)',
+                              color: textColor,
+                              background: bg,
+                              borderRight: borderRight,
+                              borderBottom: borderBottom,
+                              cursor: 'pointer',
+                              outline: isSelected ? '2.5px solid var(--primary)' : isMatchingValue && !isSelected ? '1px solid var(--primary)' : 'none',
+                              outlineOffset: '-2px',
+                              transition: 'background 0.12s ease',
+                              position: 'relative'
+                            }}
+                          >
+                            {val ? (
+                              <span>{val}</span>
+                            ) : cellNotes && cellNotes.size > 0 ? (
+                              <div style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(3, 1fr)',
+                                gridTemplateRows: 'repeat(3, 1fr)',
+                                width: '100%',
+                                height: '100%',
+                                padding: '2px',
+                                boxSizing: 'border-box'
+                              }}>
+                                {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => (
+                                  <div
+                                    key={`note-${n}`}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      fontSize: 'clamp(0.5rem, 1vw, 0.65rem)',
+                                      fontFamily: 'var(--font-mono)',
+                                      fontWeight: 'bold',
+                                      color: activeFocusDigit === n ? 'var(--primary)' : 'var(--text-secondary)',
+                                      opacity: cellNotes.has(n) ? (activeFocusDigit === n ? 1 : 0.75) : 0,
+                                      lineHeight: 1
+                                    }}
+                                  >
+                                    {n}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
 
-        {/* ========================================================= */}
-        {/* Numpad & Controls: 9 Themed Digit Keys + Notes Mode */}
-        {/* ========================================================= */}
-        <div style={{ marginTop: '1.25rem', width: '100%', maxWidth: '480px' }}>
-          {/* Notes Mode & Erase & Undo Header Row */}
-          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+        <aside className="arena-sidebar">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.35rem' }}>
+            <div style={{ display: 'flex', gap: '0.3rem', alignItems: 'center' }}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Surrender"
+                title="Surrender"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setSurrenderModal(true);
+                }}
+                style={{ padding: '0.3rem 0.45rem' }}
+              >
+                <ArrowLeft size={15} />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Hotkeys"
+                title="Hotkeys"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setHotkeyHelpModal(true);
+                }}
+                style={{ padding: '0.3rem 0.45rem' }}
+              >
+                <HelpCircle size={15} />
+              </Button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <span className="font-mono-numbers" style={{ fontSize: '0.78rem', fontWeight: '700', color: currentValidation.conflictCount > 0 ? 'var(--danger)' : 'var(--success)', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
+                {currentValidation.conflictCount > 0 ? <AlertTriangle size={13} /> : <CheckCircle2 size={13} />}
+                {currentValidation.filledCount}/{currentValidation.emptyTarget}
+              </span>
+              <span className="font-mono-numbers" style={{ fontSize: '0.9rem', fontWeight: '800', color: 'var(--primary-text)', padding: '0.22rem 0.55rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                {String(Math.floor(timeElapsed / 60)).padStart(2, '0')}:{String(timeElapsed % 60).padStart(2, '0')}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.35rem' }}>
             <button
               type="button"
               onClick={() => {
@@ -624,70 +533,32 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange,
                 setIsNotesMode(prev => !prev);
               }}
               style={{
-                flex: 1.2,
+                flex: 1,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '0.45rem',
-                padding: '0.65rem 0.85rem',
-                borderRadius: '10px',
-                background: isNotesMode ? 'var(--primary)' : 'var(--surface)',
-                border: `1.5px solid ${isNotesMode ? 'var(--primary)' : 'var(--border)'}`,
+                gap: '0.35rem',
+                padding: '0.45rem 0.5rem',
+                borderRadius: '8px',
+                background: isNotesMode ? 'var(--primary)' : 'var(--surface-2)',
+                border: `1px solid ${isNotesMode ? 'var(--primary)' : 'var(--border)'}`,
                 color: isNotesMode ? '#ffffff' : 'var(--text-primary)',
                 fontWeight: '700',
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                boxShadow: isNotesMode ? '0 4px 12px var(--primary-glow)' : 'none'
+                fontSize: '0.78rem',
+                cursor: 'pointer'
               }}
             >
-              <PenTool size={15} /> Notes Mode: {isNotesMode ? 'ON' : 'OFF'}
+              <PenTool size={13} /> Notes
             </button>
-
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={handleClearCell}
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.35rem',
-                padding: '0.65rem 0.75rem',
-                fontSize: '0.85rem'
-              }}
-            >
-              <Eraser size={15} /> Erase
+            <Button type="button" variant="secondary" size="sm" onClick={handleClearCell} style={{ flex: 1, padding: '0.45rem 0.5rem', fontSize: '0.78rem' }}>
+              <Eraser size={13} /> Erase
             </Button>
-
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={handleUndo}
-              disabled={history.length === 0}
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.35rem',
-                padding: '0.65rem 0.75rem',
-                fontSize: '0.85rem',
-                opacity: history.length === 0 ? 0.4 : 1
-              }}
-            >
-              <RotateCcw size={15} /> Undo
+            <Button type="button" variant="secondary" size="sm" onClick={handleUndo} disabled={history.length === 0} style={{ flex: 1, padding: '0.45rem 0.5rem', fontSize: '0.78rem' }}>
+              <RotateCcw size={13} /> Undo
             </Button>
           </div>
 
-          {/* 1–9 Keypad Grid */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(9, 1fr)',
-            gap: '0.4rem',
-            marginBottom: '0.75rem'
-          }}>
+          <div className="sudoku-numpad-grid">
             {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => {
               const count = digitCounts[num] || 0;
               const isFinished = count >= 9;
@@ -706,58 +577,43 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange,
                     flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '0.65rem 0.15rem 0.45rem',
-                    borderRadius: '10px',
-                    background: isFinished 
-                      ? 'var(--surface-2)' 
-                      : isHighlighted 
-                        ? 'var(--primary-glow)' 
-                        : 'var(--surface)',
-                    border: `1.5px solid ${isHighlighted ? 'var(--primary)' : isFinished ? 'var(--border)' : 'var(--border)'}`,
+                    padding: '0.45rem 0.1rem',
+                    borderRadius: '8px',
+                    background: isFinished ? 'var(--surface-2)' : isHighlighted ? 'var(--primary-glow)' : 'var(--surface-2)',
+                    border: `1.5px solid ${isHighlighted ? 'var(--primary)' : 'var(--border)'}`,
                     color: isFinished ? 'var(--text-tertiary)' : 'var(--text-primary)',
                     cursor: isFinished ? 'not-allowed' : 'pointer',
-                    transition: 'all 0.15s ease',
-                    boxShadow: isFinished ? 'none' : '0 2px 4px rgba(0, 0, 0, 0.05)',
                     userSelect: 'none'
                   }}
                 >
-                  <span style={{ fontSize: '1.25rem', fontWeight: 'bold', lineHeight: 1 }}>{num}</span>
-                  <span style={{ fontSize: '0.65rem', marginTop: '0.2rem', color: isFinished ? 'var(--success)' : 'var(--text-secondary)' }}>
+                  <span style={{ fontSize: '1.15rem', fontWeight: '800', lineHeight: 1 }}>{num}</span>
+                  <span style={{ fontSize: '0.6rem', marginTop: '0.15rem', color: isFinished ? 'var(--success)' : 'var(--text-secondary)' }}>
                     {isFinished ? '✓' : `${9 - count}`}
                   </span>
                 </button>
               );
             })}
           </div>
-        </div>
 
-        {/* Global Controls: Clear Entries & Submit Solution */}
-        <div style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem', width: '100%', maxWidth: '480px' }}>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              soundEngine.playClick();
-              setResetModal(true);
-            }}
-            style={{
-              flex: 1,
-              padding: '0.75rem 1rem'
-            }}
-          >
-            Clear Entries
-          </Button>
-          <Button
-            onClick={handleSubmitClick}
-            style={{
-              flex: 1,
-              padding: '0.75rem 1rem',
-              fontWeight: 'bold'
-            }}
-          >
-            Submit Solution
-          </Button>
-        </div>
-      </Card>
+          <div style={{ marginTop: 'auto', display: 'flex', gap: '0.45rem' }}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                soundEngine.playClick();
+                setResetModal(true);
+              }}
+              style={{ flex: 1 }}
+            >
+              Clear
+            </Button>
+            <Button type="button" size="sm" onClick={handleSubmitClick} style={{ flex: 1.4, fontWeight: '700' }}>
+              Submit
+            </Button>
+          </div>
+        </aside>
+      </div>
 
       {/* ========================================================= */}
       {/* In-Built Themed Modal Dialogs (Zero Browser Popups) */}
@@ -895,7 +751,7 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange,
             timeElapsed
           });
         }}
-        gameTitle={`${title} [${puzzle.difficulty || 'Classic'}]`}
+        gameTitle={`Sudoku [${puzzle.difficulty || 'Classic'}]`}
         timeElapsed={timeElapsed}
         accuracy={100}
         score={100}

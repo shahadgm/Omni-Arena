@@ -97,7 +97,7 @@ const CompetitionArena = () => {
   };
 
   useEffect(() => {
-    if (!studentId) {
+    if (!studentId && !isPractice) {
       navigate('/');
       return;
     }
@@ -359,6 +359,8 @@ const CompetitionArena = () => {
     const stats = calculateStats(end, overrideInputs, overrideStart);
 
     const activeInputs = Array.isArray(overrideInputs) ? overrideInputs : inputsRef.current;
+
+    if (!studentId && isPractice) return;
 
     let savedSuccessfully = true;
     try {
@@ -812,173 +814,103 @@ const CompetitionArena = () => {
   };
 
   return (
-    <div className="container" style={{ maxWidth: '980px', width: '100%', paddingBottom: '3rem', paddingTop: '1.25rem' }}>
-      
-      {/* Top Header Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-        <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: '800', margin: 0, letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <span>Arena</span> 
-            <span style={{ fontSize: '0.95rem', fontWeight: '700', padding: '0.2rem 0.6rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--primary)' }}>
-              {isPractice ? `${activePreset.label} Drill` : 'Typing Tournament'}
-            </span>
-          </h1>
-        </div>
-        
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'var(--surface-2)', padding: '0.4rem 0.85rem', borderRadius: '20px', border: '1px solid var(--border)', fontSize: '0.85rem', fontWeight: '600' }}>
-            <Target size={15} className="text-gradient" /> Section {currentSectionIdx + 1} of {sections.length}
+    <div className="container arena-viewport-stack" style={{ maxWidth: '980px', width: '100%', padding: '0 0.75rem' }}>
+      {/* Slim Top Strip: Drill Presets + Live Stats + Clock */}
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '0.5rem',
+        padding: '0.4rem 0.65rem',
+        background: 'var(--surface)',
+        borderRadius: '10px',
+        border: '1px solid var(--border)',
+        flexWrap: 'wrap',
+        flexShrink: 0
+      }}>
+        {isPractice ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
+            {TYPING_DRILL_PRESETS.map(preset => {
+              const isActive = drillMinutes === preset.durationMinutes;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => loadDrill(preset.durationMinutes)}
+                  style={{
+                    background: isActive ? 'var(--primary)' : 'var(--surface-2)',
+                    color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                    border: isActive ? '1px solid var(--primary)' : '1px solid var(--border)',
+                    padding: '0.24rem 0.5rem',
+                    borderRadius: '7px',
+                    fontSize: '0.75rem',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                  title={preset.title}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
+        ) : (
+          <span style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--text-secondary)' }}>
+            {currentSectionIdx + 1}/{sections.length} · {currentSection.language || 'English'}
+          </span>
+        )}
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'var(--surface-2)', padding: '0.4rem 0.85rem', borderRadius: '20px', border: '1px solid var(--border)', fontSize: '0.85rem', fontWeight: '600' }}>
-            <Zap size={15} className="text-gradient" /> {currentSection.language || 'English'}
-          </div>
-
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <span className="font-mono-numbers" style={{ fontSize: '0.84rem', fontWeight: '800', color: 'var(--primary-text)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+            <Zap size={13} /> {liveNetWpm} WPM
+          </span>
+          <span className="font-mono-numbers" style={{ fontSize: '0.84rem', fontWeight: '800', color: '#10b981', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+            <Activity size={13} /> {liveAccuracy}%
+          </span>
+          <span className="font-mono-numbers" style={{ fontSize: '0.84rem', fontWeight: '800', color: '#eab308', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+            <CheckCircle2 size={13} /> {sectionProgress}%
+          </span>
           {timeLeft !== null && (
-            <div style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '0.4rem', 
-              background: timeLeft < 15 && timeLeft > 0 ? 'rgba(239, 68, 68, 0.15)' : 'var(--surface-2)', 
-              padding: '0.4rem 0.85rem', 
-              borderRadius: '20px', 
+            <span className="font-mono-numbers" style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.3rem',
+              background: timeLeft < 15 && timeLeft > 0 ? 'rgba(239, 68, 68, 0.15)' : 'var(--surface-2)',
+              padding: '0.24rem 0.6rem',
+              borderRadius: '7px',
               border: '1px solid ' + (timeLeft < 15 && timeLeft > 0 ? 'var(--error)' : 'var(--border)'),
               color: timeLeft < 15 && timeLeft > 0 ? 'var(--error)' : 'var(--text-primary)',
               fontWeight: '700',
-              fontFamily: 'var(--font-mono)',
-              fontSize: '0.9rem'
+              fontSize: '0.84rem'
             }}>
-              <Clock size={15} /> {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
-            </div>
+              <Clock size={13} /> {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
+            </span>
           )}
-        </div>
-      </div>
-
-      {/* Practice Drill Switcher Toolbar (1m, 2m, 5m, 10m, 15m, 30m, Untimed) */}
-      {isPractice && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.4rem',
-          marginBottom: '1rem',
-          padding: '0.5rem 0.75rem',
-          background: 'var(--surface)',
-          borderRadius: '12px',
-          border: '1px solid var(--border)',
-          flexWrap: 'wrap'
-        }}>
-          <span style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--text-secondary)', marginRight: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <Clock size={14} color="var(--primary)" /> Drill:
-          </span>
-          {TYPING_DRILL_PRESETS.map(preset => {
-            const isActive = drillMinutes === preset.durationMinutes;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => loadDrill(preset.durationMinutes)}
-                style={{
-                  background: isActive ? 'var(--primary)' : 'var(--surface-2)',
-                  color: isActive ? '#ffffff' : 'var(--text-secondary)',
-                  border: isActive ? '1px solid var(--primary)' : '1px solid var(--border)',
-                  padding: '0.3rem 0.65rem',
-                  borderRadius: '8px',
-                  fontSize: '0.8rem',
-                  fontWeight: isActive ? '700' : '500',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.25rem'
-                }}
-                title={preset.title}
-              >
-                <span>{preset.icon}</span>
-                <span>{preset.label}</span>
-              </button>
-            );
-          })}
-
-          {startTime && !completed && (
-            <button
-              type="button"
-              onClick={handleFinish}
-              style={{
-                marginLeft: 'auto',
-                background: 'rgba(239, 68, 68, 0.12)',
-                color: 'var(--error)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                padding: '0.3rem 0.75rem',
-                borderRadius: '8px',
-                fontSize: '0.8rem',
-                fontWeight: '600',
-                cursor: 'pointer'
-              }}
-            >
-              Finish Early
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Real-Time Live Performance Ribbon */}
-      <div style={{ 
-        display: 'grid', 
-        gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', 
-        gap: '0.75rem', 
-        marginBottom: '1rem' 
-      }}>
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.65rem 1rem', display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-          <Zap size={18} style={{ color: 'var(--primary)' }} />
-          <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: '600' }}>NET SPEED</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: '800', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
-              {liveNetWpm} <span style={{ fontSize: '0.75rem', fontWeight: '500', color: 'var(--text-secondary)' }}>WPM</span>
-            </div>
-          </div>
-        </div>
-
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.65rem 1rem', display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-          <Activity size={18} style={{ color: '#10b981' }} />
-          <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: '600' }}>ACCURACY</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: '800', fontFamily: 'var(--font-mono)', color: '#10b981' }}>
-              {liveAccuracy}%
-            </div>
-          </div>
-        </div>
-
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '10px', padding: '0.65rem 1rem', display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-          <CheckCircle2 size={18} style={{ color: '#eab308' }} />
-          <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: '600' }}>SECTION PROGRESS</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: '800', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
-              {sectionProgress}% <span style={{ fontSize: '0.75rem', fontWeight: '500', color: 'var(--text-secondary)' }}>({currentInput.length}/{targetText.length})</span>
-            </div>
-          </div>
         </div>
       </div>
 
       {/* Monkeytype-Style In-Place Typing Card */}
-      <Card 
-        style={{ 
-          position: 'relative', 
-          padding: '1.35rem 1.25rem', 
-          marginBottom: '1.25rem',
+      <Card
+        style={{
+          position: 'relative',
+          padding: '1.1rem',
           boxShadow: 'var(--glass-shadow)',
           cursor: 'text',
           border: isFocused ? '1px solid var(--primary)' : '1px solid var(--border)',
           transition: 'border-color 0.2s ease',
-          outline: 'none'
+          outline: 'none',
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column'
         }}
         onClick={() => {
           inputRef.current?.focus();
           setIsFocused(true);
         }}
       >
-        {/* Auto-Capturing Textarea (Accessible on both Desktop & Mobile keyboards) */}
-        <textarea 
+        <textarea
           ref={inputRef}
           aria-label="Typing test input"
           value={currentInput}
@@ -1011,12 +943,11 @@ const CompetitionArena = () => {
           onCut={(e) => e.preventDefault()}
         />
 
-        {/* Scrollable Text Viewport (Auto-centered on active word) */}
-        <div 
+        <div
           ref={containerRef}
-          style={{ 
-            fontSize: isRtl ? (isUrdu ? '1.75rem' : '1.65rem') : 'clamp(1.1rem, 2.8vw, 1.45rem)', 
-            lineHeight: isRtl ? (isUrdu ? '3.3rem' : '3rem') : '2.35rem', 
+          style={{
+            fontSize: isRtl ? (isUrdu ? '1.7rem' : '1.6rem') : 'clamp(1.08rem, 2.5vw, 1.4rem)',
+            lineHeight: isRtl ? (isUrdu ? '3.1rem' : '2.85rem') : '2.25rem',
             letterSpacing: isRtl ? 'normal' : '0.02em',
             direction: isRtl ? 'rtl' : 'ltr',
             textAlign: isRtl ? 'right' : 'left',
@@ -1024,31 +955,28 @@ const CompetitionArena = () => {
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
             overflowWrap: 'break-word',
-            height: '230px',
+            flex: 1,
+            minHeight: 0,
             overflowY: 'auto',
             position: 'relative',
             userSelect: 'none',
             WebkitUserSelect: 'none',
             transition: 'scrollTop 0.15s ease',
-            padding: '0.25rem 0'
+            padding: '0.2rem 0'
           }}
         >
           {isRtl ? renderRtlText() : renderLtrText()}
         </div>
 
-        {/* Focus Invitation Overlay when blurred */}
         {!isFocused && !completed && (
-          <div 
+          <div
             onClick={() => {
               inputRef.current?.focus();
               setIsFocused(true);
             }}
             style={{
               position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
+              inset: 0,
               background: 'var(--overlay-bg)',
               backdropFilter: 'blur(3px)',
               borderRadius: '12px',
@@ -1063,50 +991,44 @@ const CompetitionArena = () => {
             <div style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '0.6rem',
-              padding: '0.75rem 1.35rem',
+              gap: '0.5rem',
+              padding: '0.65rem 1.15rem',
               background: 'var(--surface-2)',
               border: '1px solid var(--border)',
-              borderRadius: '30px',
-              fontSize: '0.92rem',
+              borderRadius: '24px',
+              fontSize: '0.88rem',
               fontWeight: '600',
               color: 'var(--text-primary)',
-              boxShadow: 'var(--shadow-md)',
-              textAlign: 'center'
+              boxShadow: 'var(--shadow-md)'
             }}>
-              <Zap size={16} color="var(--primary-text)" /> Tap or press any key to focus &amp; type
+              <Zap size={15} color="var(--primary-text)" /> Click or type
             </div>
           </div>
         )}
       </Card>
 
-      {/* Helper & Navigation Footer */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-        <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-          {currentSection.dir === 'rtl' ? (
-            <span style={{ color: '#eab308' }}>⚠️ Switch keyboard layout to {currentSection.language}.</span>
-          ) : (
-            <span>💡 <strong>Tip:</strong> Text auto-advances through paragraphs as you type. Stay focused on rhythm and accuracy.</span>
+      {/* Slim Bottom Controls */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+        <div>
+          {currentSection.dir === 'rtl' && (
+            <span style={{ fontSize: '0.76rem', color: '#eab308', fontWeight: '700' }}>{currentSection.language}</span>
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
           {currentSectionIdx > 0 && (
-            <Button onClick={handlePrev} variant="secondary" style={{ padding: '0.65rem 1.25rem', fontSize: '0.95rem' }}>
-              Previous Section
+            <Button onClick={handlePrev} variant="secondary" size="sm">
+              Prev
             </Button>
           )}
-
-          <Button onClick={handleNext} variant="secondary" style={{ padding: '0.65rem 1.25rem', fontSize: '0.95rem' }}>
-            Next Paragraph <ArrowRight size={15} />
+          <Button onClick={handleNext} variant="secondary" size="sm">
+            Next <ArrowRight size={14} />
           </Button>
-
-          <Button onClick={handleFinish} style={{ padding: '0.65rem 1.5rem', fontSize: '0.95rem' }}>
-            Finish Drill
+          <Button onClick={handleFinish} size="sm">
+            Finish
           </Button>
         </div>
       </div>
-
     </div>
   );
 };

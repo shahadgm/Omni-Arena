@@ -354,64 +354,53 @@ const QuizArena = () => {
   const currentQ = tournament.quizQuestions[currentQuestionIdx];
 
   return (
-    <div 
-      className="container" 
-      style={{ maxWidth: '800px', display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 120px)', paddingBottom: '2rem', userSelect: 'none' }}
+    <div
+      className="container arena-viewport-stack"
+      style={{ maxWidth: '820px', padding: '0 0.75rem', userSelect: 'none' }}
       onCopy={e => e.preventDefault()}
       onCut={e => e.preventDefault()}
       onPaste={e => e.preventDefault()}
       onContextMenu={e => e.preventDefault()}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.75rem' }}>
-        <h1 style={{ fontSize: '1.55rem', margin: 0, fontFamily: 'var(--font-display)' }}>Quiz Arena</h1>
-        <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
-          <div className="font-mono-numbers" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', background: 'var(--glass-bg)', padding: '0.4rem 0.85rem', borderRadius: '8px', border: '1px solid var(--glass-border)', fontWeight: '700', fontSize: '0.88rem' }}>
-            <Target size={16} color="var(--disc-quiz)" /> Q {currentQuestionIdx + 1} / {tournament.quizQuestions.length}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.65rem', flexShrink: 0 }}>
+        <span style={{ background: 'rgba(99, 102, 241, 0.15)', color: 'var(--accent-primary)', padding: '0.2rem 0.65rem', borderRadius: '8px', fontSize: '0.75rem', fontWeight: '700', textTransform: 'uppercase' }}>
+          {currentQ.section || 'Quiz'}
+        </span>
+        <div style={{ flex: 1, height: '5px', background: 'var(--surface-2)', borderRadius: '999px', overflow: 'hidden', border: '1px solid var(--border)' }} aria-hidden="true">
+          <div style={{ width: `${Math.round(((currentQuestionIdx + 1) / tournament.quizQuestions.length) * 100)}%`, height: '100%', background: 'var(--disc-quiz)', transition: 'width 0.25s ease' }} />
+        </div>
+        <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+          <div className="font-mono-numbers" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: 'var(--glass-bg)', padding: '0.28rem 0.65rem', borderRadius: '8px', border: '1px solid var(--glass-border)', fontWeight: '700', fontSize: '0.82rem' }}>
+            <Target size={14} color="var(--disc-quiz)" /> {currentQuestionIdx + 1}/{tournament.quizQuestions.length}
           </div>
           {timeLeft !== null && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', background: timeLeft < 10 && timeLeft > 0 ? 'var(--danger-bg)' : 'var(--surface-2)', padding: '0.4rem 0.85rem', borderRadius: '8px', border: `1px solid ${timeLeft < 10 && timeLeft > 0 ? 'var(--danger-border)' : 'var(--border)'}`, color: timeLeft < 10 && timeLeft > 0 ? 'var(--danger)' : 'var(--text-primary)', minWidth: '76px', justifyContent: 'center' }}>
-              <Clock size={16} /> <span className="font-mono-numbers" style={{ fontWeight: '700' }}>{timeLeft}s</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: timeLeft < 10 && timeLeft > 0 ? 'var(--danger-bg)' : 'var(--surface-2)', padding: '0.28rem 0.65rem', borderRadius: '8px', border: `1px solid ${timeLeft < 10 && timeLeft > 0 ? 'var(--danger-border)' : 'var(--border)'}`, color: timeLeft < 10 && timeLeft > 0 ? 'var(--danger)' : 'var(--text-primary)', fontSize: '0.82rem', fontWeight: '700' }}>
+              <Clock size={14} /> <span className="font-mono-numbers">{timeLeft}s</span>
             </div>
           )}
         </div>
       </div>
 
-      {/* Question Progress Track */}
-      <div style={{ width: '100%', height: '6px', background: 'var(--surface-2)', borderRadius: '999px', overflow: 'hidden', marginBottom: '1rem', border: '1px solid var(--border)' }} aria-hidden="true">
-        <div
-          style={{
-            width: `${Math.round(((currentQuestionIdx + 1) / tournament.quizQuestions.length) * 100)}%`,
-            height: '100%',
-            background: 'var(--disc-quiz)',
-            transition: 'width 0.25s ease'
-          }}
-        />
-      </div>
+      <Card style={{ padding: '1.15rem', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+        <h2 style={{ fontSize: 'clamp(1.08rem, 2vw, 1.32rem)', margin: 0, lineHeight: '1.38' }}>
+          {currentQ.question}
+        </h2>
 
-      <Card style={{ marginBottom: '1rem', padding: '1.5rem', flex: 1, display: 'flex', flexDirection: 'column' }}>
-        <div style={{ marginBottom: '1.5rem' }}>
-          <span style={{ background: 'rgba(99, 102, 241, 0.15)', color: 'var(--accent-primary)', padding: '0.25rem 0.75rem', borderRadius: '12px', fontSize: '0.8rem', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-            Section: {currentQ.section || 'General'}
-          </span>
-          <h2 style={{ fontSize: '1.35rem', marginTop: '1rem', lineHeight: '1.4' }}>
-            {currentQ.question}
-          </h2>
-        </div>
-        
-        <div style={{ 
-          display: currentQ.type === 'text' ? 'block' : 'grid', 
-          gridTemplateColumns: currentQ.type === 'text' ? '1fr' : 'repeat(auto-fit, minmax(250px, 1fr))', 
-          gap: '0.75rem', 
-          flex: 1, 
+        <div style={{
+          display: currentQ.type === 'text' ? 'block' : 'grid',
+          gridTemplateColumns: currentQ.type === 'text' ? '1fr' : 'repeat(auto-fit, minmax(240px, 1fr))',
+          gap: '0.65rem',
+          flex: 1,
+          minHeight: 0,
           overflowY: 'auto',
           alignContent: 'start'
         }}>
           {currentQ.type === 'text' ? (
-            <div style={{ marginTop: '0.5rem' }}>
+            <div style={{ marginTop: '0.35rem' }}>
               <input
                 type="text"
                 aria-label="Quiz text answer"
-                placeholder="Type your answer here..."
+                placeholder="Type your answer..."
                 value={answers[currentQuestionIdx] || ''}
                 onChange={(e) => handleSelectOption(e.target.value)}
                 onKeyDown={(e) => {
@@ -421,10 +410,7 @@ const QuizArena = () => {
                   }
                 }}
                 className="input-ui"
-                style={{
-                  padding: '1rem',
-                  fontSize: '1.05rem'
-                }}
+                style={{ padding: '0.85rem', fontSize: '1rem' }}
                 autoFocus
               />
             </div>
@@ -439,23 +425,22 @@ const QuizArena = () => {
                   aria-pressed={isSelected}
                   onClick={() => handleSelectOption(idx)}
                   style={{
-                    padding: '0.9rem 1.15rem',
+                    padding: '0.75rem 0.95rem',
                     borderRadius: '10px',
                     background: isSelected ? 'var(--primary-glow)' : 'var(--surface-2)',
                     border: `1.5px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
                     cursor: 'pointer',
-                    transition: 'all 0.15s ease',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.85rem',
-                    fontSize: '1rem',
+                    gap: '0.75rem',
+                    fontSize: '0.94rem',
                     textAlign: 'left',
                     width: '100%'
                   }}
                 >
                   <div style={{
-                    width: '28px',
-                    height: '28px',
+                    width: '26px',
+                    height: '26px',
                     borderRadius: '6px',
                     background: isSelected ? 'var(--primary-solid)' : 'var(--surface)',
                     color: isSelected ? '#ffffff' : 'var(--text-secondary)',
@@ -463,7 +448,7 @@ const QuizArena = () => {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '0.8rem',
+                    fontSize: '0.78rem',
                     fontWeight: '700',
                     flexShrink: 0
                   }}>
@@ -476,10 +461,10 @@ const QuizArena = () => {
           )}
         </div>
       </Card>
-      
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'auto' }}>
-        <Button onClick={() => handleNext(false)} style={{ padding: '0.85rem 2rem', fontSize: '1.05rem', boxShadow: '0 4px 14px 0 rgba(99, 102, 241, 0.39)' }}>
-          {currentQuestionIdx < tournament.quizQuestions.length - 1 ? 'Next Question' : 'Submit Quiz'}
+
+      <div style={{ display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
+        <Button onClick={() => handleNext(false)} size="sm" style={{ padding: '0.6rem 1.45rem', fontSize: '0.92rem' }}>
+          {currentQuestionIdx < tournament.quizQuestions.length - 1 ? 'Next' : 'Submit'}
         </Button>
       </div>
     </div>

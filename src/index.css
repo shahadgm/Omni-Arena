@@ -1798,6 +1798,119 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
+@media (max-width: 1080px), (max-height: 780px) {
+  .arena-fullscreen-fab {
+    display: none !important;
+  }
+}
+
+/* ========================================================
+   Shared Whole-Viewport Arena Layout (All Games & Practice)
+   ======================================================== */
+.arena-viewport-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 0.9rem;
+  align-items: stretch;
+  height: calc(100dvh - 80px);
+  max-height: calc(100dvh - 80px);
+}
+
+.arena-viewport-grid.is-wide-sidebar {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.arena-viewport-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  height: calc(100dvh - 80px);
+  max-height: calc(100dvh - 80px);
+  min-height: 0;
+}
+
+.arena-stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  padding: 0.65rem;
+  overflow: hidden;
+}
+
+.arena-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.arena-sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.arena-square-board {
+  width: min(100%, calc(100dvh - 108px), 540px);
+  aspect-ratio: 1 / 1;
+}
+
+.sudoku-numpad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+}
+
+@media (max-width: 940px) {
+  .arena-viewport-grid,
+  .arena-viewport-grid.is-wide-sidebar {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+    height: auto;
+    max-height: none;
+  }
+
+  .arena-viewport-stack {
+    height: auto;
+    min-height: calc(100dvh - 76px);
+    max-height: none;
+  }
+
+  .arena-stage-card {
+    height: auto;
+    padding: 0.4rem;
+  }
+
+  .arena-sidebar {
+    padding: 0.55rem;
+    gap: 0.45rem;
+    overflow: visible;
+  }
+
+  .arena-square-board {
+    width: min(100%, calc(100dvh - 285px), 400px);
+  }
+
+  .sudoku-numpad-grid {
+    grid-template-columns: repeat(9, 1fr);
+    gap: 0.28rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

@@ -120,6 +120,7 @@ const ArenaRouter = () => {
           setTournamentName(`${langTitle} Typing Practice Drill`);
           setGameType('typing');
         }
+        setHasStarted(true);
         return;
       }
       

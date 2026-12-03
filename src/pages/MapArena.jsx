@@ -5,7 +5,7 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { 
   Trophy, RotateCcw, Volume2, VolumeX, Maximize2, Minimize2,
-  CheckCircle2, XCircle, ArrowRight, Target, Sparkles, AlertCircle
+  CheckCircle2, XCircle, ArrowRight, ArrowLeft, MapPin, ListChecks
 } from 'lucide-react';
 import { useAntiCheat } from '../hooks/useAntiCheat';
 import { soundEngine } from '../utils/soundEffects';
@@ -682,591 +682,344 @@ const MapArena = () => {
   const isAnswered = (feedback && feedback.ok) || showSolution || (isNameThePlace && optionAnswered);
 
   return (
-    <div 
+    <div
       ref={containerRef}
-      className="container" 
-      style={{ 
-        maxWidth: isNameThePlace ? '1120px' : ((mapData.kind === 'india' || mapData.kind === 'india-points') ? '740px' : '960px'), 
-        margin: '0 auto', 
-        paddingTop: '1.25rem', 
-        paddingBottom: '3rem',
-        minHeight: '100vh',
-        display: 'flex',
-        flexDirection: 'column',
-        transition: 'max-width 0.25s ease'
+      className="container"
+      style={{
+        maxWidth: '1220px',
+        margin: '0 auto',
+        padding: '0 0.75rem'
       }}
     >
-      {/* Top Header matching SIBAQ Tracker UI */}
-      <div style={{ 
-        display: 'flex', 
-        justifyContent: 'space-between', 
-        alignItems: 'center', 
-        marginBottom: '0.75rem',
-        flexWrap: 'wrap',
-        gap: '0.5rem'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <span style={{ fontSize: '1.3rem' }}>{currentCategory.icon}</span>
-          <span style={{ fontSize: '0.95rem', fontWeight: '700', color: 'var(--text-secondary)' }}>
-            Question {currentIdx + 1} of {questions.length} • {correctCount} right
-          </span>
+      <div className="arena-viewport-grid is-wide-sidebar">
+        {/* Left/Center Interactive SVG Map Stage */}
+        <div
+          className={`arena-stage-card ${isNameThePlace ? 'map-arena-map-frame' : 'find-on-map-frame'}`}
+          style={{ padding: 0, position: 'relative', background: 'var(--surface-2)' }}
+        >
+          <SvgInteractiveMap
+            mapData={mapData}
+            targetFeature={currentFeature}
+            questionMode={activeQuestionType}
+            feedback={feedback}
+            showSolution={showSolution}
+            onFeatureClick={handleFeatureClick}
+            disabled={isNameThePlace || isAnswered}
+          />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button
-            type="button"
-            onClick={toggleSound}
-            aria-label={isMuted ? 'Unmute game sound' : 'Mute game sound'}
-            style={{
-              background: 'var(--surface-2)',
-              border: '1px solid var(--border)',
-              borderRadius: '8px',
-              width: '38px',
-              height: '38px',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-            title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
-          >
-            {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-            style={{
-              background: 'var(--surface-2)',
-              border: '1px solid var(--border)',
-              borderRadius: '8px',
-              width: '38px',
-              height: '38px',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-          >
-            {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-          </button>
-
-          <div style={{ 
-            fontFamily: 'var(--font-mono)', 
-            fontSize: '1.2rem', 
-            fontWeight: '800', 
-            color: 'var(--text-primary)'
-          }}>
-            {formatTime(secondsElapsed)}
-          </div>
-        </div>
-      </div>
-
-      {/* Practice Category & Mode Switcher Bar */}
-      {isPractice && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          marginBottom: '0.85rem',
-          padding: '0.5rem 0.75rem',
-          background: 'var(--surface)',
-          borderRadius: '10px',
-          border: '1px solid var(--border)',
-          flexWrap: 'wrap'
-        }}>
-          <span style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--text-secondary)' }}>
-            Category:
-          </span>
-          <select
-            aria-label="Map geography category"
-            value={trainerCategory}
-            onChange={(e) => {
-              setTrainerCategory(e.target.value);
-              loadTrainerRound(e.target.value, trainerMode);
-            }}
-            style={{
-              padding: '0.3rem 0.6rem',
-              borderRadius: '6px',
-              border: '1px solid var(--border)',
-              background: 'var(--surface-2)',
-              color: 'var(--text-primary)',
-              fontSize: '0.8rem',
-              fontWeight: '600',
-              outline: 'none',
-              cursor: 'pointer'
-            }}
-          >
-            {CATEGORY_DEFINITIONS.map(c => (
-              <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-            ))}
-          </select>
-
-          <span style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--text-secondary)', marginLeft: '0.4rem' }}>
-            Mode:
-          </span>
-          <div style={{ display: 'flex', gap: '0.25rem' }}>
-            <button
-              type="button"
-              aria-pressed={trainerMode === 'find-on-map'}
-              onClick={() => {
-                setTrainerMode('find-on-map');
-                loadTrainerRound(trainerCategory, 'find-on-map');
-              }}
-              style={{
-                padding: '0.25rem 0.6rem',
-                borderRadius: '6px',
-                fontSize: '0.75rem',
-                fontWeight: trainerMode === 'find-on-map' ? '700' : '500',
-                background: trainerMode === 'find-on-map' ? '#047857' : 'var(--surface-2)',
-                color: trainerMode === 'find-on-map' ? '#ffffff' : 'var(--text-secondary)',
-                border: '1px solid ' + (trainerMode === 'find-on-map' ? '#047857' : 'var(--border)'),
-                cursor: 'pointer'
-              }}
-            >
-              Find on map
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={trainerMode === 'name-the-place'}
-              onClick={() => {
-                setTrainerMode('name-the-place');
-                loadTrainerRound(trainerCategory, 'name-the-place');
-              }}
-              style={{
-                padding: '0.25rem 0.6rem',
-                borderRadius: '6px',
-                fontSize: '0.75rem',
-                fontWeight: trainerMode === 'name-the-place' ? '700' : '500',
-                background: trainerMode === 'name-the-place' ? '#047857' : 'var(--surface-2)',
-                color: trainerMode === 'name-the-place' ? '#ffffff' : 'var(--text-secondary)',
-                border: '1px solid ' + (trainerMode === 'name-the-place' ? '#047857' : 'var(--border)'),
-                cursor: 'pointer'
-              }}
-            >
-              Name the place
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Main Arena Content */}
-      {isNameThePlace ? (
-        /* Name the Place Mode: Side-by-Side Split Layout (Map on Left, Question & Options on Right) */
-        <Card style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', flex: 1, boxShadow: 'var(--glass-shadow)' }}>
-          <div className="map-arena-split-layout">
-            
-            {/* Left Column: Interactive Map */}
-            <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-              <div
-                className="map-arena-map-frame"
+        {/* Right Control & Prompt Sidebar */}
+        <aside className="arena-sidebar">
+          {/* Compact Top Status Row */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.35rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Stop"
+                title="Stop"
+                onClick={() => navigate('/dashboard')}
+                style={{ padding: '0.28rem 0.45rem' }}
+              >
+                <ArrowLeft size={15} />
+              </Button>
+              <button
+                type="button"
+                onClick={toggleSound}
+                aria-label={isMuted ? 'Unmute game sound' : 'Mute game sound'}
                 style={{
-                  flex: 1,
-                  minHeight: '450px',
-                  position: 'relative',
-                  borderRadius: '12px',
-                  overflow: 'hidden',
                   background: 'var(--surface-2)',
-                  border: '1px solid var(--border)'
+                  border: '1px solid var(--border)',
+                  borderRadius: '7px',
+                  width: '30px',
+                  height: '30px',
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
               >
-                <SvgInteractiveMap
-                  mapData={mapData}
-                  targetFeature={currentFeature}
-                  questionMode={activeQuestionType}
-                  feedback={feedback}
-                  showSolution={showSolution}
-                  onFeatureClick={handleFeatureClick}
-                  disabled={true}
-                />
-              </div>
-              <p style={{
-                textAlign: 'center',
-                fontSize: '0.78rem',
-                color: 'var(--text-tertiary)',
-                margin: '0.65rem 0 0'
-              }}>
-                Pinch or scroll to zoom, drag to move the map.
-              </p>
+                {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                style={{
+                  background: 'var(--surface-2)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '7px',
+                  width: '30px',
+                  height: '30px',
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
             </div>
 
-            {/* Right Column: Question & Multiple Choice Options */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: 0, justifyContent: 'space-between' }}>
-              
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                {/* Question Header Card */}
-                <div style={{
-                  background: 'var(--surface-2)',
-                  border: '1.5px solid var(--border)',
-                  borderRadius: '12px',
-                  padding: '1.1rem 1.25rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.4rem'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
-                    <div>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
-                        Identify the highlighted region:
-                      </div>
-                      <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--text-primary)', marginTop: '0.2rem' }}>
-                        Which {currentCategory.singular} is highlighted?
-                      </div>
-                    </div>
-
-                    {/* Feedback Status Chip */}
-                    {feedback && (
-                      <div style={{
-                        padding: '0.35rem 0.85rem',
-                        borderRadius: '999px',
-                        fontSize: '0.85rem',
-                        fontWeight: '800',
-                        whiteSpace: 'nowrap',
-                        background: feedback.ok ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                        color: feedback.ok ? '#10b981' : '#ef4444',
-                        border: `1px solid ${feedback.ok ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
-                        flexShrink: 0
-                      }}>
-                        {feedback.ok ? 'Right!' : 'Not quite'}
-                      </div>
-                    )}
-                  </div>
-
-                  {showSolution && currentFeature?.properties?.subtitle && (
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
-                      {currentFeature.properties.subtitle}
-                    </div>
-                  )}
-                </div>
-
-                {/* Multiple Choice Options List */}
-                <div className="map-arena-options-grid" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                  <div style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Select one option:
-                  </div>
-
-                  {currentOptions.map((option, idx) => {
-                    const isSelected = selectedOptionId === option.id;
-                    const isCorrect = option.id === currentFeature?.properties?.name || option.isCorrect;
-                    const optionLetter = ['A', 'B', 'C', 'D'][idx] || (idx + 1);
-                    
-                    let btnBg = 'var(--surface)';
-                    let btnBorder = 'var(--border)';
-                    let btnColor = 'var(--text-primary)';
-
-                    if (optionAnswered) {
-                      if (isCorrect) {
-                        btnBg = 'rgba(16, 185, 129, 0.15)';
-                        btnBorder = '#10b981';
-                        btnColor = '#10b981';
-                      } else if (isSelected && !isCorrect) {
-                        btnBg = 'rgba(239, 68, 68, 0.15)';
-                        btnBorder = '#ef4444';
-                        btnColor = '#ef4444';
-                      }
-                    }
-
-                    return (
-                      <button
-                        key={option.id}
-                        className="map-arena-option-btn"
-                        onClick={() => handleOptionSelect(option)}
-                        disabled={optionAnswered}
-                        style={{
-                          background: btnBg,
-                          border: `1.5px solid ${btnBorder}`,
-                          borderRadius: '10px',
-                          padding: '0.85rem 1rem',
-                          textAlign: 'left',
-                          fontSize: '0.95rem',
-                          fontWeight: '700',
-                          color: btnColor,
-                          cursor: optionAnswered ? 'default' : 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '0.75rem',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
-                          <span style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            width: '26px',
-                            height: '26px',
-                            borderRadius: '6px',
-                            background: 'var(--surface-2)',
-                            border: '1px solid var(--border)',
-                            fontSize: '0.8rem',
-                            fontWeight: '800',
-                            color: 'var(--text-secondary)',
-                            flexShrink: 0
-                          }}>
-                            {optionLetter}
-                          </span>
-                          <span style={{ wordBreak: 'break-word' }}>{option.name}</span>
-                        </div>
-                        <div style={{ flexShrink: 0 }}>
-                          {optionAnswered && isCorrect && <CheckCircle2 size={20} color="#10b981" />}
-                          {optionAnswered && isSelected && !isCorrect && <XCircle size={20} color="#ef4444" />}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Educational Fact Callout */}
-                {isAnswered && currentFeature?.properties?.fact && (
-                  <div style={{
-                    padding: '0.75rem 1rem',
-                    borderRadius: '10px',
-                    background: 'rgba(4, 120, 87, 0.08)',
-                    border: '1px solid rgba(4, 120, 87, 0.2)',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '0.6rem',
-                    fontSize: '0.875rem',
-                    color: 'var(--text-primary)',
-                    lineHeight: '1.45'
-                  }}>
-                    <span style={{ fontSize: '1.1rem', flexShrink: 0 }}>💡</span>
-                    <div>
-                      <strong style={{ color: '#047857' }}>Did You Know? </strong>
-                      <span>{currentFeature.properties.fact}</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Bottom Actions: Stop & Next */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
-                <Button
-                  variant="ghost"
-                  onClick={() => navigate('/dashboard')}
-                  style={{
-                    padding: '0.5rem 1rem',
-                    fontSize: '0.85rem',
-                    color: 'var(--text-secondary)'
-                  }}
-                >
-                  Stop
-                </Button>
-
-                {isAnswered && (
-                  <Button
-                    onClick={handleNextQuestion}
-                    style={{
-                      padding: '0.6rem 1.35rem',
-                      fontSize: '0.92rem',
-                      fontWeight: '800',
-                      background: '#047857',
-                      borderColor: '#047857',
-                      color: '#ffffff',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      boxShadow: '0 2px 8px rgba(4, 120, 87, 0.3)'
-                    }}
-                  >
-                    <span>{currentIdx + 1 >= questions.length ? 'See Results' : 'Next Question'}</span>
-                    <ArrowRight size={16} />
-                  </Button>
-                )}
-              </div>
-
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <span className="font-mono-numbers" style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--text-secondary)' }}>
+                {currentIdx + 1}/{questions.length} · <strong style={{ color: '#10b981' }}>{correctCount}</strong>
+              </span>
+              <span className="font-mono-numbers" style={{ fontSize: '0.88rem', fontWeight: '800', color: 'var(--text-primary)', padding: '0.2rem 0.5rem', borderRadius: '7px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                {formatTime(secondsElapsed)}
+              </span>
             </div>
           </div>
-        </Card>
-      ) : (
-        /* Find on Map Mode: Centered Layout with Top Question Header */
-        <Card style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', flex: 1, boxShadow: 'var(--glass-shadow)' }}>
-          
-          {/* Question Prompt Header with Status Chip & Top Action Button */}
+
+          {/* Compact Practice Category & Mode Controls */}
+          {isPractice && (
+            <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+              <select
+                aria-label="Map geography category"
+                value={trainerCategory}
+                onChange={(e) => {
+                  setTrainerCategory(e.target.value);
+                  loadTrainerRound(e.target.value, trainerMode);
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: '0.32rem 0.45rem',
+                  borderRadius: '7px',
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-2)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.76rem',
+                  fontWeight: '600',
+                  cursor: 'pointer'
+                }}
+              >
+                {CATEGORY_DEFINITIONS.map(c => (
+                  <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                aria-pressed={trainerMode === 'find-on-map'}
+                aria-label="Find on map"
+                title="Find on map"
+                onClick={() => {
+                  setTrainerMode('find-on-map');
+                  loadTrainerRound(trainerCategory, 'find-on-map');
+                }}
+                style={{
+                  padding: '0.32rem 0.5rem',
+                  borderRadius: '7px',
+                  fontSize: '0.74rem',
+                  fontWeight: '700',
+                  background: trainerMode === 'find-on-map' ? '#047857' : 'var(--surface-2)',
+                  color: trainerMode === 'find-on-map' ? '#ffffff' : 'var(--text-secondary)',
+                  border: '1px solid ' + (trainerMode === 'find-on-map' ? '#047857' : 'var(--border)'),
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.25rem'
+                }}
+              >
+                <MapPin size={12} /> Pin
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={trainerMode === 'name-the-place'}
+                aria-label="Name the place"
+                title="Name the place"
+                onClick={() => {
+                  setTrainerMode('name-the-place');
+                  loadTrainerRound(trainerCategory, 'name-the-place');
+                }}
+                style={{
+                  padding: '0.32rem 0.5rem',
+                  borderRadius: '7px',
+                  fontSize: '0.74rem',
+                  fontWeight: '700',
+                  background: trainerMode === 'name-the-place' ? '#047857' : 'var(--surface-2)',
+                  color: trainerMode === 'name-the-place' ? '#ffffff' : 'var(--text-secondary)',
+                  border: '1px solid ' + (trainerMode === 'name-the-place' ? '#047857' : 'var(--border)'),
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.25rem'
+                }}
+              >
+                <ListChecks size={12} /> Name
+              </button>
+            </div>
+          )}
+
+          {/* Target Prompt Box */}
           <div style={{
-            background: 'var(--surface)',
-            border: '1.5px solid var(--border)',
+            background: 'var(--surface-2)',
+            border: '1px solid var(--border)',
             borderRadius: '10px',
-            padding: '0.85rem 1.25rem',
-            marginBottom: '1rem',
+            padding: '0.65rem 0.8rem',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '1rem',
-            minHeight: '64px'
+            gap: '0.5rem'
           }}>
-            <div>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: '500' }}>
-                {currentFeature?.geometry?.type === 'Point' && (currentCategory.pack === 'world' || currentFeature.properties?.countryMatch)
-                  ? 'Find this capital / location:'
-                  : `Find this ${currentCategory.singular}:`}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '0.98rem', fontWeight: '800', color: 'var(--text-primary)', lineHeight: 1.25, wordBreak: 'break-word' }}>
+                {isNameThePlace
+                  ? `${currentCategory.singular}?`
+                  : currentFeature?.properties?.name}
               </div>
-              <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--text-primary)', marginTop: '0.1rem' }}>
-                {currentFeature?.properties?.name}
-              </div>
-              {currentFeature?.properties?.subtitle && (
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.2rem', fontWeight: '600' }}>
+              {(!isNameThePlace || showSolution) && currentFeature?.properties?.subtitle && (
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '0.15rem', fontWeight: '600' }}>
                   {currentFeature.properties.subtitle}
                 </div>
               )}
             </div>
 
-            {/* Right Action & Status Container: Feedback Chip & Show Me / Next Question */}
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.65rem',
-              flexWrap: 'wrap',
-              justifyContent: 'flex-end',
-              flexShrink: 0
-            }}>
-              {/* SIBAQ Status Chip */}
-              {feedback && (
-                <div style={{
-                  padding: '0.35rem 0.85rem',
-                  borderRadius: '999px',
-                  fontSize: '0.85rem',
-                  fontWeight: '800',
-                  whiteSpace: 'nowrap',
-                  background: feedback.ok ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                  color: feedback.ok ? '#10b981' : '#ef4444',
-                  border: `1px solid ${feedback.ok ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`
-                }}>
-                  {feedback.ok
-                    ? 'Right'
-                    : feedback.tappedName && feedback.tappedName !== 'skipped'
-                    ? `That's ${feedback.tappedName}`
-                    : 'Here it is'}
-                </div>
-              )}
-
-              {/* Action Button: Show Me or Next Question */}
-              {isAnswered ? (
-                <Button
-                  onClick={handleNextQuestion}
-                  style={{
-                    padding: '0.5rem 1.1rem',
-                    fontSize: '0.9rem',
-                    fontWeight: '800',
-                    background: '#047857',
-                    borderColor: '#047857',
-                    color: '#ffffff',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    whiteSpace: 'nowrap',
-                    boxShadow: '0 2px 8px rgba(4, 120, 87, 0.25)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <span>{currentIdx + 1 >= questions.length ? 'See Results' : 'Next Question'}</span>
-                  <ArrowRight size={16} />
-                </Button>
-              ) : (
-                <Button
-                  variant="secondary"
-                  onClick={handleShowMe}
-                  style={{
-                    padding: '0.5rem 1rem',
-                    fontSize: '0.85rem',
-                    fontWeight: '700',
-                    whiteSpace: 'nowrap',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Show me
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {/* 100% Vector Self-Contained SVG Map */}
-          <div className="find-on-map-frame" style={{ flex: 1, minHeight: '380px', position: 'relative' }}>
-            <SvgInteractiveMap
-              mapData={mapData}
-              targetFeature={currentFeature}
-              questionMode={activeQuestionType}
-              feedback={feedback}
-              showSolution={showSolution}
-              onFeatureClick={handleFeatureClick}
-              disabled={isAnswered}
-            />
-          </div>
-
-          {/* Educational Fact Callout */}
-          {isAnswered && currentFeature?.properties?.fact && (
-            <div style={{
-              marginTop: '0.85rem',
-              padding: '0.75rem 1rem',
-              borderRadius: '8px',
-              background: 'rgba(4, 120, 87, 0.08)',
-              border: '1px solid rgba(4, 120, 87, 0.2)',
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: '0.6rem',
-              fontSize: '0.875rem',
-              color: 'var(--text-primary)',
-              lineHeight: '1.45'
-            }}>
-              <span style={{ fontSize: '1.1rem', flexShrink: 0 }}>💡</span>
-              <div>
-                <strong style={{ color: '#047857' }}>Did You Know? </strong>
-                <span>{currentFeature.properties.fact}</span>
+            {feedback && (
+              <div style={{
+                padding: '0.25rem 0.6rem',
+                borderRadius: '999px',
+                fontSize: '0.74rem',
+                fontWeight: '800',
+                whiteSpace: 'nowrap',
+                background: feedback.ok ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                color: feedback.ok ? '#10b981' : '#ef4444',
+                border: `1px solid ${feedback.ok ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
+                flexShrink: 0
+              }}>
+                {feedback.ok
+                  ? 'Right'
+                  : feedback.tappedName && feedback.tappedName !== 'skipped'
+                  ? feedback.tappedName
+                  : 'Here'}
               </div>
-            </div>
-          )}
-
-          {/* Footer Actions (Stop & optional bottom Next Question) */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginTop: '1rem' }}>
-            <Button
-              variant="ghost"
-              onClick={() => navigate('/dashboard')}
-              style={{
-                padding: '0.5rem 1rem',
-                fontSize: '0.85rem',
-                color: 'var(--text-secondary)'
-              }}
-            >
-              Stop
-            </Button>
-
-            {isAnswered && (
-              <Button
-                onClick={handleNextQuestion}
-                style={{
-                  padding: '0.5rem 1.25rem',
-                  fontSize: '0.9rem',
-                  fontWeight: '700',
-                  background: '#047857',
-                  borderColor: '#047857',
-                  color: '#ffffff',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem'
-                }}
-              >
-                <span>{currentIdx + 1 >= questions.length ? 'See Results' : 'Next Question'}</span>
-                <ArrowRight size={16} />
-              </Button>
             )}
           </div>
 
-          <p style={{
-            textAlign: 'center',
-            fontSize: '0.78rem',
-            color: 'var(--text-tertiary)',
-            margin: '0.75rem 0 0'
-          }}>
-            Pinch or scroll to zoom, drag to move the map.
-          </p>
-        </Card>
-      )}
+          {/* Options (Name the Place) + Optional Fact */}
+          <div className="arena-sidebar-scroll" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+            {isNameThePlace && (
+              <div className="map-arena-options-grid" style={{ gap: '0.4rem' }}>
+                {currentOptions.map((option, idx) => {
+                  const isSelected = selectedOptionId === option.id;
+                  const isCorrect = option.id === currentFeature?.properties?.name || option.isCorrect;
+                  const optionLetter = ['A', 'B', 'C', 'D'][idx] || (idx + 1);
+
+                  let btnBg = 'var(--surface-2)';
+                  let btnBorder = 'var(--border)';
+                  let btnColor = 'var(--text-primary)';
+
+                  if (optionAnswered) {
+                    if (isCorrect) {
+                      btnBg = 'rgba(16, 185, 129, 0.15)';
+                      btnBorder = '#10b981';
+                      btnColor = '#10b981';
+                    } else if (isSelected && !isCorrect) {
+                      btnBg = 'rgba(239, 68, 68, 0.15)';
+                      btnBorder = '#ef4444';
+                      btnColor = '#ef4444';
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={option.id}
+                      className="map-arena-option-btn"
+                      onClick={() => handleOptionSelect(option)}
+                      disabled={optionAnswered}
+                      style={{
+                        background: btnBg,
+                        border: `1.5px solid ${btnBorder}`,
+                        borderRadius: '9px',
+                        padding: '0.55rem 0.7rem',
+                        textAlign: 'left',
+                        fontSize: '0.84rem',
+                        fontWeight: '700',
+                        color: btnColor,
+                        cursor: optionAnswered ? 'default' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.5rem'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '22px',
+                          height: '22px',
+                          borderRadius: '5px',
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border)',
+                          fontSize: '0.72rem',
+                          fontWeight: '800',
+                          color: 'var(--text-secondary)',
+                          flexShrink: 0
+                        }}>
+                          {optionLetter}
+                        </span>
+                        <span style={{ wordBreak: 'break-word' }}>{option.name}</span>
+                      </div>
+                      {optionAnswered && isCorrect && <CheckCircle2 size={16} color="#10b981" />}
+                      {optionAnswered && isSelected && !isCorrect && <XCircle size={16} color="#ef4444" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {isAnswered && currentFeature?.properties?.fact && (
+              <div style={{
+                padding: '0.55rem 0.7rem',
+                borderRadius: '8px',
+                background: 'rgba(4, 120, 87, 0.08)',
+                border: '1px solid rgba(4, 120, 87, 0.2)',
+                fontSize: '0.76rem',
+                color: 'var(--text-secondary)',
+                lineHeight: 1.4
+              }}>
+                {currentFeature.properties.fact}
+              </div>
+            )}
+          </div>
+
+          {/* Pinned Bottom Action */}
+          <div style={{ marginTop: 'auto', display: 'flex', gap: '0.45rem' }}>
+            {isAnswered ? (
+              <Button
+                onClick={handleNextQuestion}
+                style={{
+                  width: '100%',
+                  padding: '0.55rem 0.9rem',
+                  fontSize: '0.86rem',
+                  fontWeight: '800',
+                  background: '#047857',
+                  borderColor: '#047857',
+                  color: '#ffffff'
+                }}
+              >
+                <span>{currentIdx + 1 >= questions.length ? 'Results' : 'Next'}</span>
+                <ArrowRight size={15} />
+              </Button>
+            ) : !isNameThePlace ? (
+              <Button
+                variant="secondary"
+                onClick={handleShowMe}
+                style={{ width: '100%', padding: '0.5rem 0.9rem', fontSize: '0.84rem', fontWeight: '700' }}
+              >
+                Show Me
+              </Button>
+            ) : null}
+          </div>
+        </aside>
+      </div>
     </div>
   );
 };

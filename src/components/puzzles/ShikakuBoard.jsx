@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import Card from '../ui/Card';
 import Button from '../ui/Button';
 import { Modal, ConfirmModal } from '../ui/Modal';
 import { ArrowLeft, RotateCcw, Flag, Sparkles } from 'lucide-react';
@@ -12,7 +11,7 @@ const RECT_PALETTE = [
   { border: '#EC4899', bg: 'rgba(236, 72, 153, 0.22)' }
 ];
 
-const ShikakuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, title = "Shikaku Tournament" }) => {
+const ShikakuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender }) => {
   const [rects, setRects] = useState([]);
   const [drawing, setDrawing] = useState(null);
   const [confirmModal, setConfirmModal] = useState(false);
@@ -162,10 +161,11 @@ const ShikakuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, title = "Shik
 
   if (!puzzle) return <div className="page-wrapper">Loading Shikaku...</div>;
 
-  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 800;
-  const maxBoardPx = Math.min(520, viewportWidth - 72);
-  const idealPx = puzzle.size > 7 ? 42 : 56;
-  const cellPx = Math.max(30, Math.min(idealPx, Math.floor(maxBoardPx / puzzle.size)));
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const maxBoardH = vh >= 720 ? vh - 120 : vh - 105;
+  const maxBoardW = vw <= 940 ? vw - 36 : Math.min(540, vw - 370);
+  const cellPx = Math.max(20, Math.min(56, Math.floor(Math.min(maxBoardH, maxBoardW) / puzzle.grid.length)));
   const cellSize = `${cellPx}px`;
 
   const isDrawingCell = (r, c) => {
@@ -182,120 +182,103 @@ const ShikakuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, title = "Shik
   };
 
   return (
-    <div className="container" style={{ maxWidth: '820px', paddingBottom: '2.5rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', gap: '0.75rem', flexWrap: 'wrap' }}>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => setSurrenderModal(true)}
-          style={{ padding: '0.5rem 0.85rem', fontSize: '0.9rem' }}
-        >
-          <ArrowLeft size={16} /> Surrender
-        </Button>
+    <div className="container" style={{ maxWidth: '1040px', padding: '0 0.75rem' }}>
+      <div className="arena-viewport-grid">
+        <div className="arena-stage-card" style={{ userSelect: 'none' }}>
+          <div style={{ width: '100%', overflow: 'auto', display: 'flex', justifyContent: 'center' }}>
+            <div
+              onPointerMove={handleGridPointerMove}
+              style={{ position: 'relative', display: 'inline-block', touchAction: 'none' }}
+            >
+              {puzzle.grid.map((row, r) => (
+                <div key={`sr-${r}`} style={{ display: 'flex' }}>
+                  {row.map((val, c) => {
+                    const rectIdx = getCellRectIndex(r, c);
+                    const isDrawing = isDrawingCell(r, c);
+                    const palette = rectIdx >= 0 ? RECT_PALETTE[rectIdx % RECT_PALETTE.length] : null;
+                    const bgColor = isDrawing ? 'rgba(59, 130, 246, 0.35)' : (palette ? palette.bg : 'var(--surface-2)');
 
-        <div className="font-mono-numbers" style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          background: 'var(--surface)',
-          padding: '0.4rem 1rem',
-          borderRadius: '20px',
-          border: '1px solid var(--border)',
-          color: 'var(--primary-text)',
-          fontSize: '1.1rem',
-          fontWeight: 'bold',
-          letterSpacing: '1px',
-          boxShadow: 'var(--shadow-sm)'
-        }}>
-          {String(Math.floor(timeElapsed / 60)).padStart(2, '0')}:{String(timeElapsed % 60).padStart(2, '0')}
-        </div>
-      </div>
+                    return (
+                      <div
+                        key={`sc-${c}`}
+                        data-shikaku-cell="true"
+                        data-r={r}
+                        data-c={c}
+                        role="gridcell"
+                        aria-label={`Row ${r + 1} Column ${c + 1}${val !== null ? `, Clue ${val}` : ''}`}
+                        onPointerDown={(e) => handlePointerDown(r, c, e)}
+                        style={{
+                          width: cellSize,
+                          height: cellSize,
+                          borderRight: '1px solid var(--border)',
+                          borderBottom: '1px solid var(--border)',
+                          borderTop: r === 0 ? '1px solid var(--border)' : 'none',
+                          borderLeft: c === 0 ? '1px solid var(--border)' : 'none',
+                          backgroundColor: bgColor,
+                          display: 'flex',
+                          justifyContent: 'center',
+                          alignItems: 'center',
+                          cursor: 'crosshair',
+                          fontSize: cellPx < 36 ? '0.9rem' : '1.1rem',
+                          fontWeight: 'bold',
+                          color: 'var(--text-primary)',
+                          fontFamily: 'var(--font-mono)'
+                        }}
+                      >
+                        {val !== null ? val : ''}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
 
-      <Card style={{ marginBottom: '2rem', padding: '1.75rem 1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', userSelect: 'none' }}>
-        <h1 style={{ fontSize: '1.45rem', fontWeight: 'bold', marginBottom: '0.35rem', textAlign: 'center', color: 'var(--text-primary)', fontFamily: 'var(--font-display)' }}>
-          {title}
-        </h1>
-        <p style={{ color: 'var(--text-secondary)', textAlign: 'center', marginBottom: '1.5rem', maxWidth: '480px', fontSize: '0.88rem', lineHeight: 1.5 }}>
-          Press and drag across cells (mouse or touch) to form rectangles matching each number’s area. Tap a rectangle to remove it.
-        </p>
-
-        <div style={{ width: '100%', overflowX: 'auto', display: 'flex', justifyContent: 'center' }}>
-          <div
-            onPointerMove={handleGridPointerMove}
-            style={{ position: 'relative', display: 'inline-block', touchAction: 'none' }}
-          >
-            {puzzle.grid.map((row, r) => (
-              <div key={`sr-${r}`} style={{ display: 'flex' }}>
-                {row.map((val, c) => {
-                  const rectIdx = getCellRectIndex(r, c);
-                  const isDrawing = isDrawingCell(r, c);
-                  const palette = rectIdx >= 0 ? RECT_PALETTE[rectIdx % RECT_PALETTE.length] : null;
-                  const bgColor = isDrawing ? 'rgba(59, 130, 246, 0.35)' : (palette ? palette.bg : 'var(--surface-2)');
-
-                  return (
-                    <div
-                      key={`sc-${c}`}
-                      data-shikaku-cell="true"
-                      data-r={r}
-                      data-c={c}
-                      role="gridcell"
-                      aria-label={`Row ${r + 1} Column ${c + 1}${val !== null ? `, Clue ${val}` : ''}`}
-                      onPointerDown={(e) => handlePointerDown(r, c, e)}
-                      style={{
-                        width: cellSize,
-                        height: cellSize,
-                        borderRight: '1px solid var(--border)',
-                        borderBottom: '1px solid var(--border)',
-                        borderTop: r === 0 ? '1px solid var(--border)' : 'none',
-                        borderLeft: c === 0 ? '1px solid var(--border)' : 'none',
-                        backgroundColor: bgColor,
-                        display: 'flex',
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                        cursor: 'crosshair',
-                        fontSize: cellPx < 38 ? '0.95rem' : '1.15rem',
-                        fontWeight: 'bold',
-                        color: 'var(--text-primary)',
-                        fontFamily: 'var(--font-mono)'
-                      }}
-                    >
-                      {val !== null ? val : ''}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-
-            {rects.map((rect, idx) => {
-              const palette = RECT_PALETTE[idx % RECT_PALETTE.length];
-              return (
-                <div
-                  key={`rect-${idx}`}
-                  style={{
-                    position: 'absolute',
-                    top: `${rect.r1 * cellPx}px`,
-                    left: `${rect.c1 * cellPx}px`,
-                    width: `${(rect.c2 - rect.c1 + 1) * cellPx}px`,
-                    height: `${(rect.r2 - rect.r1 + 1) * cellPx}px`,
-                    border: `2.5px solid ${palette.border}`,
-                    pointerEvents: 'none',
-                    zIndex: 10
-                  }}
-                />
-              );
-            })}
+              {rects.map((rect, idx) => {
+                const palette = RECT_PALETTE[idx % RECT_PALETTE.length];
+                return (
+                  <div
+                    key={`rect-${idx}`}
+                    style={{
+                      position: 'absolute',
+                      top: `${rect.r1 * cellPx}px`,
+                      left: `${rect.c1 * cellPx}px`,
+                      width: `${(rect.c2 - rect.c1 + 1) * cellPx}px`,
+                      height: `${(rect.r2 - rect.r1 + 1) * cellPx}px`,
+                      border: `2.5px solid ${palette.border}`,
+                      pointerEvents: 'none',
+                      zIndex: 10
+                    }}
+                  />
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        <div style={{ marginTop: '1.75rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center', width: '100%', maxWidth: '420px' }}>
-          <Button variant="secondary" onClick={() => setResetModal(true)} style={{ flex: 1, padding: '0.75rem 1.25rem' }}>
-            Clear All
-          </Button>
-          <Button onClick={handleSubmitClick} style={{ flex: 1, padding: '0.75rem 1.25rem', fontWeight: 'bold' }}>
-            Submit Solution
-          </Button>
-        </div>
-      </Card>
+        <aside className="arena-sidebar">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+            <Button type="button" variant="ghost" size="sm" aria-label="Surrender" onClick={() => setSurrenderModal(true)} style={{ padding: '0.3rem 0.45rem' }}>
+              <ArrowLeft size={15} />
+            </Button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <span className="font-mono-numbers" style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--success)' }}>
+                {currentScore.validRects}/{currentScore.totalClues}
+              </span>
+              <span className="font-mono-numbers" style={{ fontSize: '0.9rem', fontWeight: '800', color: 'var(--primary-text)', padding: '0.22rem 0.55rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                {String(Math.floor(timeElapsed / 60)).padStart(2, '0')}:{String(timeElapsed % 60).padStart(2, '0')}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ marginTop: 'auto', display: 'flex', gap: '0.45rem' }}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setResetModal(true)} style={{ flex: 1 }}>
+              Clear
+            </Button>
+            <Button type="button" size="sm" onClick={handleSubmitClick} style={{ flex: 1.4, fontWeight: '700' }}>
+              Submit
+            </Button>
+          </div>
+        </aside>
+      </div>
 
       <ConfirmModal
         isOpen={resetModal}

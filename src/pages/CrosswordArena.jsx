@@ -376,34 +376,16 @@ const CrosswordArena = () => {
   const formatElapsed = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
   return (
-    <div 
-      className="container" 
-      style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 100px)', paddingBottom: '4rem', userSelect: 'none', maxWidth: '1600px' }}
+    <div
+      className="container"
+      style={{ padding: '0 0.75rem', userSelect: 'none', maxWidth: '1320px' }}
       onCopy={e => e.preventDefault()}
       onCut={e => e.preventDefault()}
       onPaste={e => e.preventDefault()}
       onContextMenu={e => e.preventDefault()}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-        <h1 style={{ fontSize: '1.65rem', margin: 0, fontFamily: 'var(--font-display)' }}>{tournament.name}</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          {!isFinished && (
-            <div className="font-mono-numbers" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', backgroundColor: 'var(--surface-2)', padding: '0.4rem 0.85rem', borderRadius: '8px', border: '1px solid var(--border)', fontWeight: '700', fontSize: '0.9rem' }}>
-              <Clock size={15} color="var(--primary-text)" /> {formatElapsed(elapsedSeconds)}
-            </div>
-          )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: 'var(--surface-2)', padding: '0.35rem 0.75rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
-            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Zoom:</span>
-            <Button onClick={handleZoomOut} variant="secondary" style={{ padding: '0.2rem 0.55rem', fontSize: '1rem', minWidth: '30px' }} title="Zoom Out" aria-label="Zoom out grid">−</Button>
-            <span className="font-mono-numbers" style={{ fontSize: '0.82rem', minWidth: '38px', textAlign: 'center', fontWeight: '700' }}>{cellSize}px</span>
-            <Button onClick={handleZoomIn} variant="secondary" style={{ padding: '0.2rem 0.55rem', fontSize: '1rem', minWidth: '30px' }} title="Zoom In" aria-label="Zoom in grid">+</Button>
-            <Button onClick={handleZoomReset} variant="secondary" style={{ padding: '0.2rem 0.55rem', fontSize: '0.78rem' }} title="Fit to Grid">Fit</Button>
-          </div>
-        </div>
-      </div>
-
       {isFinished ? (
-        <Card style={{ padding: '2.5rem 1.5rem', textAlign: 'center', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', maxWidth: '560px', margin: '1rem auto', width: '100%' }}>
+        <Card style={{ padding: '2.5rem 1.5rem', textAlign: 'center', display: 'flex', flexDirection: 'column', justifyContent: 'center', maxWidth: '560px', margin: '1rem auto', width: '100%' }}>
           <h2 style={{ fontSize: '2rem', color: 'var(--success)', marginBottom: '0.75rem', fontFamily: 'var(--font-display)' }}>Puzzle Finished!</h2>
           <p style={{ fontSize: '1.1rem', marginBottom: '1.75rem', color: 'var(--text-secondary)' }}>
             You solved <strong style={{ color: 'var(--text-primary)' }}>{finalScoreWords} of {clues.across.length + clues.down.length} words</strong> in <strong style={{ color: 'var(--text-primary)' }}>{finalTime}s</strong>.
@@ -423,45 +405,49 @@ const CrosswordArena = () => {
           </div>
         </Card>
       ) : (
-        <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <Card style={{ flex: '2 1 560px', padding: '1.15rem', minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+        <div className="arena-viewport-grid is-wide-sidebar">
+          {/* Left/Center: Active Clue + Grid Stage */}
+          <div className="arena-stage-card" style={{ alignItems: 'stretch', justifyContent: 'flex-start', gap: '0.45rem' }}>
             {activeClueObj && (
               <div
                 aria-live="polite"
                 style={{
-                  padding: '0.65rem 0.9rem',
+                  padding: '0.45rem 0.7rem',
                   borderRadius: '8px',
                   background: 'var(--primary-glow)',
                   border: '1px solid var(--border-focus)',
-                  fontSize: '0.88rem',
+                  fontSize: '0.84rem',
                   color: 'var(--text-primary)',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.5rem'
+                  gap: '0.45rem',
+                  flexShrink: 0
                 }}
               >
-                <span style={{ fontWeight: '800', color: 'var(--primary-text)', textTransform: 'uppercase', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
-                  {activeClueObj.position} {activeWord.orientation}:
+                <span style={{ fontWeight: '800', color: 'var(--primary-text)', textTransform: 'uppercase', fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
+                  {activeClueObj.position}{activeWord.orientation[0].toUpperCase()}
                 </span>
-                <span>{activeClueObj.clue}</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeClueObj.clue}</span>
               </div>
             )}
-            <div 
-              style={{ 
-                width: '100%', 
-                maxHeight: '68vh', 
-                overflow: 'auto', 
-                backgroundColor: 'var(--surface-2)', 
-                borderRadius: '8px', 
-                padding: '1rem',
+
+            <div
+              style={{
+                width: '100%',
+                flex: 1,
+                minHeight: 0,
+                overflow: 'auto',
+                backgroundColor: 'var(--surface-2)',
+                borderRadius: '8px',
+                padding: '0.5rem',
                 border: '1px solid var(--border)',
                 display: 'flex'
               }}
             >
-              <div style={{ 
+              <div style={{
                 margin: 'auto',
-                display: 'grid', 
-                gridTemplateColumns: `repeat(${grid[0].length}, ${cellSize}px)`, 
+                display: 'grid',
+                gridTemplateColumns: `repeat(${grid[0].length}, ${cellSize}px)`,
                 gridTemplateRows: `repeat(${grid.length}, ${cellSize}px)`,
                 gap: '0',
                 border: '2px solid var(--glass-border)',
@@ -473,17 +459,17 @@ const CrosswordArena = () => {
                     if (cell === '-') {
                       return <div key={`${r},${c}`} style={{ backgroundColor: 'var(--bg-tertiary)', width: `${cellSize}px`, height: `${cellSize}px` }} />;
                     }
-                    
+
                     const active = isCellActive(r, c);
                     const selected = activeCell?.r === r && activeCell?.c === c;
                     const num = numbersMap[`${r},${c}`];
-                    
+
                     return (
-                      <div 
-                        key={`${r},${c}`} 
-                        style={{ 
-                          width: `${cellSize}px`, 
-                          height: `${cellSize}px`, 
+                      <div
+                        key={`${r},${c}`}
+                        style={{
+                          width: `${cellSize}px`,
+                          height: `${cellSize}px`,
                           backgroundColor: selected ? '#ffeb3b' : active ? '#a5d6a7' : '#fff',
                           border: '1px solid #333',
                           position: 'relative',
@@ -495,14 +481,14 @@ const CrosswordArena = () => {
                         onClick={() => handleCellClick(r, c)}
                       >
                         {num && (
-                          <span 
-                            style={{ 
-                              position: 'absolute', 
-                              top: '1px', 
-                              left: '2px', 
-                              fontSize: `${Math.max(8, Math.round(cellSize * 0.25))}px`, 
-                              lineHeight: 1, 
-                              color: '#000', 
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: '1px',
+                              left: '2px',
+                              fontSize: `${Math.max(8, Math.round(cellSize * 0.25))}px`,
+                              lineHeight: 1,
+                              color: '#000',
                               fontWeight: 'bold',
                               pointerEvents: 'none'
                             }}
@@ -525,7 +511,7 @@ const CrosswordArena = () => {
                             background: 'transparent',
                             border: 'none',
                             textAlign: 'center',
-                            fontSize: `${Math.max(16, Math.round(cellSize * 0.48))}px`,
+                            fontSize: `${Math.max(15, Math.round(cellSize * 0.48))}px`,
                             fontWeight: 'bold',
                             color: '#000',
                             textTransform: 'uppercase',
@@ -541,82 +527,94 @@ const CrosswordArena = () => {
                 ))}
               </div>
             </div>
-            <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: 'var(--text-tertiary)', textAlign: 'center' }}>
-              Tip: Click clues or cells to navigate. Arrow keys move cursor. Use Zoom buttons or scrollbars if board extends.
-            </div>
-          </Card>
-          
-          <div style={{ flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: '280px' }}>
-            <Card style={{ padding: '1.25rem', maxHeight: '36vh', overflowY: 'auto' }}>
-              <h2 style={{ fontSize: '1.15rem', marginBottom: '0.75rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>Across</h2>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                {clues.across.map(c => {
-                  const isActive = activeWord?.orientation === 'across' && activeWord?.position === c.position;
-                  return (
-                    <li key={c.position}>
-                      <button
-                        type="button"
-                        onClick={() => handleClueClick('across', c.position)}
-                        style={{ 
-                          width: '100%',
-                          textAlign: 'left',
-                          padding: '0.5rem', 
-                          backgroundColor: isActive ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
-                          border: isActive ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
-                          borderRadius: '6px',
-                          color: 'var(--text-primary)',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          gap: '0.5rem',
-                          fontSize: '0.9rem'
-                        }}
-                      >
-                        <strong style={{ minWidth: '24px' }}>{c.position}.</strong>
-                        <span>{c.clue}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </Card>
-            
-            <Card style={{ padding: '1.25rem', maxHeight: '36vh', overflowY: 'auto' }}>
-              <h2 style={{ fontSize: '1.15rem', marginBottom: '0.75rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>Down</h2>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                {clues.down.map(c => {
-                  const isActive = activeWord?.orientation === 'down' && activeWord?.position === c.position;
-                  return (
-                    <li key={c.position}>
-                      <button
-                        type="button"
-                        onClick={() => handleClueClick('down', c.position)}
-                        style={{ 
-                          width: '100%',
-                          textAlign: 'left',
-                          padding: '0.5rem', 
-                          backgroundColor: isActive ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
-                          border: isActive ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
-                          borderRadius: '6px',
-                          color: 'var(--text-primary)',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          gap: '0.5rem',
-                          fontSize: '0.9rem'
-                        }}
-                      >
-                        <strong style={{ minWidth: '24px' }}>{c.position}.</strong>
-                        <span>{c.clue}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </Card>
-            
-            <Button onClick={() => handleSubmit(false)} style={{ width: '100%', padding: '1rem', fontSize: '1.05rem' }}>
-              Submit Puzzle
-            </Button>
           </div>
+
+          {/* Right Clues & Controls Sidebar */}
+          <aside className="arena-sidebar">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.35rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                <Button onClick={handleZoomOut} variant="secondary" style={{ padding: '0.2rem 0.5rem', minWidth: '28px' }} aria-label="Zoom out grid">−</Button>
+                <span className="font-mono-numbers" style={{ fontSize: '0.75rem', minWidth: '34px', textAlign: 'center', fontWeight: '700' }}>{cellSize}px</span>
+                <Button onClick={handleZoomIn} variant="secondary" style={{ padding: '0.2rem 0.5rem', minWidth: '28px' }} aria-label="Zoom in grid">+</Button>
+                <Button onClick={handleZoomReset} variant="secondary" style={{ padding: '0.2rem 0.45rem', fontSize: '0.72rem' }}>Fit</Button>
+              </div>
+              <span className="font-mono-numbers" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', backgroundColor: 'var(--surface-2)', padding: '0.25rem 0.55rem', borderRadius: '7px', border: '1px solid var(--border)', fontWeight: '700', fontSize: '0.82rem' }}>
+                <Clock size={13} color="var(--primary-text)" /> {formatElapsed(elapsedSeconds)}
+              </span>
+            </div>
+
+            <div className="arena-sidebar-scroll" style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+              <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-tertiary)', marginBottom: '0.25rem' }}>Across</div>
+                <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                  {clues.across.map(c => {
+                    const isActive = activeWord?.orientation === 'across' && activeWord?.position === c.position;
+                    return (
+                      <li key={c.position}>
+                        <button
+                          type="button"
+                          onClick={() => handleClueClick('across', c.position)}
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            padding: '0.35rem 0.45rem',
+                            backgroundColor: isActive ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
+                            border: isActive ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
+                            borderRadius: '6px',
+                            color: 'var(--text-primary)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            gap: '0.4rem',
+                            fontSize: '0.82rem'
+                          }}
+                        >
+                          <strong style={{ minWidth: '20px' }}>{c.position}.</strong>
+                          <span>{c.clue}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '0.72rem', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-tertiary)', marginBottom: '0.25rem' }}>Down</div>
+                <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                  {clues.down.map(c => {
+                    const isActive = activeWord?.orientation === 'down' && activeWord?.position === c.position;
+                    return (
+                      <li key={c.position}>
+                        <button
+                          type="button"
+                          onClick={() => handleClueClick('down', c.position)}
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            padding: '0.35rem 0.45rem',
+                            backgroundColor: isActive ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
+                            border: isActive ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
+                            borderRadius: '6px',
+                            color: 'var(--text-primary)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            gap: '0.4rem',
+                            fontSize: '0.82rem'
+                          }}
+                        >
+                          <strong style={{ minWidth: '20px' }}>{c.position}.</strong>
+                          <span>{c.clue}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+
+            <Button onClick={() => handleSubmit(false)} size="sm" style={{ marginTop: 'auto', width: '100%', fontWeight: '700' }}>
+              Submit
+            </Button>
+          </aside>
         </div>
       )}
 
