@@ -1543,13 +1543,92 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .strategy-wall-bar.is-preview-valid {
-  background: color-mix(in srgb, var(--primary-solid) 82%, #ffffff);
-  box-shadow: 0 0 8px var(--primary-glow);
+  background: var(--success);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.55);
 }
 
 .strategy-wall-bar.is-preview-invalid {
-  background: color-mix(in srgb, var(--danger) 75%, transparent);
-  opacity: 0.85;
+  background: color-mix(in srgb, var(--danger) 82%, transparent);
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.45);
+  opacity: 0.9;
+}
+
+.strategy-wall-rack {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.strategy-wall-piece {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 9px;
+  border: 1px dashed var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.strategy-wall-piece:hover:not(.is-disabled) {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 10%, var(--surface-2));
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+.strategy-wall-piece.is-armed {
+  border-style: solid;
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, var(--surface-2));
+  color: var(--text-primary);
+}
+
+.strategy-wall-piece.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.strategy-wall-piece.is-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.strategy-wall-line-h {
+  width: 38px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+}
+
+.strategy-wall-line-v {
+  width: 8px;
+  height: 26px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+}
+
+.strategy-wall-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  opacity: 0.92;
 }
 
 .strategy-player-card {

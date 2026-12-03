@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { Crown } from 'lucide-react';
 
 export const PLAYER_THEME = {
@@ -10,19 +10,159 @@ export const PLAYER_THEME = {
   green:  { hex: '#10b981', bg: 'rgba(16, 185, 129, 0.16)', short: 'G', label: 'Green' }
 };
 
+function computeNearestGroove(clientX, clientY, rect, boardSize, dir) {
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+  const margin = 16;
+  if (
+    clientX < rect.left - margin ||
+    clientX > rect.right + margin ||
+    clientY < rect.top - margin ||
+    clientY > rect.bottom + margin
+  ) {
+    return null;
+  }
+
+  const maxAnchor = Math.max(0, boardSize - 2);
+  const normX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  const normY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  const col = Math.max(0, Math.min(maxAnchor, Math.round(normX * boardSize - 1)));
+  const row = Math.max(0, Math.min(maxAnchor, Math.round(normY * boardSize - 1)));
+  return { row, col, dir };
+}
+
 const StrategyBoard = ({
   state,
   legalMoves = [],
-  actionMode = 'move', // 'move' | 'wall-H' | 'wall-V'
   canInteract = true,
+  turnHeaderLeft = null,
   validateBarricadeFn,
   onSelectMove,
-  onSelectBarricade
+  onSelectBarricade,
+  onInvalidDrop
 }) => {
+  const [armedDir, setArmedDir] = useState(null); // null | 'H' | 'V' (optional tap-to-place fallback)
   const [hoverAnchor, setHoverAnchor] = useState(null); // { row, col, dir }
+  const [dragInfo, setDragInfo] = useState(null); // { dir, clientX, clientY, startX, startY, moved, snapAnchor }
+
+  const gridRef = useRef(null);
+  const dragRef = useRef(null);
+
   const boardSize = state.boardSize || 9;
-  const wallModeDir = actionMode === 'wall-H' ? 'H' : actionMode === 'wall-V' ? 'V' : null;
   const groovePx = boardSize >= 11 ? '8px' : '10px';
+  const activePlayer = state.players[state.currentTurn];
+  const wallsRemaining = activePlayer?.barricadesRemaining ?? 0;
+  const canPlaceWallNow = canInteract && state.status === 'active' && activePlayer && !activePlayer.eliminated && wallsRemaining > 0;
+
+  // Reset armed state when turn or active status changes
+  useEffect(() => {
+    setArmedDir(null);
+    setHoverAnchor(null);
+    setDragInfo(null);
+    dragRef.current = null;
+  }, [state.currentTurn, state.status]);
+
+  // Keyboard shortcuts: H / V to toggle tap-armed wall lines, R to rotate, Escape to clear
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      const k = e.key.toLowerCase();
+      if (k === 'escape') {
+        setArmedDir(null);
+        setHoverAnchor(null);
+        setDragInfo(null);
+        dragRef.current = null;
+        return;
+      }
+      if (!canPlaceWallNow) return;
+      if (k === 'h') setArmedDir((prev) => (prev === 'H' ? null : 'H'));
+      else if (k === 'v') setArmedDir((prev) => (prev === 'V' ? null : 'V'));
+      else if (k === 'r') {
+        if (dragRef.current) {
+          const flipped = dragRef.current.dir === 'H' ? 'V' : 'H';
+          const rect = gridRef.current?.getBoundingClientRect();
+          const snapAnchor = computeNearestGroove(dragRef.current.clientX, dragRef.current.clientY, rect, boardSize, flipped);
+          const next = { ...dragRef.current, dir: flipped, snapAnchor };
+          dragRef.current = next;
+          setDragInfo(next);
+        } else {
+          setArmedDir((prev) => (prev === 'H' ? 'V' : 'H'));
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canPlaceWallNow, boardSize]);
+
+  // Unified mouse + touch drag listeners for dragging a wall line onto a board groove
+  useEffect(() => {
+    const handlePointerMove = (e) => {
+      const current = dragRef.current;
+      if (!current) return;
+      const dist = Math.hypot(e.clientX - current.startX, e.clientY - current.startY);
+      const moved = current.moved || dist >= 6;
+      const rect = gridRef.current?.getBoundingClientRect();
+      const snapAnchor = moved
+        ? computeNearestGroove(e.clientX, e.clientY, rect, boardSize, current.dir)
+        : null;
+      const next = {
+        ...current,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        moved,
+        snapAnchor
+      };
+      dragRef.current = next;
+      setDragInfo(next);
+    };
+
+    const handlePointerUp = () => {
+      const current = dragRef.current;
+      if (!current) return;
+      dragRef.current = null;
+      setDragInfo(null);
+
+      if (!current.moved) {
+        // Quick click/tap on wall line toggles tap-to-place groove targets
+        setArmedDir((prev) => (prev === current.dir ? null : current.dir));
+        return;
+      }
+
+      if (current.snapAnchor && validateBarricadeFn) {
+        if (validateBarricadeFn(current.snapAnchor)) {
+          setArmedDir(null);
+          if (onSelectBarricade) onSelectBarricade(current.snapAnchor);
+        } else if (onInvalidDrop) {
+          onInvalidDrop();
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+  }, [boardSize, validateBarricadeFn, onSelectBarricade, onInvalidDrop]);
+
+  const startWallDrag = useCallback((dir, e) => {
+    if (!canPlaceWallNow) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    const initial = {
+      dir,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+      snapAnchor: null
+    };
+    dragRef.current = initial;
+    setDragInfo(initial);
+  }, [canPlaceWallNow]);
 
   const legalMoveSet = useMemo(() => {
     const s = new Set();
@@ -30,13 +170,11 @@ const StrategyBoard = ({
     return s;
   }, [legalMoves]);
 
-  const activePlayer = state.players[state.currentTurn];
-  const canPlaceWallNow = canInteract && wallModeDir && activePlayer && !activePlayer.eliminated && activePlayer.barricadesRemaining > 0;
-
+  const activePreviewAnchor = (dragInfo?.moved ? dragInfo.snapAnchor : null) || (armedDir ? hoverAnchor : null);
   const previewValidity = useMemo(() => {
-    if (!hoverAnchor || !canPlaceWallNow || !validateBarricadeFn) return null;
-    return validateBarricadeFn(hoverAnchor);
-  }, [hoverAnchor, canPlaceWallNow, validateBarricadeFn]);
+    if (!activePreviewAnchor || !canPlaceWallNow || !validateBarricadeFn) return null;
+    return validateBarricadeFn(activePreviewAnchor);
+  }, [activePreviewAnchor, canPlaceWallNow, validateBarricadeFn]);
 
   const templateTracks = useMemo(() => {
     const parts = [];
@@ -47,7 +185,7 @@ const StrategyBoard = ({
     return parts.join(' ');
   }, [boardSize, groovePx]);
 
-  // Build square cells
+  // Square board cells (pawn moves are ALWAYS clickable on active turn!)
   const cells = [];
   for (let r = 0; r < boardSize; r++) {
     for (let c = 0; c < boardSize; c++) {
@@ -55,7 +193,7 @@ const StrategyBoard = ({
       const isCrownCell = state.variant === 'crownlock' && r === 5 && c === 5;
       const isGoalTop = state.variant === 'pathlock' && r === 0;
       const isGoalBottom = state.variant === 'pathlock' && r === boardSize - 1;
-      const isLegal = canInteract && actionMode === 'move' && legalMoveSet.has(`${r},${c}`);
+      const isLegal = canInteract && state.status === 'active' && legalMoveSet.has(`${r},${c}`);
       const isLastMoved = state.lastAction?.type === 'move' && state.lastAction.r === r && state.lastAction.c === c;
       const pawnStyle = occupier ? (PLAYER_THEME[occupier.color] || PLAYER_THEME.indigo) : null;
 
@@ -100,29 +238,34 @@ const StrategyBoard = ({
     }
   }
 
-  // Interactive barricade groove anchors (0..boardSize-2, 0..boardSize-2)
+  // Optional tap-to-place groove overlay when a player taps a wall line or presses H/V
   const grooveTargets = [];
-  if (canPlaceWallNow) {
+  if (canPlaceWallNow && armedDir && !dragInfo?.moved) {
     for (let row = 0; row <= boardSize - 2; row++) {
       for (let col = 0; col <= boardSize - 2; col++) {
-        const cand = { row, col, dir: wallModeDir };
-        const gridRow = wallModeDir === 'H' ? row * 2 + 2 : `${row * 2 + 1} / span 3`;
-        const gridColumn = wallModeDir === 'H' ? `${col * 2 + 1} / span 3` : col * 2 + 2;
+        const cand = { row, col, dir: armedDir };
+        const gridRow = armedDir === 'H' ? row * 2 + 2 : `${row * 2 + 1} / span 3`;
+        const gridColumn = armedDir === 'H' ? `${col * 2 + 1} / span 3` : col * 2 + 2;
 
         grooveTargets.push(
           <button
-            key={`groove-${wallModeDir}-${row}-${col}`}
+            key={`groove-${armedDir}-${row}-${col}`}
             type="button"
             className="strategy-groove-target"
-            aria-label={`Place ${wallModeDir === 'H' ? 'horizontal' : 'vertical'} barricade at row ${row + 1} column ${col + 1}`}
+            aria-label={`Place ${armedDir === 'H' ? 'horizontal' : 'vertical'} barricade at row ${row + 1} column ${col + 1}`}
             style={{ gridRow, gridColumn }}
             onMouseEnter={() => setHoverAnchor(cand)}
             onMouseLeave={() => setHoverAnchor(null)}
             onFocus={() => setHoverAnchor(cand)}
             onBlur={() => setHoverAnchor(null)}
             onClick={() => {
+              if (validateBarricadeFn && !validateBarricadeFn(cand)) {
+                if (onInvalidDrop) onInvalidDrop();
+                return;
+              }
               if (onSelectBarricade) onSelectBarricade(cand);
               setHoverAnchor(null);
+              setArmedDir(null);
             }}
           />
         );
@@ -130,7 +273,7 @@ const StrategyBoard = ({
     }
   }
 
-  // Placed barricades + hover preview bar
+  // Placed barricades
   const placedWalls = (state.barricades || []).map((w, idx) => {
     const gridRow = w.dir === 'H' ? w.row * 2 + 2 : `${w.row * 2 + 1} / span 3`;
     const gridColumn = w.dir === 'H' ? `${w.col * 2 + 1} / span 3` : w.col * 2 + 2;
@@ -143,33 +286,132 @@ const StrategyBoard = ({
     );
   });
 
-  const previewBar = hoverAnchor && canPlaceWallNow ? (
+  // Live snap preview directly in board grooves
+  const previewBar = activePreviewAnchor && canPlaceWallNow ? (
     <div
       key="wall-preview"
       className={`strategy-wall-bar ${previewValidity ? 'is-preview-valid' : 'is-preview-invalid'}`}
       style={{
-        gridRow: hoverAnchor.dir === 'H' ? hoverAnchor.row * 2 + 2 : `${hoverAnchor.row * 2 + 1} / span 3`,
-        gridColumn: hoverAnchor.dir === 'H' ? `${hoverAnchor.col * 2 + 1} / span 3` : hoverAnchor.col * 2 + 2
+        gridRow: activePreviewAnchor.dir === 'H' ? activePreviewAnchor.row * 2 + 2 : `${activePreviewAnchor.row * 2 + 1} / span 3`,
+        gridColumn: activePreviewAnchor.dir === 'H' ? `${activePreviewAnchor.col * 2 + 1} / span 3` : activePreviewAnchor.col * 2 + 2
       }}
     />
   ) : null;
 
+  // Floating ghost wall line while dragging before snapping over board grooves
+  const showFloatingGhost = Boolean(dragInfo?.moved && !dragInfo?.snapAnchor);
+  const ghostWidth = dragInfo?.dir === 'H' ? 68 : 10;
+  const ghostHeight = dragInfo?.dir === 'H' ? 10 : 68;
+
   return (
-    <div className="strategy-board-frame">
-      <div
-        className="strategy-board-grid"
-        role="grid"
-        aria-label={`${state.variant === 'crownlock' ? 'CROWNLOCK 11 by 11' : 'PATHLOCK 9 by 9'} game board`}
-        style={{
-          gridTemplateColumns: templateTracks,
-          gridTemplateRows: templateTracks
-        }}
-      >
-        {cells}
-        {placedWalls}
-        {previewBar}
-        {grooveTargets}
+    <div>
+      {/* Turn Indicator + Draggable Wall Lines Bar */}
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '0.65rem',
+        marginBottom: '0.75rem',
+        padding: '0.65rem 0.85rem',
+        borderRadius: '12px',
+        background: 'var(--surface)',
+        border: '1px solid var(--border-subtle)'
+      }}>
+        {turnHeaderLeft}
+
+        {state.status === 'active' && (
+          <div className="strategy-wall-rack" role="group" aria-label="Draggable barricade wall lines">
+            <span style={{ fontSize: '0.75rem', fontWeight: '700', color: 'var(--text-tertiary)' }}>
+              Drag Wall ({wallsRemaining}):
+            </span>
+
+            <div
+              role="button"
+              tabIndex={canPlaceWallNow ? 0 : -1}
+              aria-disabled={!canPlaceWallNow}
+              aria-pressed={armedDir === 'H'}
+              aria-label="Drag horizontal wall line onto board"
+              title="Drag onto horizontal board groove (or click + click groove / press H)"
+              draggable={false}
+              onPointerDown={(e) => startWallDrag('H', e)}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && canPlaceWallNow) {
+                  e.preventDefault();
+                  setArmedDir((prev) => (prev === 'H' ? null : 'H'));
+                }
+              }}
+              className={[
+                'strategy-wall-piece',
+                !canPlaceWallNow ? 'is-disabled' : '',
+                armedDir === 'H' ? 'is-armed' : '',
+                dragInfo?.moved && dragInfo?.dir === 'H' ? 'is-dragging' : ''
+              ].filter(Boolean).join(' ')}
+            >
+              <span className="strategy-wall-line-h" aria-hidden="true" />
+              <span>Horiz</span>
+            </div>
+
+            <div
+              role="button"
+              tabIndex={canPlaceWallNow ? 0 : -1}
+              aria-disabled={!canPlaceWallNow}
+              aria-pressed={armedDir === 'V'}
+              aria-label="Drag vertical wall line onto board"
+              title="Drag onto vertical board groove (or click + click groove / press V)"
+              draggable={false}
+              onPointerDown={(e) => startWallDrag('V', e)}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && canPlaceWallNow) {
+                  e.preventDefault();
+                  setArmedDir((prev) => (prev === 'V' ? null : 'V'));
+                }
+              }}
+              className={[
+                'strategy-wall-piece',
+                !canPlaceWallNow ? 'is-disabled' : '',
+                armedDir === 'V' ? 'is-armed' : '',
+                dragInfo?.moved && dragInfo?.dir === 'V' ? 'is-dragging' : ''
+              ].filter(Boolean).join(' ')}
+            >
+              <span className="strategy-wall-line-v" aria-hidden="true" />
+              <span>Vert</span>
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* Board Frame */}
+      <div className="strategy-board-frame">
+        <div
+          ref={gridRef}
+          className="strategy-board-grid"
+          role="grid"
+          aria-label={`${state.variant === 'crownlock' ? 'CROWNLOCK 11 by 11' : 'PATHLOCK 9 by 9'} game board`}
+          style={{
+            gridTemplateColumns: templateTracks,
+            gridTemplateRows: templateTracks
+          }}
+        >
+          {cells}
+          {placedWalls}
+          {previewBar}
+          {grooveTargets}
+        </div>
+      </div>
+
+      {showFloatingGhost && (
+        <div
+          aria-hidden="true"
+          className="strategy-wall-ghost"
+          style={{
+            left: dragInfo.clientX,
+            top: dragInfo.clientY,
+            width: `${ghostWidth}px`,
+            height: `${ghostHeight}px`
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Cpu, Users, Globe, Copy, Check, Play, RotateCcw, Trophy, ArrowLeft,
-  Shield, Navigation, RefreshCw, LogIn, Home
+  RefreshCw, LogIn, Home
 } from 'lucide-react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
@@ -103,7 +103,6 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
 
   // Local engine state
   const [localState, setLocalState] = useState(() => createInitialState(variant, 180));
-  const [actionMode, setActionMode] = useState('move'); // 'move' | 'wall-H' | 'wall-V'
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [showResignConfirm, setShowResignConfirm] = useState(false);
 
@@ -268,21 +267,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     return () => clearInterval(iv);
   }, [playMode, onlineMatch?.matchId, onlineMatch?.status]);
 
-  // Keyboard shortcuts: M = move, H = horiz wall, V = vert wall, R = toggle wall orientation
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      const k = e.key.toLowerCase();
-      if (k === 'm') setActionMode('move');
-      else if (k === 'h') setActionMode('wall-H');
-      else if (k === 'v') setActionMode('wall-V');
-      else if (k === 'r') {
-        setActionMode((prev) => (prev === 'wall-H' ? 'wall-V' : 'wall-H'));
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  // Move / Wall handlers (actionMode no longer gates pawn clicks)
 
   // Load waiting rooms when entering online lobby
   const fetchOpenRooms = useCallback(async () => {
@@ -455,7 +440,6 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     setOnlineMatch(null);
     setResultSaved(false);
     setSaveError('');
-    setActionMode('move');
     matchStartMsRef.current = Date.now();
     setLocalState(createInitialState(variant, nextTimeSec));
     setPlayMode(nextMode);
@@ -467,7 +451,6 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
       if (botTimerRef.current) clearTimeout(botTimerRef.current);
       setPlayMode('online');
       setOnlineMatch(null);
-      setActionMode('move');
     } else {
       handleRestartLocal(targetMode, turnTimeSec);
     }
@@ -872,73 +855,25 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
         <div className="strategy-arena-grid">
           {/* Board Column */}
           <div>
-            {/* Action Mode & Turn Strip */}
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '0.6rem',
-              marginBottom: '0.75rem',
-              padding: '0.65rem 0.85rem',
-              borderRadius: '12px',
-              background: 'var(--surface)',
-              border: '1px solid var(--border-subtle)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-                <span style={{ width: 12, height: 12, borderRadius: '50%', background: activeColor.hex }} />
-                <span style={{ fontWeight: '800', fontSize: '0.92rem' }}>
-                  {engineState.status === 'finished'
-                    ? `${winnerSeat?.displayName || winnerSeat?.label || 'Winner'} Won!`
-                    : `${activeSeat?.displayName || activePlayer?.label}'s Turn`}
-                </span>
-              </div>
-
-              {engineState.status === 'active' && (
-                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={actionMode === 'move' ? 'primary' : 'secondary'}
-                    disabled={!canInteract}
-                    onClick={() => setActionMode('move')}
-                    title="Move pawn (M)"
-                  >
-                    <Navigation size={13} /> Move
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={actionMode === 'wall-H' ? 'primary' : 'secondary'}
-                    disabled={!canInteract || (activePlayer?.barricadesRemaining ?? 0) <= 0}
-                    onClick={() => setActionMode('wall-H')}
-                    title="Place horizontal 2-tile barricade (H)"
-                  >
-                    <Shield size={13} /> Horiz Wall
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={actionMode === 'wall-V' ? 'primary' : 'secondary'}
-                    disabled={!canInteract || (activePlayer?.barricadesRemaining ?? 0) <= 0}
-                    onClick={() => setActionMode('wall-V')}
-                    title="Place vertical 2-tile barricade (V / R)"
-                  >
-                    <Shield size={13} /> Vert Wall
-                  </Button>
-                </div>
-              )}
-            </div>
-
-            {/* Interactive Game Board */}
+            {/* Interactive Game Board with Drag-and-Drop Wall Lines */}
             <StrategyBoard
               state={engineState}
               legalMoves={legalMoves}
-              actionMode={actionMode}
               canInteract={canInteract}
+              turnHeaderLeft={(
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: activeColor.hex }} />
+                  <span style={{ fontWeight: '800', fontSize: '0.92rem' }}>
+                    {engineState.status === 'finished'
+                      ? `${winnerSeat?.displayName || winnerSeat?.label || 'Winner'} Won!`
+                      : `${activeSeat?.displayName || activePlayer?.label}'s Turn`}
+                  </span>
+                </div>
+              )}
               validateBarricadeFn={validateBarricadeFn}
               onSelectMove={(r, c) => handleAction({ type: 'move', r, c })}
               onSelectBarricade={(cand) => handleAction({ type: 'barricade', ...cand })}
+              onInvalidDrop={() => toast.error('Invalid barricade placement: blocked or cuts off a required route.')}
             />
 
             {/* End-of-Match Banner */}
@@ -1023,8 +958,8 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
               <div style={{ fontWeight: '700', color: 'var(--text-primary)', marginBottom: '0.3rem' }}>
                 Quick Controls
               </div>
-              <div>• Highlighted cells show legal pawn moves (including orthogonal/diagonal jumps).</div>
-              <div>• Select <strong>Horiz Wall</strong> (<code>H</code>) or <strong>Vert Wall</strong> (<code>V</code>), press <code>R</code> to rotate, then hover grooves to preview legal placement.</div>
+              <div>• Click any highlighted cell to move your pawn (including jumps).</div>
+              <div>• Drag the <strong>Horiz</strong> or <strong>Vert</strong> wall line directly onto any board groove (or click + click a groove; press <code>R</code> while dragging to rotate).</div>
               <div>• Green preview = valid barricade; red preview = blocked or seals off a player&apos;s route.</div>
             </div>
           </Card>
