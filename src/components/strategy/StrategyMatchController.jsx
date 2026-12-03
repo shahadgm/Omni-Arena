@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Cpu, Users, Globe, Copy, Check, Play, RotateCcw, Trophy, ArrowLeft,
-  RefreshCw, LogIn, Home
+  RefreshCw, LogIn
 } from 'lucide-react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
@@ -11,7 +11,7 @@ import { ConfirmModal } from '../ui/Modal';
 import { toast } from '../ui/Toast';
 import { SkeletonCardGrid } from '../ui/Skeleton';
 import StrategyBoard, { PLAYER_THEME } from './StrategyBoard';
-import StrategyMatchHUD from './StrategyMatchHUD';
+import StrategyMatchHUD, { StrategyEdgePlayerBar } from './StrategyMatchHUD';
 import { dbService, authService } from '../../services/db';
 import { sessionService } from '../../services/session';
 import { soundEngine } from '../../utils/soundEffects';
@@ -77,6 +77,33 @@ function extractEngineStateFromDoc(doc, variant) {
   };
 }
 
+function formatNotation(action, boardSize) {
+  if (!action) return '';
+  if (action.type === 'move') {
+    const file = String.fromCharCode(97 + (action.c || 0));
+    const rank = boardSize - (action.r || 0);
+    return `${file}${rank}`;
+  }
+  if (action.type === 'barricade') {
+    const file = String.fromCharCode(97 + (action.col || 0));
+    const rank = boardSize - 1 - (action.row || 0);
+    return `${file}${rank}${String(action.dir || 'H').toLowerCase()}`;
+  }
+  return '';
+}
+
+function buildMoveHistoryFromState(moves) {
+  const rows = [];
+  for (let i = 0; i < moves.length; i += 2) {
+    rows.push({
+      num: Math.floor(i / 2) + 1,
+      first: moves[i],
+      second: moves[i + 1] || null
+    });
+  }
+  return rows;
+}
+
 const StrategyMatchController = ({ variant = 'pathlock' }) => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -103,6 +130,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
 
   // Local engine state
   const [localState, setLocalState] = useState(() => createInitialState(variant, 180));
+  const [moveLog, setMoveLog] = useState([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [showResignConfirm, setShowResignConfirm] = useState(false);
 
@@ -318,9 +346,15 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
         const botAction = chooseStrategyBotAction(prev, prev.currentTurn, difficulty);
         if (!botAction) return prev;
         try {
+          const actorIdx = prev.currentTurn;
+          const actorColor = prev.players[actorIdx]?.color;
           const next = variant === 'crownlock'
-            ? applyCrownlockAction(prev, prev.currentTurn, botAction, Date.now())
-            : applyPathlockAction(prev, prev.currentTurn, botAction, Date.now());
+            ? applyCrownlockAction(prev, actorIdx, botAction, Date.now())
+            : applyPathlockAction(prev, actorIdx, botAction, Date.now());
+          setMoveLog((logs) => [
+            ...logs,
+            { color: actorColor, notation: formatNotation(botAction, prev.boardSize || cfg.boardSize) }
+          ]);
           if (botAction.type === 'barricade') soundEngine.playPlaceDigit();
           else soundEngine.playClick();
           if (next.status === 'finished') soundEngine.playBoxComplete();
@@ -407,10 +441,16 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
 
     if (!isServerBacked) {
       try {
+        const actorIdx = localState.currentTurn;
+        const actorColor = localState.players[actorIdx]?.color;
         const next = variant === 'crownlock'
-          ? applyCrownlockAction(localState, localState.currentTurn, action, Date.now())
-          : applyPathlockAction(localState, localState.currentTurn, action, Date.now());
+          ? applyCrownlockAction(localState, actorIdx, action, Date.now())
+          : applyPathlockAction(localState, actorIdx, action, Date.now());
         setLocalState(next);
+        setMoveLog((logs) => [
+          ...logs,
+          { color: actorColor, notation: formatNotation(action, localState.boardSize || cfg.boardSize) }
+        ]);
         if (action.type === 'barricade') soundEngine.playPlaceDigit();
         else soundEngine.playClick();
         if (next.status === 'finished') soundEngine.playBoxComplete();
@@ -425,6 +465,15 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     try {
       const updated = await dbService.submitStrategyMove(onlineMatch.matchId, action);
       setOnlineMatch(updated);
+      if (updated?.lastAction) {
+        setMoveLog((logs) => [
+          ...logs,
+          {
+            color: engineState.players[engineState.currentTurn]?.color,
+            notation: formatNotation(action, engineState.boardSize || cfg.boardSize)
+          }
+        ]);
+      }
       if (action.type === 'barricade') soundEngine.playPlaceDigit();
       else soundEngine.playClick();
       if (updated.status === 'finished') soundEngine.playBoxComplete();
@@ -440,6 +489,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     setOnlineMatch(null);
     setResultSaved(false);
     setSaveError('');
+    setMoveLog([]);
     matchStartMsRef.current = Date.now();
     setLocalState(createInitialState(variant, nextTimeSec));
     setPlayMode(nextMode);
@@ -586,6 +636,8 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     }).catch(() => {});
   };
 
+  const moveRows = useMemo(() => buildMoveHistoryFromState(moveLog), [moveLog]);
+
   if (loading) {
     return (
       <div className="container" style={{ maxWidth: '980px', padding: '3rem 1rem' }}>
@@ -594,97 +646,62 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     );
   }
 
-  const activePlayer = engineState.players[engineState.currentTurn];
-  const activeSeat = seats[engineState.currentTurn];
   const winnerSeat = engineState.winnerIndex !== null && engineState.winnerIndex !== undefined
     ? seats[engineState.winnerIndex]
     : null;
-  const activeColor = PLAYER_THEME[activePlayer?.color] || PLAYER_THEME.indigo;
+  const elapsedThisTurn = engineState.status === 'active'
+    ? Math.max(0, nowMs - (Number(engineState.turnStartedAtMs) || nowMs))
+    : 0;
+  const isLobbyView = playMode === 'online' && (!onlineMatch || onlineMatch.status === 'waiting');
 
   return (
-    <div className="container" style={{ maxWidth: '1120px', margin: '0 auto', padding: '1.25rem 1rem 3rem' }}>
-      {/* Top Arena Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <span className="badge badge-disc-strategy">
-              {variant === 'crownlock' ? 'CROWNLOCK · 4P' : 'PATHLOCK · 2P'}
-            </span>
-            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(1.35rem, 2.5vw, 1.85rem)', fontWeight: '800', margin: 0 }}>
-              {isPractice
-                ? (variant === 'crownlock' ? 'CROWNLOCK Arena' : 'PATHLOCK Arena')
-                : (tournament?.name || 'Strategy Tournament')}
-            </h1>
-          </div>
-          <p style={{ margin: '0.25rem 0 0', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-            {variant === 'crownlock'
-              ? '11×11 grid · Race to the center Crown (6,6) · Every barricade must keep a legal path open for all active players.'
-              : '9×9 grid · Reach the opposite edge first · Every barricade must keep both routes open.'}
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <Button type="button" variant="secondary" size="sm" onClick={() => navigate(isPractice ? '/strategy' : '/dashboard')}>
-            <ArrowLeft size={14} /> {isPractice ? 'Strategy Hub' : 'Dashboard'}
-          </Button>
-          {isPractice && playMode !== 'online' && (
-            <Button type="button" variant="secondary" size="sm" onClick={() => handleRestartLocal(playMode, turnTimeSec)}>
-              <RotateCcw size={14} /> Reset Board
+    <div className="container" style={{ maxWidth: '1060px', margin: '0 auto', padding: isLobbyView ? '0.75rem 1rem' : '0.25rem 0.75rem' }}>
+      {/* Slim Top Mode Strip ONLY when browsing/waiting in Online Lobby */}
+      {isLobbyView && (
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '0.45rem',
+          marginBottom: '0.75rem',
+          padding: '0.35rem 0.55rem',
+          borderRadius: '10px',
+          background: 'var(--surface)',
+          border: '1px solid var(--border-subtle)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Back to Strategy Hub"
+              onClick={() => navigate('/strategy')}
+              style={{ padding: '0.35rem 0.5rem' }}
+            >
+              <ArrowLeft size={15} />
             </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Mode Switcher Bar (Practice Only) */}
-      {isPractice && (
-        <Card className="glass-panel" style={{ padding: '0.75rem 1rem', marginBottom: '1.1rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
-              {[
-                { id: 'bot', label: 'Vs AI Computer', icon: Cpu },
-                { id: 'local', label: variant === 'crownlock' ? 'Local 4P Pass & Play' : 'Local 2P Pass & Play', icon: Users },
-                { id: 'online', label: 'Online Multiplayer', icon: Globe }
-              ].map((m) => {
-                const Icon = m.icon;
-                const active = playMode === m.id;
-                return (
-                  <Button
-                    key={m.id}
-                    type="button"
-                    size="sm"
-                    variant={active ? 'primary' : 'secondary'}
-                    onClick={() => handleModeSwitch(m.id)}
-                  >
-                    <Icon size={14} /> {m.label}
-                  </Button>
-                );
-              })}
-            </div>
-
-            {playMode === 'bot' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--text-tertiary)', textTransform: 'uppercase' }}>
-                  AI Level:
-                </span>
-                {['easy', 'medium', 'hard'].map((lvl) => (
-                  <Button
-                    key={lvl}
-                    type="button"
-                    size="sm"
-                    variant={difficulty === lvl ? 'primary' : 'ghost'}
-                    onClick={() => {
-                      setDifficulty(lvl);
-                      handleRestartLocal('bot', turnTimeSec);
-                    }}
-                    style={{ textTransform: 'capitalize' }}
-                  >
-                    {lvl}
-                  </Button>
-                ))}
-              </div>
-            )}
+            {[
+              { id: 'bot', label: 'AI', icon: Cpu },
+              { id: 'local', label: variant === 'crownlock' ? '4P' : '2P', icon: Users },
+              { id: 'online', label: 'Online', icon: Globe }
+            ].map((m) => {
+              const Icon = m.icon;
+              return (
+                <Button
+                  key={m.id}
+                  type="button"
+                  size="sm"
+                  variant={playMode === m.id ? 'primary' : 'secondary'}
+                  onClick={() => handleModeSwitch(m.id)}
+                  style={{ padding: '0.32rem 0.6rem' }}
+                >
+                  <Icon size={13} /> {m.label}
+                </Button>
+              );
+            })}
           </div>
-        </Card>
+        </div>
       )}
 
       {/* Online Multiplayer Lobby View */}
@@ -850,63 +867,168 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
         </Card>
       )}
 
-      {/* Active / Finished Strategy Arena Layout */}
-      {(playMode !== 'online' || (onlineMatch && onlineMatch.status !== 'waiting')) && (
-        <div className="strategy-arena-grid">
-          {/* Board Column */}
-          <div>
-            {/* Interactive Game Board with Drag-and-Drop Wall Lines */}
-            <StrategyBoard
-              state={engineState}
-              legalMoves={legalMoves}
-              canInteract={canInteract}
-              turnHeaderLeft={(
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
-                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: activeColor.hex }} />
-                  <span style={{ fontWeight: '800', fontSize: '0.92rem' }}>
-                    {engineState.status === 'finished'
-                      ? `${winnerSeat?.displayName || winnerSeat?.label || 'Winner'} Won!`
-                      : `${activeSeat?.displayName || activePlayer?.label}'s Turn`}
-                  </span>
+      {/* Active / Finished Strategy Arena Layout (Pure Board Stage + Right Sidebar) */}
+      {!isLobbyView && (
+        <StrategyBoard
+          state={engineState}
+          legalMoves={legalMoves}
+          canInteract={canInteract}
+          topEdgeStrip={variant === 'pathlock' ? (
+            <StrategyEdgePlayerBar
+              player={engineState.players[1]}
+              seat={seats[1]}
+              isTurn={engineState.status === 'active' && engineState.currentTurn === 1}
+              isWinner={engineState.status === 'finished' && engineState.winnerIndex === 1}
+              isMe={mySeatIndex === 1}
+              elapsedThisTurn={elapsedThisTurn}
+            />
+          ) : null}
+          bottomEdgeStrip={variant === 'pathlock' ? (
+            <StrategyEdgePlayerBar
+              player={engineState.players[0]}
+              seat={seats[0]}
+              isTurn={engineState.status === 'active' && engineState.currentTurn === 0}
+              isWinner={engineState.status === 'finished' && engineState.winnerIndex === 0}
+              isMe={mySeatIndex === 0}
+              elapsedThisTurn={elapsedThisTurn}
+            />
+          ) : null}
+          validateBarricadeFn={validateBarricadeFn}
+          onSelectMove={(r, c) => handleAction({ type: 'move', r, c })}
+          onSelectBarricade={(cand) => handleAction({ type: 'barricade', ...cand })}
+          onInvalidDrop={() => toast.error('Blocked or cuts off path')}
+          renderSidebar={({ wallRack }) => (
+            <>
+              {/* Top Mini Toolbar inside Sidebar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={isPractice ? 'Back' : 'Dashboard'}
+                    onClick={() => navigate(isPractice ? '/strategy' : '/dashboard')}
+                    style={{ padding: '0.28rem 0.45rem' }}
+                  >
+                    <ArrowLeft size={14} />
+                  </Button>
+                  {isPractice && playMode !== 'online' && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Reset"
+                      onClick={() => handleRestartLocal(playMode, turnTimeSec)}
+                      style={{ padding: '0.28rem 0.45rem' }}
+                    >
+                      <RotateCcw size={14} />
+                    </Button>
+                  )}
+                </div>
+
+                {isPractice && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
+                    {[
+                      { id: 'bot', label: 'AI', icon: Cpu },
+                      { id: 'local', label: variant === 'crownlock' ? '4P' : '2P', icon: Users },
+                      { id: 'online', label: 'Online', icon: Globe }
+                    ].map((m) => {
+                      const Icon = m.icon;
+                      return (
+                        <Button
+                          key={m.id}
+                          type="button"
+                          size="sm"
+                          variant={playMode === m.id ? 'primary' : 'secondary'}
+                          onClick={() => handleModeSwitch(m.id)}
+                          style={{ padding: '0.25rem 0.45rem', fontSize: '0.72rem' }}
+                        >
+                          <Icon size={12} /> {m.label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Difficulty pills row when Vs AI */}
+              {isPractice && playMode === 'bot' && (
+                <div style={{ display: 'flex', gap: '0.25rem' }}>
+                  {['easy', 'medium', 'hard'].map((lvl) => (
+                    <Button
+                      key={lvl}
+                      type="button"
+                      size="sm"
+                      variant={difficulty === lvl ? 'primary' : 'secondary'}
+                      onClick={() => {
+                        setDifficulty(lvl);
+                        handleRestartLocal('bot', turnTimeSec);
+                      }}
+                      style={{ flex: 1, padding: '0.22rem 0.35rem', fontSize: '0.72rem', textTransform: 'capitalize' }}
+                    >
+                      {lvl === 'medium' ? 'Med' : lvl}
+                    </Button>
+                  ))}
                 </div>
               )}
-              validateBarricadeFn={validateBarricadeFn}
-              onSelectMove={(r, c) => handleAction({ type: 'move', r, c })}
-              onSelectBarricade={(cand) => handleAction({ type: 'barricade', ...cand })}
-              onInvalidDrop={() => toast.error('Invalid barricade placement: blocked or cuts off a required route.')}
-            />
 
-            {/* End-of-Match Banner */}
-            {engineState.status === 'finished' && (
-              <Card className="glass-panel" style={{ marginTop: '1rem', padding: '1.25rem', borderColor: 'var(--primary-border)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-                    <div style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: '12px',
-                      background: 'var(--primary-subtle)',
-                      color: 'var(--primary-text)',
-                      display: 'grid',
-                      placeItems: 'center'
-                    }}>
-                      <Trophy size={22} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: '800', fontSize: '1.08rem', fontFamily: 'var(--font-display)' }}>
-                        {winnerSeat?.displayName || winnerSeat?.label || 'Match Complete'} Wins!
-                      </div>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                        Reason: {engineState.winReason || 'goal'} · {engineState.turnNumber || 1} turns played
-                        {saveError && ` · ${saveError}`}
-                      </div>
-                    </div>
+              {/* Wall Lines Rack (10 fading dots + line-only handles) */}
+              {wallRack && (
+                <div style={{
+                  padding: '0.4rem 0.55rem',
+                  borderRadius: '10px',
+                  background: 'var(--surface-2)',
+                  border: '1px solid var(--border)'
+                }}>
+                  {wallRack}
+                </div>
+              )}
+
+              {/* Compact Move History (Desktop) */}
+              <div className="strategy-moves-box" aria-label="Moves">
+                {moveRows.length === 0 ? (
+                  <div style={{ color: 'var(--text-tertiary)', textAlign: 'center', padding: '0.35rem 0' }}>
+                    —
                   </div>
+                ) : (
+                  moveRows.map((row) => (
+                    <div key={row.num} style={{ display: 'grid', gridTemplateColumns: '26px 1fr 1fr', gap: '0.35rem', padding: '0.15rem 0.25rem' }}>
+                      <span style={{ color: 'var(--text-tertiary)' }}>{row.num}.</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-primary)' }}>
+                        <span style={{ width: 6, height: 6, borderRadius: '50%', background: (PLAYER_THEME[row.first.color] || PLAYER_THEME.indigo).hex }} />
+                        {row.first.notation}
+                      </span>
+                      {row.second ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-primary)' }}>
+                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: (PLAYER_THEME[row.second.color] || PLAYER_THEME.indigo).hex }} />
+                          {row.second.notation}
+                        </span>
+                      ) : <span />}
+                    </div>
+                  ))
+                )}
+              </div>
 
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {/* Finished Match Compact Banner */}
+              {engineState.status === 'finished' && (
+                <div style={{
+                  padding: '0.6rem',
+                  borderRadius: '10px',
+                  background: 'var(--primary-subtle)',
+                  border: '1px solid var(--primary-border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.45rem'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: '800', fontSize: '0.88rem' }}>
+                    <Trophy size={16} color="var(--gold)" />
+                    <span>{winnerSeat?.displayName || winnerSeat?.label || 'Winner'}</span>
+                  </div>
+                  {saveError && <div style={{ fontSize: '0.72rem', color: 'var(--danger)' }}>{saveError}</div>}
+                  <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                     {isPractice && playMode !== 'local' && !resultSaved && (
-                      <Button type="button" variant="primary" size="sm" onClick={handleSavePracticeResult}>
-                        Save Practice Score
+                      <Button type="button" variant="primary" size="sm" onClick={handleSavePracticeResult} style={{ flex: 1 }}>
+                        Save Score
                       </Button>
                     )}
                     {isPractice && (
@@ -915,55 +1037,38 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
                         variant="secondary"
                         size="sm"
                         onClick={() => handleRestartLocal(playMode === 'online' ? 'online' : playMode, turnTimeSec)}
+                        style={{ flex: 1 }}
                       >
-                        <RotateCcw size={14} /> {playMode === 'online' ? 'Back to Lobby' : 'Play Again'}
+                        <RotateCcw size={13} /> {playMode === 'online' ? 'Lobby' : 'Rematch'}
                       </Button>
                     )}
                     {!isPractice && (
-                      <Button type="button" variant="primary" size="sm" onClick={() => navigate(`/leaderboard/${id}`)}>
-                        View Standings
+                      <Button type="button" variant="primary" size="sm" onClick={() => navigate(`/leaderboard/${id}`)} style={{ flex: 1 }}>
+                        Standings
                       </Button>
                     )}
-                    <Button type="button" variant="ghost" size="sm" onClick={() => navigate('/dashboard')}>
-                      <Home size={14} /> Dashboard
-                    </Button>
                   </div>
                 </div>
-              </Card>
-            )}
-          </div>
+              )}
 
-          {/* Side HUD Column */}
-          <Card className="glass-panel" style={{ padding: '1.1rem' }}>
-            <StrategyMatchHUD
-              state={engineState}
-              seats={seats}
-              mySeatIndex={mySeatIndex}
-              nowMs={nowMs}
-              isOnline={playMode === 'online'}
-              disconnectGraceMs={onlineMatch?.disconnectGraceMs || 90000}
-              actionPending={actionPending}
-              onResign={() => setShowResignConfirm(true)}
-              onClaimTimeout={handleClaimTimeout}
-            />
-
-            <div style={{
-              marginTop: '1rem',
-              paddingTop: '0.85rem',
-              borderTop: '1px solid var(--border-subtle)',
-              fontSize: '0.8rem',
-              color: 'var(--text-secondary)',
-              lineHeight: 1.55
-            }}>
-              <div style={{ fontWeight: '700', color: 'var(--text-primary)', marginBottom: '0.3rem' }}>
-                Quick Controls
+              {/* Bottom Player Cards (CROWNLOCK 4P) + Pinned Resign */}
+              <div style={{ marginTop: 'auto' }}>
+                <StrategyMatchHUD
+                  state={engineState}
+                  seats={seats}
+                  mySeatIndex={mySeatIndex}
+                  nowMs={nowMs}
+                  isOnline={playMode === 'online'}
+                  disconnectGraceMs={onlineMatch?.disconnectGraceMs || 90000}
+                  actionPending={actionPending}
+                  showPlayerGrid={variant === 'crownlock'}
+                  onResign={() => setShowResignConfirm(true)}
+                  onClaimTimeout={handleClaimTimeout}
+                />
               </div>
-              <div>• Click any highlighted cell to move your pawn (including jumps).</div>
-              <div>• Drag either wall line directly onto any board groove (or tap a line + tap a groove; press <code>R</code> while dragging to rotate).</div>
-              <div>• Green preview = valid barricade; red preview = blocked or seals off a player&apos;s route.</div>
-            </div>
-          </Card>
-        </div>
+            </>
+          )}
+        />
       )}
 
       <ConfirmModal

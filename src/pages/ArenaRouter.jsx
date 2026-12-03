@@ -500,7 +500,7 @@ const ArenaRouter = () => {
       </div>
 
       {/* Optional Full Screen Toggle for Practice Mode on desktop */}
-      {isPractice && hasStarted && !isMobileDevice && (
+      {isPractice && hasStarted && !isMobileDevice && !['pathlock', 'crownlock'].includes(gameType) && (
         <button
           onClick={togglePracticeFullscreen}
           className="arena-fullscreen-fab"

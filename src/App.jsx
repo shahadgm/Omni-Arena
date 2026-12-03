@@ -78,7 +78,7 @@ const AppContent = ({ theme, toggleTheme }) => {
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <RouteSEO />
       <Navbar theme={theme} toggleTheme={toggleTheme} />
-      <div className="page-wrapper" style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 64px)' }}>
+      <div className={`page-wrapper${isLiveMatch ? ' is-live-match' : ''}`} style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 64px)' }}>
         <main id="main-content" tabIndex={-1} style={{ flex: 1, width: '100%', outline: 'none' }}>
           <ErrorBoundary>
             <Suspense fallback={<PageLoader />}>

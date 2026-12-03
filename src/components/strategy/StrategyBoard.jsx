@@ -50,15 +50,17 @@ const StrategyBoard = ({
   state,
   legalMoves = [],
   canInteract = true,
-  turnHeaderLeft = null,
+  topEdgeStrip = null,
+  bottomEdgeStrip = null,
+  renderSidebar,
   validateBarricadeFn,
   onSelectMove,
   onSelectBarricade,
   onInvalidDrop
 }) => {
-  const [armedDir, setArmedDir] = useState(null); // null | 'H' | 'V' (optional tap-to-place fallback)
+  const [armedDir, setArmedDir] = useState(null); // null | 'H' | 'V'
   const [hoverAnchor, setHoverAnchor] = useState(null); // { row, col, dir }
-  const [dragInfo, setDragInfo] = useState(null); // { dir, clientX, clientY, startX, startY, moved, snapAnchor }
+  const [dragInfo, setDragInfo] = useState(null);
 
   const gridRef = useRef(null);
   const dragRef = useRef(null);
@@ -69,7 +71,6 @@ const StrategyBoard = ({
   const wallsRemaining = activePlayer?.barricadesRemaining ?? 0;
   const canPlaceWallNow = canInteract && state.status === 'active' && activePlayer && !activePlayer.eliminated && wallsRemaining > 0;
 
-  // Reset armed state when turn or active status changes
   useEffect(() => {
     setArmedDir(null);
     setHoverAnchor(null);
@@ -77,7 +78,7 @@ const StrategyBoard = ({
     dragRef.current = null;
   }, [state.currentTurn, state.status]);
 
-  // Keyboard shortcuts: H / V to toggle tap-armed wall lines, R to rotate, Escape to clear
+  // Keyboard shortcuts: H / V arm tap placement, R rotates drag/hover/armed, Escape cancels
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
@@ -101,7 +102,8 @@ const StrategyBoard = ({
           dragRef.current = next;
           setDragInfo(next);
         } else {
-          setArmedDir((prev) => (prev === 'H' ? 'V' : 'H'));
+          setHoverAnchor((prev) => (prev ? { ...prev, dir: prev.dir === 'H' ? 'V' : 'H' } : null));
+          setArmedDir((prev) => (prev ? (prev === 'H' ? 'V' : 'H') : 'V'));
         }
       }
     };
@@ -138,7 +140,6 @@ const StrategyBoard = ({
       setDragInfo(null);
 
       if (!current.moved) {
-        // Quick click/tap on wall line toggles tap-to-place groove targets
         setArmedDir((prev) => (prev === current.dir ? null : current.dir));
         return;
       }
@@ -186,7 +187,7 @@ const StrategyBoard = ({
     return s;
   }, [legalMoves]);
 
-  const activePreviewAnchor = (dragInfo?.moved ? dragInfo.snapAnchor : null) || (armedDir ? hoverAnchor : null);
+  const activePreviewAnchor = (dragInfo?.moved ? dragInfo.snapAnchor : null) || hoverAnchor;
   const previewValidity = useMemo(() => {
     if (!activePreviewAnchor || !canPlaceWallNow || !validateBarricadeFn) return null;
     return validateBarricadeFn(activePreviewAnchor);
@@ -201,7 +202,7 @@ const StrategyBoard = ({
     return parts.join(' ');
   }, [boardSize, groovePx]);
 
-  // Square board cells (pawn moves are ALWAYS clickable on active turn!)
+  // Square board cells
   const cells = [];
   for (let r = 0; r < boardSize; r++) {
     for (let c = 0; c < boardSize; c++) {
@@ -235,7 +236,7 @@ const StrategyBoard = ({
           }}
         >
           {isCrownCell && !occupier && (
-            <Crown size={boardSize >= 11 ? 16 : 20} color="var(--gold)" strokeWidth={2.4} />
+            <Crown size={boardSize >= 11 ? 15 : 19} color="var(--gold)" strokeWidth={2.4} />
           )}
           {occupier && (
             <div
@@ -246,7 +247,7 @@ const StrategyBoard = ({
               }}
               title={occupier.label}
             >
-              {isCrownCell ? <Crown size={14} /> : pawnStyle.short}
+              {isCrownCell ? <Crown size={13} /> : pawnStyle.short}
             </div>
           )}
         </button>
@@ -254,37 +255,84 @@ const StrategyBoard = ({
     }
   }
 
-  // Optional tap-to-place groove overlay when a player taps a wall line or presses H/V
+  // Interactive groove targets strictly inside narrow groove gaps (never overlapping cells)
   const grooveTargets = [];
-  if (canPlaceWallNow && armedDir && !dragInfo?.moved) {
-    for (let row = 0; row <= boardSize - 2; row++) {
-      for (let col = 0; col <= boardSize - 2; col++) {
-        const cand = { row, col, dir: armedDir };
-        const gridRow = armedDir === 'H' ? row * 2 + 2 : `${row * 2 + 1} / span 3`;
-        const gridColumn = armedDir === 'H' ? `${col * 2 + 1} / span 3` : col * 2 + 2;
-
-        grooveTargets.push(
-          <button
-            key={`groove-${armedDir}-${row}-${col}`}
-            type="button"
-            className="strategy-groove-target"
-            aria-label={`Place ${armedDir === 'H' ? 'horizontal' : 'vertical'} barricade at row ${row + 1} column ${col + 1}`}
-            style={{ gridRow, gridColumn }}
-            onMouseEnter={() => setHoverAnchor(cand)}
-            onMouseLeave={() => setHoverAnchor(null)}
-            onFocus={() => setHoverAnchor(cand)}
-            onBlur={() => setHoverAnchor(null)}
-            onClick={() => {
-              if (validateBarricadeFn && !validateBarricadeFn(cand)) {
-                if (onInvalidDrop) onInvalidDrop();
-                return;
-              }
-              if (onSelectBarricade) onSelectBarricade(cand);
-              setHoverAnchor(null);
-              setArmedDir(null);
-            }}
-          />
-        );
+  if (canPlaceWallNow && !dragInfo?.moved) {
+    if (armedDir) {
+      for (let row = 0; row <= boardSize - 2; row++) {
+        for (let col = 0; col <= boardSize - 2; col++) {
+          const cand = { row, col, dir: armedDir };
+          const gridRow = armedDir === 'H' ? row * 2 + 2 : `${row * 2 + 1} / span 3`;
+          const gridColumn = armedDir === 'H' ? `${col * 2 + 1} / span 3` : col * 2 + 2;
+          grooveTargets.push(
+            <button
+              key={`groove-${armedDir}-${row}-${col}`}
+              type="button"
+              className="strategy-groove-target"
+              aria-label={`Place ${armedDir === 'H' ? 'horizontal' : 'vertical'} barricade at row ${row + 1} column ${col + 1}`}
+              style={{ gridRow, gridColumn }}
+              onMouseEnter={() => setHoverAnchor(cand)}
+              onMouseLeave={() => setHoverAnchor(null)}
+              onClick={() => {
+                if (validateBarricadeFn && !validateBarricadeFn(cand)) {
+                  if (onInvalidDrop) onInvalidDrop();
+                  return;
+                }
+                if (onSelectBarricade) onSelectBarricade(cand);
+                setHoverAnchor(null);
+                setArmedDir(null);
+              }}
+            />
+          );
+        }
+      }
+    } else {
+      // Hovering grid seam directly aims H or V wall cleanly without obstructing square clicks
+      for (let row = 0; row <= boardSize - 2; row++) {
+        for (let col = 0; col <= boardSize - 2; col++) {
+          const candH = { row, col, dir: 'H' };
+          grooveTargets.push(
+            <button
+              key={`seam-H-${row}-${col}`}
+              type="button"
+              tabIndex={-1}
+              className="strategy-groove-target"
+              aria-label={`Aim horizontal barricade at row ${row + 1} column ${col + 1}`}
+              style={{ gridRow: row * 2 + 2, gridColumn: col * 2 + 1 }}
+              onMouseEnter={() => setHoverAnchor(candH)}
+              onMouseLeave={() => setHoverAnchor(null)}
+              onClick={() => {
+                if (validateBarricadeFn && !validateBarricadeFn(candH)) {
+                  if (onInvalidDrop) onInvalidDrop();
+                  return;
+                }
+                if (onSelectBarricade) onSelectBarricade(candH);
+                setHoverAnchor(null);
+              }}
+            />
+          );
+          const candV = { row, col, dir: 'V' };
+          grooveTargets.push(
+            <button
+              key={`seam-V-${row}-${col}`}
+              type="button"
+              tabIndex={-1}
+              className="strategy-groove-target"
+              aria-label={`Aim vertical barricade at row ${row + 1} column ${col + 1}`}
+              style={{ gridRow: row * 2 + 1, gridColumn: col * 2 + 2 }}
+              onMouseEnter={() => setHoverAnchor(candV)}
+              onMouseLeave={() => setHoverAnchor(null)}
+              onClick={() => {
+                if (validateBarricadeFn && !validateBarricadeFn(candV)) {
+                  if (onInvalidDrop) onInvalidDrop();
+                  return;
+                }
+                if (onSelectBarricade) onSelectBarricade(candV);
+                setHoverAnchor(null);
+              }}
+            />
+          );
+        }
       }
     }
   }
@@ -314,103 +362,100 @@ const StrategyBoard = ({
     />
   ) : null;
 
-  // Floating ghost wall line while dragging before snapping over board grooves
+  const wallRack = state.status === 'active' ? (
+    <div className="strategy-wall-rack" role="group" aria-label="Draggable barricade wall lines" style={{ justifyContent: 'space-between', width: '100%' }}>
+      <WallCountDots remaining={wallsRemaining} />
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+        <div
+          role="button"
+          tabIndex={canPlaceWallNow ? 0 : -1}
+          aria-disabled={!canPlaceWallNow}
+          aria-pressed={armedDir === 'H'}
+          aria-label="Drag horizontal wall line onto board"
+          title="Drag horizontal wall onto board (or click + click groove / press H)"
+          draggable={false}
+          onPointerDown={(e) => startWallDrag('H', e)}
+          onKeyDown={(e) => {
+            if ((e.key === 'Enter' || e.key === ' ') && canPlaceWallNow) {
+              e.preventDefault();
+              setArmedDir((prev) => (prev === 'H' ? null : 'H'));
+            }
+          }}
+          className={[
+            'strategy-wall-piece',
+            !canPlaceWallNow ? 'is-disabled' : '',
+            armedDir === 'H' ? 'is-armed' : '',
+            dragInfo?.moved && dragInfo?.dir === 'H' ? 'is-dragging' : ''
+          ].filter(Boolean).join(' ')}
+        >
+          <span className="strategy-wall-line-h" aria-hidden="true" />
+        </div>
+
+        <div
+          role="button"
+          tabIndex={canPlaceWallNow ? 0 : -1}
+          aria-disabled={!canPlaceWallNow}
+          aria-pressed={armedDir === 'V'}
+          aria-label="Drag vertical wall line onto board"
+          title="Drag vertical wall onto board (or click + click groove / press V)"
+          draggable={false}
+          onPointerDown={(e) => startWallDrag('V', e)}
+          onKeyDown={(e) => {
+            if ((e.key === 'Enter' || e.key === ' ') && canPlaceWallNow) {
+              e.preventDefault();
+              setArmedDir((prev) => (prev === 'V' ? null : 'V'));
+            }
+          }}
+          className={[
+            'strategy-wall-piece',
+            !canPlaceWallNow ? 'is-disabled' : '',
+            armedDir === 'V' ? 'is-armed' : '',
+            dragInfo?.moved && dragInfo?.dir === 'V' ? 'is-dragging' : ''
+          ].filter(Boolean).join(' ')}
+        >
+          <span className="strategy-wall-line-v" aria-hidden="true" />
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   const showFloatingGhost = Boolean(dragInfo?.moved && !dragInfo?.snapAnchor);
   const ghostWidth = dragInfo?.dir === 'H' ? 68 : 10;
   const ghostHeight = dragInfo?.dir === 'H' ? 10 : 68;
+  const hasEdgeStrips = Boolean(topEdgeStrip || bottomEdgeStrip);
 
   return (
-    <div>
-      {/* Turn Indicator + Draggable Wall Lines Bar */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '0.65rem',
-        marginBottom: '0.75rem',
-        padding: '0.65rem 0.85rem',
-        borderRadius: '12px',
-        background: 'var(--surface)',
-        border: '1px solid var(--border-subtle)'
-      }}>
-        {turnHeaderLeft}
+    <div className="strategy-arena-grid">
+      {/* Center/Left Stage: Edge Bars + Square Board */}
+      <div className="strategy-board-stage">
+        {topEdgeStrip}
 
-        {state.status === 'active' && (
-          <div className="strategy-wall-rack" role="group" aria-label="Draggable barricade wall lines">
-            <WallCountDots remaining={wallsRemaining} />
-
-            <div
-              role="button"
-              tabIndex={canPlaceWallNow ? 0 : -1}
-              aria-disabled={!canPlaceWallNow}
-              aria-pressed={armedDir === 'H'}
-              aria-label="Drag horizontal wall line onto board"
-              title="Drag horizontal wall onto board (or click + click groove / press H)"
-              draggable={false}
-              onPointerDown={(e) => startWallDrag('H', e)}
-              onKeyDown={(e) => {
-                if ((e.key === 'Enter' || e.key === ' ') && canPlaceWallNow) {
-                  e.preventDefault();
-                  setArmedDir((prev) => (prev === 'H' ? null : 'H'));
-                }
-              }}
-              className={[
-                'strategy-wall-piece',
-                !canPlaceWallNow ? 'is-disabled' : '',
-                armedDir === 'H' ? 'is-armed' : '',
-                dragInfo?.moved && dragInfo?.dir === 'H' ? 'is-dragging' : ''
-              ].filter(Boolean).join(' ')}
-            >
-              <span className="strategy-wall-line-h" aria-hidden="true" />
-            </div>
-
-            <div
-              role="button"
-              tabIndex={canPlaceWallNow ? 0 : -1}
-              aria-disabled={!canPlaceWallNow}
-              aria-pressed={armedDir === 'V'}
-              aria-label="Drag vertical wall line onto board"
-              title="Drag vertical wall onto board (or click + click groove / press V)"
-              draggable={false}
-              onPointerDown={(e) => startWallDrag('V', e)}
-              onKeyDown={(e) => {
-                if ((e.key === 'Enter' || e.key === ' ') && canPlaceWallNow) {
-                  e.preventDefault();
-                  setArmedDir((prev) => (prev === 'V' ? null : 'V'));
-                }
-              }}
-              className={[
-                'strategy-wall-piece',
-                !canPlaceWallNow ? 'is-disabled' : '',
-                armedDir === 'V' ? 'is-armed' : '',
-                dragInfo?.moved && dragInfo?.dir === 'V' ? 'is-dragging' : ''
-              ].filter(Boolean).join(' ')}
-            >
-              <span className="strategy-wall-line-v" aria-hidden="true" />
-            </div>
+        <div className={`strategy-board-frame${!hasEdgeStrips ? ' is-compact-height' : ''}`}>
+          <div
+            ref={gridRef}
+            className="strategy-board-grid"
+            role="grid"
+            aria-label={`${state.variant === 'crownlock' ? 'CROWNLOCK 11 by 11' : 'PATHLOCK 9 by 9'} game board`}
+            style={{
+              gridTemplateColumns: templateTracks,
+              gridTemplateRows: templateTracks
+            }}
+          >
+            {cells}
+            {placedWalls}
+            {previewBar}
+            {grooveTargets}
           </div>
-        )}
+        </div>
+
+        {bottomEdgeStrip}
       </div>
 
-      {/* Board Frame */}
-      <div className="strategy-board-frame">
-        <div
-          ref={gridRef}
-          className="strategy-board-grid"
-          role="grid"
-          aria-label={`${state.variant === 'crownlock' ? 'CROWNLOCK 11 by 11' : 'PATHLOCK 9 by 9'} game board`}
-          style={{
-            gridTemplateColumns: templateTracks,
-            gridTemplateRows: templateTracks
-          }}
-        >
-          {cells}
-          {placedWalls}
-          {previewBar}
-          {grooveTargets}
-        </div>
-      </div>
+      {/* Right Control Panel */}
+      <aside className="strategy-sidebar">
+        {renderSidebar ? renderSidebar({ wallRack }) : wallRack}
+      </aside>
 
       {showFloatingGhost && (
         <div

@@ -426,6 +426,11 @@ h1, h2, h3, h4, h5, h6 {
   justify-content: center;
 }
 
+.page-wrapper.is-live-match {
+  padding: 0;
+  justify-content: flex-start;
+}
+
 /* Animation Utilities */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(6px); }
@@ -528,6 +533,9 @@ h1, h2, h3, h4, h5, h6 {
   }
   .page-wrapper {
     padding: 1.5rem 0;
+  }
+  .page-wrapper.is-live-match {
+    padding: 0.25rem 0;
   }
 }
 
@@ -1424,23 +1432,87 @@ h1, h2, h3, h4, h5, h6 {
 
 .strategy-arena-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(290px, 340px);
-  gap: 1.5rem;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 1rem;
+  align-items: stretch;
+  height: calc(100dvh - 84px);
+  max-height: calc(100dvh - 84px);
+}
+
+.strategy-board-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 0;
+  min-height: 0;
 }
 
 .strategy-board-frame {
-  width: 100%;
-  max-width: 560px;
+  width: min(100%, calc(100dvh - 156px), 620px);
   aspect-ratio: 1 / 1;
   margin: 0 auto;
-  padding: 0.75rem;
+  padding: 0.5rem;
   border-radius: var(--radius-xl);
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
+}
+
+.strategy-board-frame.is-compact-height {
+  width: min(100%, calc(100dvh - 94px), 640px);
+}
+
+.strategy-edge-bar {
+  width: min(100%, calc(100dvh - 156px), 620px);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  min-height: 32px;
+}
+
+.strategy-edge-bar.is-active-turn {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.strategy-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.strategy-moves-box {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+}
+
+.strategy-hud-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
 }
 
 .strategy-board-grid {
@@ -1655,13 +1727,13 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .strategy-player-card {
-  padding: 0.85rem 1rem;
-  border-radius: var(--radius-lg);
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.3rem;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -1677,12 +1749,30 @@ h1, h2, h3, h4, h5, h6 {
 @media (max-width: 940px) {
   .strategy-arena-grid {
     grid-template-columns: 1fr;
-    gap: 1.15rem;
+    gap: 0.5rem;
+    height: auto;
+    max-height: none;
   }
 
-  .strategy-board-frame {
-    max-width: min(500px, 100%);
-    padding: 0.5rem;
+  .strategy-board-frame,
+  .strategy-board-frame.is-compact-height {
+    width: min(100%, calc(100dvh - 280px), 420px);
+    padding: 0.35rem;
+  }
+
+  .strategy-edge-bar {
+    width: min(100%, calc(100dvh - 280px), 420px);
+    padding: 0.25rem 0.5rem;
+  }
+
+  .strategy-sidebar {
+    padding: 0.55rem;
+    gap: 0.45rem;
+    overflow: visible;
+  }
+
+  .strategy-moves-box {
+    display: none;
   }
 
   .arena-fullscreen-fab {
@@ -1691,8 +1781,14 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 @media (max-width: 480px) {
-  .strategy-board-frame {
-    padding: 0.35rem;
+  .strategy-board-frame,
+  .strategy-board-frame.is-compact-height {
+    width: min(100%, calc(100dvh - 265px), 344px);
+    padding: 0.28rem;
+  }
+
+  .strategy-edge-bar {
+    width: min(100%, calc(100dvh - 265px), 344px);
   }
 
   .strategy-pawn {
