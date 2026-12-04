@@ -479,7 +479,7 @@ const StudentDashboard = () => {
                   <Card key={t.id} hoverEffect={true} style={{ display: 'flex', flexDirection: 'column', padding: '1.35rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <span className={getBadgeClass(t.gameType || 'typing')}>
-                        {(t.gameType || 'typing').toUpperCase()}
+                        {t.typingMode === 'blind' ? 'BLIND TYPING' : (t.gameType || 'typing').toUpperCase()}
                       </span>
                       <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
                         {alreadyAttempted && (

@@ -8,11 +8,12 @@ import { SkeletonBlock, SkeletonCardGrid, SkeletonRows } from '../../components/
 import { toast } from '../../components/ui/Toast';
 import { ConfirmModal } from '../../components/ui/Modal';
 import { dbService, authService } from '../../services/db';
+import BlindPassagePrintModal from '../../components/admin/BlindPassagePrintModal';
 import { 
   Plus, Users, Calendar, Keyboard, Edit, Trash2, 
   RotateCcw, Lock, Search, Copy, Check, Eye, EyeOff, Filter,
   MessageSquare, Star, Bug, Lightbulb, Ban, UserCheck, Clock, Shield,
-  Trophy, Link2, ArrowLeft, ArrowRight, MoreVertical, Radio, CheckCircle2, Globe, X
+  Trophy, Link2, ArrowLeft, ArrowRight, MoreVertical, Radio, CheckCircle2, Globe, X, Printer
 } from 'lucide-react';
 
 const AdminDashboard = () => {
@@ -35,6 +36,7 @@ const AdminDashboard = () => {
   const [copiedId, setCopiedId] = useState(null);
   const [copiedLinkId, setCopiedLinkId] = useState(null);
   const [actionMenuState, setActionMenuState] = useState(null); // { id, tournament, top, right } | null
+  const [printPassageTournament, setPrintPassageTournament] = useState(null);
   const [activeTab, setActiveTab] = useState('tournaments'); // 'tournaments' | 'users' | 'feedback' | 'practice'
 
   // Feedback State
@@ -566,8 +568,9 @@ const AdminDashboard = () => {
     return 'badge-disc badge-disc-typing';
   };
 
-  const getFormatLabel = (gt = 'typing') => {
+  const getFormatLabel = (gt = 'typing', tObj = null) => {
     const norm = gt.toLowerCase();
+    if (norm === 'typing' && tObj?.typingMode === 'blind') return 'BLIND TYPING';
     if (norm === 'logic-puzzle') return 'LOGIC PUZZLE';
     if (norm === 'pathlock') return 'PATHLOCK 2P';
     if (norm === 'crownlock') return 'CROWNLOCK 4P';
@@ -1233,7 +1236,7 @@ const AdminDashboard = () => {
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', fontSize: '0.76rem', color: 'var(--text-tertiary)' }}>
                               <span className={getBadgeClass(gType)}>
-                                {getFormatLabel(gType)}
+                                {getFormatLabel(gType, t)}
                               </span>
                               <span>Host: <strong style={{ color: 'var(--text-secondary)' }}>{t.creatorName || t.createdBy || 'Organizer'}</strong></span>
                               <span aria-hidden="true">•</span>
@@ -1402,7 +1405,7 @@ const AdminDashboard = () => {
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap', fontSize: '0.74rem', color: 'var(--text-tertiary)' }}>
                             <span className={getBadgeClass(gType)}>
-                              {getFormatLabel(gType)}
+                              {getFormatLabel(gType, t)}
                             </span>
                             <span>Host: <strong style={{ color: 'var(--text-secondary)' }}>{t.creatorName || t.createdBy || 'Organizer'}</strong></span>
                             <span>•</span>
@@ -1511,6 +1514,23 @@ const AdminDashboard = () => {
               className="admin-action-menu"
               style={{ top: `${actionMenuState.top}px`, right: `${actionMenuState.right}px` }}
             >
+              {actionMenuState.tournament.typingMode === 'blind' && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="admin-action-menuitem"
+                  title="Preview or print official Blind Typing exam passage"
+                  onClick={() => {
+                    const target = actionMenuState.tournament;
+                    setActionMenuState(null);
+                    setPrintPassageTournament(target);
+                  }}
+                  onKeyDown={handleActionMenuKeyDown}
+                >
+                  <Printer size={14} />
+                  <span>Print passage</span>
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -2486,6 +2506,17 @@ const AdminDashboard = () => {
           cancelText={genericConfirm.cancelText}
           variant={genericConfirm.variant}
           icon={genericConfirm.icon}
+        />
+      )}
+
+      {printPassageTournament && (
+        <BlindPassagePrintModal
+          isOpen={true}
+          onClose={() => setPrintPassageTournament(null)}
+          tournamentName={printPassageTournament.name}
+          language={printPassageTournament.type || 'English'}
+          timeLimit={printPassageTournament.timeLimit || 0}
+          passage={printPassageTournament.blindPassage || ''}
         />
       )}
     </div>

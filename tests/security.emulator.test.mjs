@@ -986,8 +986,217 @@ async function runTests() {
 
     console.log('[PASS] 9. Strategy games (PATHLOCK 2P & CROWNLOCK 4P rules, multiplayer sync/rejoin/timeout, & strict tournament scoring security) verified.');
 
+    // ---------------------------------------------------------
+    // 10. BLIND TYPING EXAMINATION SECURITY, SECRECY & STANDINGS ISOLATION
+    // ---------------------------------------------------------
+    const futureStart = new Date(Date.now() + 600000).toISOString();
+    const futureEnd = new Date(Date.now() + 3600000).toISOString();
+    const secretPassageText = 'Confidential passage line one: accuracy beats haste.\n\nSecond paragraph; verify punctuation & spacing!';
+
+    // 1 & 2. Organizer creates Blind Typing tournament with protected reference passage
+    const blindTourney = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+      tournament: {
+        name: 'National Blind Typing Exam 2026',
+        gameType: 'typing',
+        typingMode: 'blind',
+        type: 'English',
+        blindPassage: secretPassageText,
+        timeLimit: 2,
+        startTime: futureStart,
+        endTime: futureEnd
+      }
+    });
+    assert.equal(blindTourney.typingMode, 'blind');
+    assert.equal(blindTourney.hideLeaderboard, true);
+    assert.equal(blindTourney.resultsReleased, false);
+
+    // Public tournaments doc MUST NOT expose blindPassage
+    const pubBlindSnap = await getDoc(doc(anonClient.db, 'tournaments', blindTourney.id));
+    assert.equal(pubBlindSnap.exists(), true);
+    assert.equal(pubBlindSnap.data().blindPassage, undefined, 'Public tournament doc must never include blindPassage');
+    assert.equal(pubBlindSnap.data().customText, undefined);
+
+    // Contestants CANNOT read tournamentSecrets
+    await expectPermissionDenied(
+      getDoc(doc(studentClient.db, 'tournamentSecrets', blindTourney.id)),
+      'student reading blind passage secret'
+    );
+
+    // 3. Organizer edits passage before start, retrieves via adminGetTournament
+    const updatedPassageText = 'Updated exam sheet: Type every comma, semicolon; and newline!\n\nFinal line here.';
+    await callRpc(rpcUrl, adminClient, 'adminUpdateTournament', {
+      tournamentId: blindTourney.id,
+      updates: { blindPassage: updatedPassageText }
+    });
+    const adminFetchedBlind = await callRpc(rpcUrl, adminClient, 'adminGetTournament', {
+      tournamentId: blindTourney.id
+    });
+    assert.equal(adminFetchedBlind.blindPassage, updatedPassageText, 'Admin retrieves exact updated passage for printing');
+
+    // Move startTime into past -> passage becomes LOCKED
+    await adminDb.collection('tournaments').doc(blindTourney.id).update({
+      startTime: new Date(Date.now() - 60000).toISOString()
+    });
+    await assert.rejects(
+      callRpc(rpcUrl, adminClient, 'adminUpdateTournament', {
+        tournamentId: blindTourney.id,
+        updates: { blindPassage: 'Tampered after start!' }
+      }),
+      (err) => err?.statusCode === 412,
+      'Passage modification after tournament start must be rejected (412)'
+    );
+
+    // 4, 5 & 6. Contestant joins & starts attempt -> response MUST NOT contain passage
+    const startBlind = await callRpc(rpcUrl, studentClient, 'startTournamentAttempt', {
+      competitionId: blindTourney.id
+    });
+    assert.ok(startBlind.attemptId, 'Start response includes attemptId');
+    assert.equal(startBlind.competitionId, blindTourney.id);
+    assert.equal(startBlind.timeLimitMinutes, 2);
+    assert.equal(startBlind.canSubmit, true);
+    assert.equal(startBlind.blindPassage, undefined, 'Attempt start response must never contain blindPassage');
+    assert.ok(!JSON.stringify(startBlind).includes('Updated exam sheet'), 'No passage text leaked in start response');
+
+    // Re-starting attempt while active is rejected (409)
+    await assert.rejects(
+      callRpc(rpcUrl, studentClient, 'startTournamentAttempt', { competitionId: blindTourney.id }),
+      (err) => err?.statusCode === 409,
+      'Multiple active Blind Typing attempts blocked (409)'
+    );
+
+    // Log advisory attempt event
+    await callRpc(rpcUrl, studentClient, 'logBlindTypingEvent', {
+      competitionId: blindTourney.id,
+      attemptId: startBlind.attemptId,
+      eventType: 'paste_blocked'
+    });
+
+    // 14. Student 2 cannot submit Student 1's attemptId
+    await callRpc(rpcUrl, student2Client, 'startTournamentAttempt', { competitionId: blindTourney.id });
+    await assert.rejects(
+      callRpc(rpcUrl, student2Client, 'submitBlindTyping', {
+        competitionId: blindTourney.id,
+        attemptId: startBlind.attemptId,
+        typedText: updatedPassageText
+      }),
+      (err) => err?.statusCode === 403,
+      'Submitting another contestant attemptId must fail (403)'
+    );
+
+    // 7, 8 & 9. Student 1 submits typed text (missing one 'm' in 'comma' -> 1 deletion) + forged score attempt rejected
+    await adminDb.collection('tournamentAttempts').doc(`${blindTourney.id}_${studentClient.auth.currentUser.uid}`).update({
+      startedAtMs: Date.now() - 25000
+    });
+    const blindTyped = 'Updated exam sheet: Type every coma, semicolon; and newline!\n\nFinal line here.';
+    const blindRes = await callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
+      competitionId: blindTourney.id,
+      submission: {
+        attemptId: startBlind.attemptId,
+        typedText: blindTyped,
+        wpm: 250,
+        accuracy: 100,
+        score: 99999
+      }
+    });
+    assert.equal(blindRes.ok, true);
+    assert.equal(blindRes.submitted, true);
+    assert.equal(blindRes.blindTyping, true);
+    assert.equal(blindRes.message, 'Your submission has been recorded successfully.');
+    assert.equal(blindRes.wpm, undefined, 'Contestant submit response must hide WPM');
+    assert.equal(blindRes.netWpm, undefined, 'Contestant submit response must hide Net WPM');
+    assert.equal(blindRes.accuracy, undefined, 'Contestant submit response must hide accuracy');
+    assert.equal(blindRes.score, undefined, 'Contestant submit response must hide score');
+    assert.ok(!JSON.stringify(blindRes).includes('Updated exam sheet'), 'Submit response must not leak reference passage');
+
+    // 15. Duplicate submission rejected (409)
+    await assert.rejects(
+      callRpc(rpcUrl, studentClient, 'submitBlindTyping', {
+        competitionId: blindTourney.id,
+        attemptId: startBlind.attemptId,
+        typedText: updatedPassageText
+      }),
+      (err) => err?.statusCode === 409,
+      'Duplicate Blind Typing submission rejected (409)'
+    );
+
+    // 15b. Expired attempt submission rejected (412)
+    await adminDb.collection('tournamentAttempts').doc(`${blindTourney.id}_${student2Client.auth.currentUser.uid}`).update({
+      startedAtMs: Date.now() - (5 * 60 * 1000) // 5 min elapsed > 2 min limit + 15s grace
+    });
+    const s2AttemptDoc = (await adminDb.collection('tournamentAttempts').doc(`${blindTourney.id}_${student2Client.auth.currentUser.uid}`).get()).data();
+    await assert.rejects(
+      callRpc(rpcUrl, student2Client, 'submitBlindTyping', {
+        competitionId: blindTourney.id,
+        attemptId: s2AttemptDoc.attemptId,
+        typedText: updatedPassageText
+      }),
+      (err) => err?.statusCode === 412,
+      'Expired Blind Typing attempt rejected (412)'
+    );
+
+    // 11 & 12. Result leakage & contestant privilege checks
+    await expectPermissionDenied(
+      getDoc(doc(studentClient.db, 'blindTypingResults', `${blindTourney.id}_student_one`)),
+      'contestant reading own unreleased blindTypingResults directly denied'
+    );
+    await expectPermissionDenied(
+      getDocs(query(collection(studentClient.db, 'blindTypingResults'), where('competitionId', '==', blindTourney.id))),
+      'contestant querying blindTypingResults collection denied'
+    );
+    const leakedLb = await adminDb.collection('leaderboardEntries').where('competitionId', '==', blindTourney.id).get();
+    assert.equal(leakedLb.empty, true, 'Blind Typing must never write entries to public leaderboardEntries');
+    const leakedRes = await adminDb.collection('results').where('competitionId', '==', blindTourney.id).get();
+    assert.equal(leakedRes.empty, true, 'Blind Typing must never write scores to public/student results collection');
+
+    await assert.rejects(
+      callRpc(rpcUrl, studentClient, 'adminGetBlindTypingResults', { competitionId: blindTourney.id }),
+      (err) => err?.statusCode === 403,
+      'Normal contestant blocked from organizer Blind Typing standings RPC (403)'
+    );
+    await assert.rejects(
+      callRpc(rpcUrl, studentClient, 'adminToggleBlindResultsRelease', { competitionId: blindTourney.id, released: true }),
+      (err) => err?.statusCode === 403,
+      'Normal contestant blocked from toggling Blind Typing result release (403)'
+    );
+
+    // 10 & 13. Organizer views private standings & verifies forged metrics ignored, exact alignment metrics stored
+    const orgStandings = await callRpc(rpcUrl, adminClient, 'adminGetBlindTypingResults', {
+      competitionId: blindTourney.id
+    });
+    assert.equal(orgStandings.referencePassage, updatedPassageText);
+    assert.equal(orgStandings.results.length, 1);
+    const row = orgStandings.results[0];
+    assert.equal(row.deletions, 1);
+    assert.equal(row.totalErrors, 1);
+    assert.ok(row.netWpm < 250, 'Forged WPM ignored in favor of authoritative server scoring');
+    assert.ok(row.events.some((e) => e.type === 'paste_blocked'), 'Attempt audit event preserved for organizer inspection');
+
+    // Optional release: contestant can ONLY read own released row via released filter, NEVER student2 or unreleased
+    await callRpc(rpcUrl, adminClient, 'adminToggleBlindResultsRelease', {
+      competitionId: blindTourney.id,
+      released: true
+    });
+    const ownReleasedSnap = await getDocs(
+      query(
+        collection(studentClient.db, 'blindTypingResults'),
+        where('uid', '==', studentClient.auth.currentUser.uid),
+        where('resultsReleased', '==', true)
+      )
+    );
+    assert.equal(ownReleasedSnap.size, 1, 'Released own Blind Typing row readable by owner');
+    await expectPermissionDenied(
+      getDoc(doc(student2Client.db, 'blindTypingResults', `${blindTourney.id}_student_one`)),
+      'cross-user blindTypingResults read denied even after release'
+    );
+
+    // 16. Existing Standard Typing tournament remains unaffected
+    const stdSnap = await adminDb.collection('leaderboardEntries').where('competitionId', '==', typingTourney.id).get();
+    assert.equal(stdSnap.empty, false, 'Standard typing tournaments still publish normally to leaderboardEntries');
+
+    console.log('[PASS] 10. Blind Typing secrecy, server alignment scoring, private standings, and anti-leakage verified.');
+
     await signOut(anonClient.auth).catch(() => {});
-    console.log('\nALL EMULATOR SECURITY TESTS PASSED (9/9 SUITES).');
+    console.log('\nALL EMULATOR SECURITY TESTS PASSED (10/10 SUITES).');
   } finally {
     rpcServer.close();
     await Promise.all([

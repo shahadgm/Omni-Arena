@@ -2,7 +2,7 @@ import React from 'react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
-import { Plus, Trash2, Globe, BookOpen, MapPin, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Plus, Trash2, Globe, BookOpen, MapPin, AlertCircle, CheckCircle2, EyeOff, Printer, Lock } from 'lucide-react';
 
 const validateJsonGrid = (rawText) => {
   if (!rawText || !rawText.trim()) return { valid: true, empty: true };
@@ -38,6 +38,12 @@ const TournamentFormatConfig = ({
   // Typing props
   type,
   setType,
+  typingMode = 'standard',
+  setTypingMode,
+  blindPassage = '',
+  setBlindPassage,
+  isPassageLocked = false,
+  onOpenBlindPrintPreview,
   useCustomText,
   setUseCustomText,
   customSections,
@@ -83,39 +89,197 @@ const TournamentFormatConfig = ({
   setTurnTimeSec
 }) => {
   if (gameType === 'typing') {
+    const normBlind = String(blindPassage || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const blindChars = Array.from(normBlind).length;
+    const blindWords = normBlind.trim() ? normBlind.trim().split(/\s+/).length : 0;
+    const blindLines = normBlind ? normBlind.split('\n').length : 0;
+    const isBlindRtl = type === 'Arabic' || type === 'Urdu';
+    const blindDir = isBlindRtl ? 'rtl' : (type === 'Multilingual' || type === 'Bilingual' || type === 'Trilingual' ? 'auto' : 'ltr');
+
     return (
       <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
           <div>
-            <h2 className="section-heading">Speed Typing Configuration</h2>
+            <h2 className="section-heading">Typing Competition Configuration</h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
-              Choose auto-generated multilingual passages or author consecutive custom text sections.
+              Select Standard on-screen typing or Blind Typing with a secret server passage and printed exam sheet.
             </p>
           </div>
-          <label style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.55rem',
-            padding: '0.5rem 0.85rem',
-            borderRadius: '8px',
-            background: 'var(--surface-2)',
-            border: '1px solid var(--border)',
-            cursor: 'pointer',
-            fontWeight: '600',
-            fontSize: '0.88rem'
-          }}>
-            <input
-              type="checkbox"
-              id="customText"
-              checked={useCustomText}
-              onChange={(e) => setUseCustomText(e.target.checked)}
-              style={{ width: '1.05rem', height: '1.05rem', accentColor: 'var(--primary)', cursor: 'pointer' }}
-            />
-            <span>Use Custom Text</span>
-          </label>
+          {typingMode === 'standard' && (
+            <label style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.55rem',
+              padding: '0.5rem 0.85rem',
+              borderRadius: '8px',
+              background: 'var(--surface-2)',
+              border: '1px solid var(--border)',
+              cursor: 'pointer',
+              fontWeight: '600',
+              fontSize: '0.88rem'
+            }}>
+              <input
+                type="checkbox"
+                id="customText"
+                checked={useCustomText}
+                onChange={(e) => setUseCustomText(e.target.checked)}
+                style={{ width: '1.05rem', height: '1.05rem', accentColor: 'var(--primary)', cursor: 'pointer' }}
+              />
+              <span>Use Custom Text</span>
+            </label>
+          )}
         </div>
 
-        {!useCustomText ? (
+        {/* Competition Mode Selector */}
+        {typeof setTypingMode === 'function' && (
+          <div style={{ marginTop: '1rem', marginBottom: '1.25rem' }}>
+            <label style={{ fontSize: '0.875rem', fontWeight: '700', color: 'var(--text-primary)', display: 'block', marginBottom: '0.55rem' }}>
+              Competition Mode
+            </label>
+            <div role="radiogroup" aria-label="Typing Competition Mode" className="responsive-2col">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={typingMode === 'standard'}
+                disabled={isPassageLocked}
+                onClick={() => setTypingMode('standard')}
+                className={`wizard-format-card${typingMode === 'standard' ? ' is-selected' : ''}`}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: typingMode === 'standard' ? 'var(--primary-text)' : 'var(--text-secondary)' }}>
+                  <BookOpen size={17} />
+                  <strong>Standard Typing</strong>
+                </div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                  Contestants see the passage on screen with live WPM, accuracy feedback, and public standings.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={typingMode === 'blind'}
+                disabled={isPassageLocked}
+                onClick={() => setTypingMode('blind')}
+                className={`wizard-format-card${typingMode === 'blind' ? ' is-selected' : ''}`}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: typingMode === 'blind' ? 'var(--primary-text)' : 'var(--text-secondary)' }}>
+                  <EyeOff size={17} />
+                  <strong>Blind Typing (Printed Passage)</strong>
+                </div>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
+                  Contestants type from paper in silence. Reference passage stays strictly server-side with private organizer grading.
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {typingMode === 'blind' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+            <div style={{
+              padding: '0.8rem 1rem',
+              borderRadius: '10px',
+              background: 'color-mix(in srgb, var(--primary) 10%, var(--surface-2))',
+              border: '1px solid color-mix(in srgb, var(--primary) 30%, var(--border))',
+              fontSize: '0.84rem',
+              color: 'var(--text-secondary)',
+              lineHeight: 1.5
+            }}>
+              <strong style={{ color: 'var(--text-primary)' }}>Secret Reference Protection:</strong> The passage below is stored in encrypted organizer secrets and never transmitted to contestant browsers. Print exact copies for exam invigilators.
+            </div>
+
+            {isPassageLocked && (
+              <div style={{
+                padding: '0.8rem 1rem',
+                borderRadius: '10px',
+                background: 'var(--warning-bg)',
+                border: '1px solid var(--warning-border)',
+                color: 'var(--warning)',
+                fontSize: '0.84rem',
+                fontWeight: '600',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem'
+              }}>
+                <Lock size={16} style={{ flexShrink: 0 }} />
+                <span>Passage editing is locked because this examination has already started. Organizers can still preview and reprint the official sheet below.</span>
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', alignItems: 'end' }}>
+              <div>
+                <label htmlFor="blind-language-select" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.35rem' }}>
+                  Passage Language / Script
+                </label>
+                <select
+                  id="blind-language-select"
+                  className="select-ui"
+                  value={type}
+                  disabled={isPassageLocked}
+                  onChange={(e) => setType(e.target.value)}
+                >
+                  <option value="English">English (LTR)</option>
+                  <option value="Arabic">Arabic (RTL)</option>
+                  <option value="Urdu">Urdu (RTL)</option>
+                  <option value="Multilingual">Multilingual / Mixed (Auto Direction)</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.55rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => onOpenBlindPrintPreview?.()}
+                  disabled={!blindPassage.trim()}
+                >
+                  <Printer size={15} /> Preview &amp; Print Passage Sheet
+                </Button>
+              </div>
+            </div>
+
+            {fieldErrors.blindPassage && (
+              <div className="wizard-field-error" role="alert">
+                <AlertCircle size={14} /> {fieldErrors.blindPassage}
+              </div>
+            )}
+
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.4rem' }}>
+                <label htmlFor="blind-passage-textarea" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                  Official Reference Passage <span style={{ color: 'var(--danger)' }}>*</span>
+                </label>
+                <span className="font-mono-numbers" style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
+                  {blindWords} words · {blindChars} chars · {blindLines} lines
+                </span>
+              </div>
+              <textarea
+                id="blind-passage-textarea"
+                className="textarea-ui"
+                rows={10}
+                dir={blindDir}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+                readOnly={isPassageLocked}
+                value={blindPassage}
+                onChange={(e) => {
+                  if (!isPassageLocked && typeof setBlindPassage === 'function') {
+                    setBlindPassage(e.target.value);
+                  }
+                }}
+                placeholder="Paste or type the exact examination passage here. Paragraphs, punctuation, spaces, and line breaks are preserved verbatim..."
+                style={{
+                  fontFamily: isBlindRtl ? 'Arial, sans-serif' : 'var(--font-mono)',
+                  fontSize: isBlindRtl ? '1.05rem' : '0.92rem',
+                  lineHeight: 1.7,
+                  whiteSpace: 'pre-wrap',
+                  opacity: isPassageLocked ? 0.82 : 1,
+                  borderColor: fieldErrors.blindPassage ? 'var(--danger)' : undefined
+                }}
+              />
+            </div>
+          </div>
+        ) : !useCustomText ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             <label htmlFor="typing-language-select" style={{ fontSize: '0.875rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
               Competition Language Track <span style={{ color: 'var(--danger)' }}>*</span>

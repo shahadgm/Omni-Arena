@@ -7,6 +7,7 @@ import { ConfirmModal } from '../components/ui/Modal';
 import { SkeletonCardGrid, SkeletonRows } from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import { dbService, authService } from '../services/db';
+import BlindTypingStandings from '../components/admin/BlindTypingStandings';
 import { 
   Trophy, ArrowLeft, RotateCcw, Search, Award, Eye, EyeOff, Lock, Crown,
   ChevronDown, ChevronUp, Users, Calendar, Keyboard, MapPin, Grid, HelpCircle, Sparkles, Filter, Shield
@@ -205,6 +206,11 @@ const LeaderboardPage = () => {
           setTitle(t.name);
           detectedGameType = t.gameType || 'typing';
           setGameType(detectedGameType);
+          if (detectedGameType === 'typing' && t.typingMode === 'blind') {
+            setLeaderboard([]);
+            setLoading(false);
+            return;
+          }
         } else {
           setNotFound(true);
           setLoading(false);
@@ -226,7 +232,7 @@ const LeaderboardPage = () => {
   const isStrategy = gameType === 'pathlock' || gameType === 'crownlock';
   const isCrossword = gameType === 'crossword';
   const isQuiz = gameType === 'quiz';
-  const isMap = gameType === 'map';
+  const isBlindTourney = tournament?.typingMode === 'blind' && !id.startsWith('practice-');
 
   const handleGrantMarks = (entryId, questionIndex) => {
     if (!isManager) return;
@@ -459,7 +465,7 @@ const LeaderboardPage = () => {
                 <Card key={t.id} hoverEffect={true} style={{ display: 'flex', flexDirection: 'column', padding: '1.25rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                     <span className={getBadgeClass(t.gameType || 'typing')}>
-                      {(t.gameType || 'typing').toUpperCase()}
+                      {t.typingMode === 'blind' ? 'BLIND TYPING' : (t.gameType || 'typing').toUpperCase()}
                     </span>
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}>
                       #{t.id.slice(0, 8)}
@@ -544,7 +550,7 @@ const LeaderboardPage = () => {
   }
 
   return (
-    <div className="container" style={{ maxWidth: '980px', paddingBottom: '4rem', paddingTop: '1rem' }}>
+    <div className="container" style={{ maxWidth: isBlindTourney && isManager ? '1140px' : '980px', paddingBottom: '4rem', paddingTop: '1rem' }}>
       
       {/* Header Bar */}
       <div style={{ marginBottom: '1.75rem' }}>
@@ -561,7 +567,9 @@ const LeaderboardPage = () => {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.25rem 0.65rem', borderRadius: '6px', background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: '0.75rem', fontWeight: '700', color: 'var(--primary-text)', marginBottom: '0.4rem', letterSpacing: '0.04em' }}>
-              {(gameType || 'competition').toUpperCase()} • {isHidden ? 'RESULTS HIDDEN' : `${leaderboard.length} CANDIDATES`}
+              {tournament?.typingMode === 'blind'
+                ? 'BLIND TYPING • ORGANIZER PRIVATE'
+                : `${(gameType || 'competition').toUpperCase()} • ${isHidden ? 'RESULTS HIDDEN' : `${leaderboard.length} CANDIDATES`}`}
             </div>
             <h1 style={{ fontSize: '1.85rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.65rem', color: 'var(--text-primary)', margin: 0 }}>
               <Trophy size={28} color="var(--primary)" /> {title || 'Tournament Standings'}
@@ -592,8 +600,30 @@ const LeaderboardPage = () => {
         </div>
       </div>
 
-      {/* Organizer Controls Tab Bar */}
-      {!id.startsWith('practice-') && isManager && (
+      {/* BLIND TYPING: Strict Organizer-Only Standings / Private Lock View */}
+      {tournament?.typingMode === 'blind' && !id.startsWith('practice-') ? (
+        isManager ? (
+          <BlindTypingStandings tournamentId={id} />
+        ) : (
+          <Card padding="3rem">
+            <div style={{ textAlign: 'center', color: 'var(--text-secondary)', maxWidth: '520px', margin: '0 auto' }}>
+              <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'var(--surface-2)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem' }}>
+                <Lock size={28} style={{ color: 'var(--primary-text)' }} />
+              </div>
+              <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Blind Typing Results Private</h2>
+              <p style={{ fontSize: '0.95rem', lineHeight: '1.6', margin: 0 }}>
+                Detailed Blind Typing evaluations and standings are restricted to authorized organizers and administrators.
+                {tournament?.resultsReleased
+                  ? ' Your organizer has released individual scores—registered participants can inspect their own score in Match History.'
+                  : ''}
+              </p>
+            </div>
+          </Card>
+        )
+      ) : (
+        <>
+          {/* Organizer Controls Tab Bar */}
+          {!id.startsWith('practice-') && isManager && (
         <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.75rem', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <div className="segmented-tabs">
@@ -1263,6 +1293,8 @@ const LeaderboardPage = () => {
               </Card>
             </div>
           )}
+        </>
+      )}
         </>
       )}
 

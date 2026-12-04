@@ -19,6 +19,11 @@ import {
   scoreStrategySubmission,
   buildPublicLeaderboardProjection
 } from './scoreValidators.js';
+import {
+  evaluateBlindTypingSubmission,
+  normalizeBlindText,
+  countBlindPassageMetrics
+} from './blindTypingScorer.js';
 import { createStrategyHandlers } from './strategyHandlers.js';
 
 export class ApiError extends Error {
@@ -186,10 +191,26 @@ async function ensureAuthUserWithClaims(authAdmin, uid, { displayName, email }, 
 }
 
 function sanitizeTournamentForPublic(tournamentData, { stripQuizAnswers = true } = {}) {
-  const { accessCode: _accessCode, ...publicFields } = tournamentData;
+  const {
+    accessCode: _accessCode,
+    blindPassage: _blindPassage,
+    referencePassage: _refPassage,
+    passage: _passage,
+    blindPassageMeta: _blindPassageMeta,
+    ...publicFields
+  } = tournamentData;
 
   if (publicFields.isPrivate) {
     publicFields.hasAccessCode = Boolean(tournamentData.accessCode || tournamentData.hasAccessCode);
+  }
+
+  if (publicFields.typingMode === 'blind') {
+    delete publicFields.customText;
+    publicFields.hideLeaderboard = true;
+    publicFields.resultsReleased = Boolean(tournamentData.resultsReleased);
+    publicFields.passageConfigured = Boolean(
+      tournamentData.blindPassage || tournamentData.passageConfigured
+    );
   }
 
   if (stripQuizAnswers && !publicFields.showQuizAnswers && Array.isArray(publicFields.quizQuestions)) {
@@ -227,6 +248,9 @@ function buildTournamentSecrets(tournamentData) {
   const secrets = { updatedAt: new Date().toISOString() };
   if (tournamentData.isPrivate && tournamentData.accessCode) {
     secrets.accessCode = String(tournamentData.accessCode).trim().toUpperCase();
+  }
+  if (tournamentData.typingMode === 'blind' && typeof tournamentData.blindPassage === 'string') {
+    secrets.blindPassage = normalizeBlindText(tournamentData.blindPassage);
   }
   if (Array.isArray(tournamentData.quizQuestions) && tournamentData.quizQuestions.length > 0) {
     secrets.quizAnswerKey = tournamentData.quizQuestions;
@@ -279,6 +303,194 @@ async function fetchPaginatedDocs(db, collectionName, { orderByField = null, dir
       nextCursor,
       limit: safeLimit
     }
+  };
+}
+
+async function processBlindTypingSubmission({
+  db,
+  uid,
+  studentId,
+  displayName,
+  isGuest,
+  competitionId,
+  tournament,
+  secretDoc,
+  allowedRetakes,
+  hasLegacyConflict,
+  submission,
+  now,
+  nowIso
+}) {
+  const safeStudentKey = studentId.replace(/[^a-zA-Z0-9:_-]/g, '_');
+  const resultDocId = `${competitionId}_${safeStudentKey}`;
+  const tRef = db.collection('tournaments').doc(competitionId);
+  const attemptRef = db.collection('tournamentAttempts').doc(`${competitionId}_${uid}`);
+  const blindResultRef = db.collection('blindTypingResults').doc(resultDocId);
+  const legacyResultRef = db.collection('results').doc(resultDocId);
+
+  const isAbandoned = submission?.abandoned === true;
+  const providedAttemptId = String(submission?.attemptId || '').trim();
+  if (!isAbandoned && !providedAttemptId) {
+    throw new ApiError('invalid-argument', 'Valid attemptId is required for Blind Typing submission.', 400);
+  }
+
+  const referencePassage = typeof secretDoc?.blindPassage === 'string' ? secretDoc.blindPassage : null;
+  if (!isAbandoned && (!referencePassage || !referencePassage.trim())) {
+    throw new ApiError('failed-precondition', 'Reference passage unavailable for evaluation.', 412);
+  }
+
+  const allowedClientEvents = new Set([
+    'paste_blocked',
+    'contextmenu_blocked',
+    'tab_blur',
+    'fullscreen_exit',
+    'auto_submitted_timeout',
+    'manual_submitted'
+  ]);
+  const sanitizedClientEvents = Array.isArray(submission?.clientEvents)
+    ? submission.clientEvents
+        .slice(0, 20)
+        .filter((ev) => ev && allowedClientEvents.has(String(ev.type || '')))
+        .map((ev) => ({
+          type: String(ev.type),
+          atMs: Number(ev.atMs) || now
+        }))
+    : [];
+
+  const saved = await db.runTransaction(async (tx) => {
+    const [attemptSnap, blindSnap, legacyResSnap] = await Promise.all([
+      tx.get(attemptRef),
+      tx.get(blindResultRef),
+      tx.get(legacyResultRef)
+    ]);
+
+    if (!attemptSnap.exists) {
+      throw new ApiError(
+        'failed-precondition',
+        'No active started attempt found. Please start the tournament properly before submitting.',
+        412
+      );
+    }
+
+    const attempt = attemptSnap.data();
+    if (attempt.uid !== uid) {
+      throw new ApiError('permission-denied', 'Attempt ownership verification failed.', 403);
+    }
+
+    if (!isAbandoned && attempt.attemptId && providedAttemptId !== attempt.attemptId) {
+      throw new ApiError('permission-denied', 'Attempt identifier does not match your active attempt.', 403);
+    }
+
+    if (attempt.status !== 'started') {
+      throw new ApiError('already-exists', 'You have already submitted a result for this attempt.', 409);
+    }
+
+    const hasRetakeToken = allowedRetakes.includes(studentId) || attempt.retakeUsed === true;
+    if ((blindSnap.exists || legacyResSnap.exists || hasLegacyConflict) && !hasRetakeToken) {
+      throw new ApiError('already-exists', 'Duplicate submission rejected.', 409);
+    }
+
+    const startedAtMs = Number(attempt.startedAtMs) || now;
+    const timeLimitMin = Math.max(0, Number(tournament.timeLimit) || 0);
+    const timeLimitMs = timeLimitMin > 0 ? timeLimitMin * 60 * 1000 : null;
+    const endTimeMs = tournament.endTime ? new Date(tournament.endTime).getTime() : null;
+    const hardDeadlineMs = Math.min(
+      timeLimitMs ? startedAtMs + timeLimitMs : Infinity,
+      endTimeMs || Infinity
+    );
+    const BLIND_GRACE_MS = 15000;
+
+    if (!isAbandoned && Number.isFinite(hardDeadlineMs) && now > hardDeadlineMs + BLIND_GRACE_MS) {
+      throw new ApiError(
+        'failed-precondition',
+        'Submission rejected: your permitted exam time limit has expired.',
+        412
+      );
+    }
+
+    const rawElapsedSec = Math.max(1, Math.floor((now - startedAtMs) / 1000));
+    const effectiveElapsedSec = timeLimitMin > 0
+      ? clamp(rawElapsedSec, 1, timeLimitMin * 60)
+      : clamp(rawElapsedSec, 1, 86400);
+
+    const submittedText = isAbandoned ? '' : normalizeBlindText(submission?.typedText || '');
+    const metrics = isAbandoned
+      ? {
+          grossWpm: 0,
+          netWpm: 0,
+          wpm: 0,
+          netSpeed: 0,
+          accuracy: 0,
+          progress: 0,
+          charsTyped: 0,
+          referenceChars: referencePassage ? Array.from(normalizeBlindText(referencePassage)).length : 0,
+          correctChars: 0,
+          incorrectChars: 0,
+          totalErrors: 0,
+          substitutions: 0,
+          insertions: 0,
+          deletions: 0,
+          unreachedChars: 0,
+          timeElapsed: effectiveElapsedSec,
+          score: 0,
+          displayScore: 0,
+          completedPassage: false
+        }
+      : evaluateBlindTypingSubmission(referencePassage, submittedText, effectiveElapsedSec);
+
+    const existingEvents = Array.isArray(attempt.events) ? attempt.events : [];
+    const mergedEvents = [
+      ...existingEvents,
+      ...sanitizedClientEvents,
+      { type: isAbandoned ? 'attempt_abandoned' : 'attempt_submitted', atMs: now }
+    ].slice(0, 40);
+
+    const blindRecord = {
+      uid,
+      studentId,
+      displayName,
+      isGuest,
+      competitionId,
+      attemptId: attempt.attemptId || providedAttemptId || null,
+      gameType: 'typing',
+      typingMode: 'blind',
+      verifiedByServer: true,
+      resultsReleased: Boolean(tournament.resultsReleased),
+      submittedText,
+      ...metrics,
+      completionStatus: isAbandoned
+        ? 'voided'
+        : (metrics.completedPassage ? 'completed' : 'partial_timeout'),
+      events: mergedEvents,
+      abandoned: isAbandoned,
+      date: nowIso,
+      submittedAtMs: now
+    };
+
+    tx.set(blindResultRef, blindRecord);
+    tx.update(attemptRef, {
+      status: 'completed',
+      completedAtMs: now,
+      submittedAtIso: nowIso,
+      isBlindTyping: true,
+      events: mergedEvents
+    });
+
+    return { attemptId: blindRecord.attemptId };
+  });
+
+  if (allowedRetakes.includes(studentId)) {
+    await tRef.update({ allowedRetakes: FieldValue.arrayRemove(studentId) }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    submitted: true,
+    blindTyping: true,
+    competitionId,
+    attemptId: saved.attemptId,
+    submittedAt: nowIso,
+    message: 'Your submission has been recorded successfully.'
   };
 }
 
@@ -708,10 +920,23 @@ export const handlers = {
     }
 
     const creatorUsername = verifiedAuth.token?.username || 'admin';
+    const isBlindTyping = gameType === 'typing' && raw.typingMode === 'blind';
+    if (isBlindTyping) {
+      const normalizedPassage = normalizeBlindText(raw.blindPassage);
+      if (!normalizedPassage.trim()) {
+        throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
+      }
+      if (normalizedPassage.length > 100000) {
+        throw new ApiError('invalid-argument', 'Reference passage must be 100,000 characters or fewer.', 400);
+      }
+    }
+
     const payload = {
       ...raw,
       name,
       gameType,
+      ...(gameType === 'typing' ? { typingMode: isBlindTyping ? 'blind' : 'standard' } : {}),
+      ...(isBlindTyping ? { hideLeaderboard: true, resultsReleased: false } : {}),
       createdBy: creatorUsername,
       creatorUid: verifiedAuth.uid,
       createdAt: new Date().toISOString()
@@ -726,7 +951,11 @@ export const handlers = {
     batch.set(db.collection('tournamentSecrets').doc(docRef.id), secretsDoc);
     await batch.commit();
 
-    return { id: docRef.id, ...publicDoc };
+    return {
+      id: docRef.id,
+      ...publicDoc,
+      ...(secretsDoc.blindPassage ? { blindPassage: secretsDoc.blindPassage } : {})
+    };
   },
 
   async adminUpdateTournament({ auth, data }) {
@@ -745,6 +974,8 @@ export const handlers = {
       throw new ApiError('not-found', 'Tournament not found.', 404);
     }
 
+    const existingPublic = snap.data();
+    const existingSecret = secretSnap.exists ? secretSnap.data() : {};
     const {
       createdBy: _cb,
       creatorName: _cn,
@@ -757,9 +988,33 @@ export const handlers = {
       throw new ApiError('invalid-argument', 'Invalid gameType.', 400);
     }
 
+    const tournamentHasStarted = Boolean(
+      existingPublic.startTime && Date.now() >= new Date(existingPublic.startTime).getTime()
+    );
+    const targetTypingMode = safeUpdates.typingMode || existingPublic.typingMode || 'standard';
+    if ((safeUpdates.gameType || existingPublic.gameType || 'typing') === 'typing' && targetTypingMode === 'blind') {
+      if (Object.prototype.hasOwnProperty.call(safeUpdates, 'blindPassage')) {
+        const nextPassage = normalizeBlindText(safeUpdates.blindPassage);
+        if (!nextPassage.trim()) {
+          throw new ApiError('invalid-argument', 'Reference passage cannot be empty for Blind Typing tournaments.', 400);
+        }
+        const prevPassage = normalizeBlindText(existingSecret.blindPassage || '');
+        if (tournamentHasStarted && nextPassage !== prevPassage) {
+          throw new ApiError(
+            'failed-precondition',
+            'Reference passage is locked after the tournament begins.',
+            412
+          );
+        }
+        safeUpdates.blindPassage = nextPassage;
+      } else if (!existingSecret.blindPassage) {
+        throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
+      }
+    }
+
     const mergedFull = {
-      ...snap.data(),
-      ...(secretSnap.exists ? secretSnap.data() : {}),
+      ...existingPublic,
+      ...existingSecret,
       ...safeUpdates
     };
 
@@ -771,8 +1026,10 @@ export const handlers = {
 
     const sanitizedUpdate = sanitizeTournamentForPublic({
       ...safeUpdates,
-      ...(safeUpdates.isPrivate !== undefined ? { isPrivate: safeUpdates.isPrivate } : { isPrivate: snap.data().isPrivate }),
-      ...(safeUpdates.showQuizAnswers !== undefined ? { showQuizAnswers: safeUpdates.showQuizAnswers } : { showQuizAnswers: snap.data().showQuizAnswers })
+      ...(safeUpdates.typingMode !== undefined ? { typingMode: safeUpdates.typingMode } : (existingPublic.typingMode ? { typingMode: existingPublic.typingMode } : {})),
+      ...(mergedFull.typingMode === 'blind' ? { passageConfigured: Boolean(mergedFull.blindPassage), hideLeaderboard: true } : {}),
+      isPrivate: Boolean(safeUpdates.isPrivate ?? existingPublic.isPrivate),
+      showQuizAnswers: Boolean(safeUpdates.showQuizAnswers ?? existingPublic.showQuizAnswers)
     });
 
     const secretsUpdate = buildTournamentSecrets(mergedFull);
@@ -802,6 +1059,7 @@ export const handlers = {
 
     await Promise.all([
       deleteQueryInBatches(db, db.collection('results').where('competitionId', '==', tournamentId)),
+      deleteQueryInBatches(db, db.collection('blindTypingResults').where('competitionId', '==', tournamentId)),
       deleteQueryInBatches(db, db.collection('leaderboardEntries').where('competitionId', '==', tournamentId)),
       deleteQueryInBatches(db, db.collection('tournamentAccess').where('tournamentId', '==', tournamentId)),
       deleteQueryInBatches(db, db.collection('tournamentAttempts').where('competitionId', '==', tournamentId))
@@ -820,6 +1078,7 @@ export const handlers = {
 
     await Promise.all([
       deleteQueryInBatches(db, db.collection('results').where('competitionId', '==', competitionId)),
+      deleteQueryInBatches(db, db.collection('blindTypingResults').where('competitionId', '==', competitionId)),
       deleteQueryInBatches(db, db.collection('leaderboardEntries').where('competitionId', '==', competitionId)),
       deleteQueryInBatches(db, db.collection('tournamentAttempts').where('competitionId', '==', competitionId))
     ]);
@@ -846,6 +1105,10 @@ export const handlers = {
       deleteQueryInBatches(
         db,
         db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId)
+      ),
+      deleteQueryInBatches(
+        db,
+        db.collection('blindTypingResults').where('competitionId', '==', competitionId).where('studentId', '==', studentId)
       ),
       deleteQueryInBatches(
         db,
@@ -1020,6 +1283,10 @@ export const handlers = {
           id: docSnap.id,
           ...docSnap.data(),
           ...(s.accessCode ? { accessCode: s.accessCode } : {}),
+          ...(typeof s.blindPassage === 'string' ? {
+            blindPassage: s.blindPassage,
+            blindPassageMeta: countBlindPassageMetrics(s.blindPassage)
+          } : {}),
           ...(Array.isArray(s.quizAnswerKey) ? { quizQuestions: s.quizAnswerKey } : {}),
           ...(s.crosswordLayout ? { crosswordLayout: s.crosswordLayout } : {})
         };
@@ -1080,6 +1347,10 @@ export const handlers = {
       id: tSnap.id,
       ...tSnap.data(),
       ...(s.accessCode ? { accessCode: s.accessCode } : {}),
+      ...(typeof s.blindPassage === 'string' ? {
+        blindPassage: s.blindPassage,
+        blindPassageMeta: countBlindPassageMetrics(s.blindPassage)
+      } : {}),
       ...(Array.isArray(s.quizAnswerKey) ? { quizQuestions: s.quizAnswerKey } : {}),
       ...(s.crosswordLayout ? { crosswordLayout: s.crosswordLayout } : {})
     };
@@ -1212,13 +1483,23 @@ export const handlers = {
       throw new ApiError('already-exists', 'You have already submitted an attempt for this tournament.', 409);
     }
 
+    const blindResultRef = db.collection('blindTypingResults').doc(`${competitionId}_${safeStudentKey}`);
+    const attemptId = crypto.randomUUID();
+    const timeLimitMinutes = Math.max(0, Number(t.timeLimit) || 0);
+    const endTimeMs = t.endTime ? new Date(t.endTime).getTime() : null;
+    const attemptWindowMs = timeLimitMinutes > 0 ? timeLimitMinutes * 60 * 1000 : null;
+    const maxSubmitAtMs = attemptWindowMs
+      ? (endTimeMs ? Math.min(endTimeMs, now + attemptWindowMs) : now + attemptWindowMs)
+      : endTimeMs;
+
     await db.runTransaction(async (tx) => {
-      const [attemptSnap, resultSnap] = await Promise.all([
+      const [attemptSnap, resultSnap, blindResSnap] = await Promise.all([
         tx.get(attemptRef),
-        tx.get(resultRef)
+        tx.get(resultRef),
+        tx.get(blindResultRef)
       ]);
 
-      if (resultSnap.exists && !hasRetake) {
+      if ((resultSnap.exists || blindResSnap.exists) && !hasRetake) {
         throw new ApiError('already-exists', 'You have already submitted an attempt for this tournament.', 409);
       }
 
@@ -1231,12 +1512,19 @@ export const handlers = {
       }
 
       tx.set(attemptRef, {
+        attemptId,
         uid,
         studentId,
         competitionId,
+        gameType: t.gameType || 'typing',
+        typingMode: t.typingMode || 'standard',
+        durationMinutes: timeLimitMinutes,
         startedAtMs: now,
+        startedAtIso: new Date(now).toISOString(),
+        maxSubmitAtMs,
         status: 'started',
-        retakeUsed: hasRetake
+        retakeUsed: hasRetake,
+        events: [{ type: 'attempt_started', atMs: now }]
       });
     });
 
@@ -1246,7 +1534,17 @@ export const handlers = {
       });
     }
 
-    return { ok: true };
+    return {
+      ok: true,
+      attemptId,
+      competitionId,
+      tournamentId: competitionId,
+      startedAtMs: now,
+      timeLimitMinutes,
+      maxSubmitAtMs,
+      canSubmit: true,
+      typingMode: t.typingMode || 'standard'
+    };
   },
 
   async submitTournamentResult({ auth, data, clientIp }) {
@@ -1363,6 +1661,30 @@ export const handlers = {
     const hasLegacyConflict = !legacyResSnap.empty && !allowedRetakes.includes(studentId);
     const gType = tournament.gameType || 'typing';
     const isStrategyTournament = gType === 'pathlock' || gType === 'crownlock';
+
+    const isBlindTyping = gType === 'typing' && tournament.typingMode === 'blind';
+
+    if (isBlindTyping) {
+      return processBlindTypingSubmission({
+        db,
+        uid,
+        studentId,
+        displayName,
+        isGuest,
+        competitionId,
+        tournament,
+        secretDoc,
+        allowedRetakes,
+        hasLegacyConflict,
+        submission: {
+          ...submission,
+          attemptId: submission.attemptId || data?.attemptId || null,
+          typedText: submission.typedText ?? data?.typedText ?? ''
+        },
+        now,
+        nowIso
+      });
+    }
 
     if (isStrategyTournament && submission.abandoned !== true && !matchId) {
       throw new ApiError('invalid-argument', 'A valid strategy matchId is required for competitive submission.', 400);
@@ -1484,6 +1806,145 @@ export const handlers = {
     }
 
     return clientPayload;
+  },
+
+  async submitBlindTyping({ auth, data, clientIp }) {
+    return handlers.submitTournamentResult({
+      auth,
+      clientIp,
+      data: {
+        competitionId: data?.competitionId,
+        attemptId: data?.attemptId,
+        submission: {
+          attemptId: data?.attemptId,
+          typedText: data?.typedText ?? '',
+          clientEvents: data?.clientEvents,
+          abandoned: data?.abandoned === true
+        }
+      }
+    });
+  },
+
+  async logBlindTypingEvent({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    if (!auth) throw new ApiError('unauthenticated', 'Authentication required.', 401);
+
+    const competitionId = String(data?.competitionId || '').trim();
+    const attemptId = String(data?.attemptId || '').trim();
+    const eventType = String(data?.eventType || '').trim();
+    const allowed = new Set(['paste_blocked', 'contextmenu_blocked', 'tab_blur', 'fullscreen_exit']);
+    if (!competitionId || !attemptId || !allowed.has(eventType)) {
+      throw new ApiError('invalid-argument', 'Valid competitionId, attemptId, and eventType are required.', 400);
+    }
+
+    await enforceRateLimits(
+      db,
+      [{ bucket: 'blind_event_uid', key: auth.uid, max: 30, windowMs: 5 * 60 * 1000 }],
+      ApiError
+    );
+
+    const attemptRef = db.collection('tournamentAttempts').doc(`${competitionId}_${auth.uid}`);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(attemptRef);
+      if (!snap.exists) return;
+      const attempt = snap.data();
+      if (attempt.uid !== auth.uid || attempt.status !== 'started') return;
+      if (attempt.attemptId && attempt.attemptId !== attemptId) return;
+      const prev = Array.isArray(attempt.events) ? attempt.events : [];
+      if (prev.length >= 25) return;
+      tx.update(attemptRef, {
+        events: [...prev, { type: eventType, atMs: Date.now() }]
+      });
+    });
+
+    return { ok: true };
+  },
+
+  async adminGetBlindTypingResults({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const competitionId = String(data?.competitionId || '').trim();
+    if (!competitionId) {
+      throw new ApiError('invalid-argument', 'competitionId is required.', 400);
+    }
+
+    const [tSnap, sSnap, resSnap] = await Promise.all([
+      db.collection('tournaments').doc(competitionId).get(),
+      db.collection('tournamentSecrets').doc(competitionId).get(),
+      db.collection('blindTypingResults').where('competitionId', '==', competitionId).limit(500).get()
+    ]);
+
+    if (!tSnap.exists) {
+      throw new ApiError('not-found', 'Tournament not found.', 404);
+    }
+
+    const tournament = { id: tSnap.id, ...tSnap.data() };
+    const referencePassage = sSnap.exists && typeof sSnap.data()?.blindPassage === 'string'
+      ? sSnap.data().blindPassage
+      : '';
+
+    const rawRows = resSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // Deterministic Exam Ranking Rule: Non-abandoned -> Net WPM desc -> Accuracy desc -> Errors asc -> Time asc -> Chars desc
+    rawRows.sort((a, b) => {
+      if (Boolean(a.abandoned) !== Boolean(b.abandoned)) return a.abandoned ? 1 : -1;
+      const netDiff = (Number(b.netWpm) || 0) - (Number(a.netWpm) || 0);
+      if (netDiff !== 0) return netDiff;
+      const accDiff = (Number(b.accuracy) || 0) - (Number(a.accuracy) || 0);
+      if (accDiff !== 0) return accDiff;
+      const errDiff = (Number(a.totalErrors) || 0) - (Number(b.totalErrors) || 0);
+      if (errDiff !== 0) return errDiff;
+      const timeDiff = (Number(a.timeElapsed) || 0) - (Number(b.timeElapsed) || 0);
+      if (timeDiff !== 0) return timeDiff;
+      return (Number(b.charsTyped) || 0) - (Number(a.charsTyped) || 0);
+    });
+
+    let lastRank = 1;
+    const ranked = rawRows.map((row, idx) => {
+      if (idx === 0) return { ...row, rank: 1 };
+      const prev = rawRows[idx - 1];
+      const exactTie =
+        Boolean(row.abandoned) === Boolean(prev.abandoned) &&
+        (Number(row.netWpm) || 0) === (Number(prev.netWpm) || 0) &&
+        (Number(row.accuracy) || 0) === (Number(prev.accuracy) || 0) &&
+        (Number(row.totalErrors) || 0) === (Number(prev.totalErrors) || 0) &&
+        (Number(row.timeElapsed) || 0) === (Number(prev.timeElapsed) || 0);
+      if (!exactTie) lastRank = idx + 1;
+      return { ...row, rank: lastRank };
+    });
+
+    return {
+      tournament,
+      referencePassage,
+      referenceMeta: countBlindPassageMetrics(referencePassage),
+      results: ranked,
+      scoringFormula: 'Net WPM = max(0, Gross WPM - Errors/min); Accuracy = Correct Chars / Submitted Chars × 100'
+    };
+  },
+
+  async adminToggleBlindResultsRelease({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const competitionId = String(data?.competitionId || '').trim();
+    const released = Boolean(data?.released);
+    if (!competitionId) {
+      throw new ApiError('invalid-argument', 'competitionId is required.', 400);
+    }
+
+    const tRef = db.collection('tournaments').doc(competitionId);
+    const tSnap = await tRef.get();
+    if (!tSnap.exists) {
+      throw new ApiError('not-found', 'Tournament not found.', 404);
+    }
+
+    const resSnap = await db.collection('blindTypingResults').where('competitionId', '==', competitionId).get();
+    const batch = db.batch();
+    batch.update(tRef, { resultsReleased: released });
+    resSnap.docs.forEach((docSnap) => {
+      batch.update(docSnap.ref, { resultsReleased: released });
+    });
+    await batch.commit();
+
+    return { ok: true, resultsReleased: released };
   },
 
   async submitFeedback({ auth, data, clientIp }) {

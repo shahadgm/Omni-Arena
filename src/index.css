@@ -1919,3 +1919,31 @@ h1, h2, h3, h4, h5, h6 {
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  body.printing-blind-sheet * {
+    visibility: hidden !important;
+  }
+
+  body.printing-blind-sheet #blind-passage-print-sheet,
+  body.printing-blind-sheet #blind-passage-print-sheet * {
+    visibility: visible !important;
+  }
+
+  body.printing-blind-sheet #blind-passage-print-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0.5in !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  body.printing-blind-sheet .no-print {
+    display: none !important;
+  }
+}

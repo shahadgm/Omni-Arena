@@ -202,6 +202,8 @@ export const TournamentReviewStep = ({
   name,
   gameType,
   type,
+  typingMode = 'standard',
+  blindPassage = '',
   useCustomText,
   customSections,
   quizQuestions,
@@ -230,6 +232,12 @@ export const TournamentReviewStep = ({
 
   const renderConfigSummary = () => {
     if (gameType === 'typing') {
+      if (typingMode === 'blind') {
+        const clean = String(blindPassage || '').trim();
+        const words = clean ? clean.split(/\s+/).length : 0;
+        const chars = Array.from(String(blindPassage || '').replace(/\r\n/g, '\n')).length;
+        return `Blind Typing (Printed Passage) • ${type} • ${words} words (${chars} chars) protected in server secrets`;
+      }
       if (useCustomText) {
         return `${customSections.length} custom section${customSections.length === 1 ? '' : 's'} (${customSections.map(s => s.language).join(', ')})`;
       }

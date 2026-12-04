@@ -74,6 +74,7 @@ const StudentHistory = () => {
     const tInfo = tournamentsMap[entry.competitionId];
     if (tInfo?.gameType) {
       const type = tInfo.gameType;
+      if (type === 'typing' && entry.typingMode === 'blind') return 'Blind Typing';
       if (type === 'typing') return 'Typing';
       if (type === 'quiz') return 'Quiz';
       if (type === 'logic-puzzle' || type === 'nonogram' || type === 'shikaku' || type === 'sudoku') return 'Logic Puzzle';

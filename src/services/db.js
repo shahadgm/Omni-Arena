@@ -231,6 +231,29 @@ export const dbService = {
     });
   },
 
+  async submitBlindTyping(competitionId, { attemptId, typedText, clientEvents, abandoned = false } = {}) {
+    return callFn('submitBlindTyping', {
+      competitionId,
+      attemptId,
+      typedText: typedText ?? '',
+      clientEvents: Array.isArray(clientEvents) ? clientEvents : [],
+      abandoned: Boolean(abandoned)
+    });
+  },
+
+  async logBlindTypingEvent(competitionId, attemptId, eventType) {
+    return callFn('logBlindTypingEvent', { competitionId, attemptId, eventType });
+  },
+
+  async adminGetBlindTypingResults(competitionId) {
+    return callFn('adminGetBlindTypingResults', { competitionId });
+  },
+
+  async adminToggleBlindResultsRelease(competitionId, released) {
+    invalidateTournamentsCache();
+    return callFn('adminToggleBlindResultsRelease', { competitionId, released: Boolean(released) });
+  },
+
   async grantQuizMark(entryId, questionIndex) {
     return callFn('adminGrantQuizMark', { entryId, questionIndex });
   },
@@ -249,6 +272,12 @@ export const dbService = {
     const studentHandle = currentUser?.username || fbUser?.uid;
     if (!studentHandle) return false;
     try {
+      if (fbUser?.uid) {
+        const attemptSnap = await getDoc(doc(db, 'tournamentAttempts', `${competitionId}_${fbUser.uid}`));
+        if (attemptSnap.exists() && attemptSnap.data()?.status === 'completed') {
+          return true;
+        }
+      }
       const q = query(
         collection(db, 'leaderboardEntries'),
         where('competitionId', '==', competitionId),
@@ -358,10 +387,20 @@ export const dbService = {
     if (!fbUser) return [];
 
     try {
-      const qUid = query(collection(db, 'results'), where('uid', '==', fbUser.uid), limit(maxItems));
-      const snapUid = await getDocs(qUid);
+      const [snapUid, snapReleasedBlind] = await Promise.all([
+        getDocs(query(collection(db, 'results'), where('uid', '==', fbUser.uid), limit(maxItems))),
+        getDocs(
+          query(
+            collection(db, 'blindTypingResults'),
+            where('uid', '==', fbUser.uid),
+            where('resultsReleased', '==', true),
+            limit(maxItems)
+          )
+        ).catch(() => ({ forEach: () => {} }))
+      ]);
       const historyMap = new Map();
       snapUid.forEach((docSnap) => historyMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() }));
+      snapReleasedBlind.forEach((docSnap) => historyMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() }));
 
       if (historyMap.size === 0) {
         const qLegacy = query(collection(db, 'results'), where('studentId', '==', studentId), limit(maxItems));

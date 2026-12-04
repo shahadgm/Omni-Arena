@@ -10,6 +10,7 @@ import { Lock, Clock, Maximize2, Minimize2, ShieldAlert, Info } from 'lucide-rea
 import { TYPING_DRILL_PRESETS, parseDrillParams } from '../utils/typingDrills';
 
 const CompetitionArena = lazy(() => import('./CompetitionArena'));
+const BlindTypingArena = lazy(() => import('./BlindTypingArena'));
 const QuizArena = lazy(() => import('./QuizArena'));
 const MultiPuzzleArena = lazy(() => import('./MultiPuzzleArena'));
 const MapArena = lazy(() => import('./MapArena'));
@@ -33,6 +34,7 @@ const ArenaRouter = () => {
   const [accessCodeError, setAccessCodeError] = useState('');
   const [routeModal, setRouteModal] = useState(null);
   const [isStarting, setIsStarting] = useState(false);
+  const [attemptInfo, setAttemptInfo] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(() => {
     return !!(
       document.fullscreenElement ||
@@ -191,17 +193,19 @@ const ArenaRouter = () => {
           const participated = await dbService.hasParticipated(id, studentId);
           if (participated) {
             localStorage.removeItem(antiCheatKey);
+            const isBlind = t.typingMode === 'blind';
             setRouteModal({
               title: "Already Participated",
               message: "You have already participated in this tournament! You can only play once.",
-              buttonText: "View Leaderboard",
-              onConfirm: () => navigate(`/leaderboard/${id}`)
+              buttonText: isBlind ? "Return to Dashboard" : "View Leaderboard",
+              onConfirm: () => navigate(isBlind ? '/dashboard' : `/leaderboard/${id}`)
             });
             return;
           }
           
           if (localStorage.getItem(antiCheatKey)) {
             localStorage.removeItem(antiCheatKey);
+            const isBlind = t.typingMode === 'blind';
             // Auto-submit 0 score so hasParticipated becomes true for future
             await dbService.saveResult(id, {
               studentId,
@@ -215,9 +219,11 @@ const ArenaRouter = () => {
             });
             setRouteModal({
               title: "Attempt Voided",
-              message: "You left the tournament before finishing. Your attempt is void and has been submitted with a score of 0.",
-              buttonText: "View Leaderboard",
-              onConfirm: () => navigate(`/leaderboard/${id}`)
+              message: isBlind
+                ? "You left the examination before finishing. Your attempt has been voided."
+                : "You left the tournament before finishing. Your attempt is void and has been submitted with a score of 0.",
+              buttonText: isBlind ? "Return to Dashboard" : "View Leaderboard",
+              onConfirm: () => navigate(isBlind ? '/dashboard' : `/leaderboard/${id}`)
             });
             return;
           }
@@ -245,7 +251,8 @@ const ArenaRouter = () => {
     if (studentId && !isPractice) {
       setIsStarting(true);
       try {
-        await dbService.startTournamentAttempt(id);
+        const started = await dbService.startTournamentAttempt(id);
+        setAttemptInfo(started);
         setIsRetakeEntry(false);
         localStorage.setItem(antiCheatKey, 'true');
       } catch (err) {
@@ -341,13 +348,15 @@ const ArenaRouter = () => {
       pathlock: 'Navigate your pawn to the opposite edge while using 10 tactical barricades. Every barricade must keep both paths open.',
       crownlock: 'Race 3 opponents to reach the central Crown first on an 11×11 board while blocking rival corridors legally.'
     };
-    const arenaGuide = instructionsMap[gameType] || instructionsMap.typing;
+    const arenaGuide = (gameType === 'typing' && tournamentObj?.typingMode === 'blind')
+      ? 'This is a Blind Typing examination using your printed reference passage. Type accurately in the blank editor; no passage text or live speed feedback is shown on screen.'
+      : (instructionsMap[gameType] || instructionsMap.typing);
     return (
       <div className="container" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '72vh', padding: '1.5rem 1rem' }}>
         <Card style={{ padding: '2.25rem 1.75rem', textAlign: 'center', maxWidth: '520px', width: '100%', boxShadow: 'var(--shadow-md)' }}>
           <div style={{ marginBottom: '0.25rem' }}>
             <span className="badge-disc badge-disc-typing" style={{ marginBottom: '0.65rem' }}>
-              {(gameType || 'competition').toUpperCase()}
+              {gameType === 'typing' && tournamentObj?.typingMode === 'blind' ? 'BLIND TYPING' : (gameType || 'competition').toUpperCase()}
             </span>
             <h1 className="page-title" style={{ fontSize: 'clamp(1.45rem, 3vw, 1.85rem)', marginTop: '0.35rem' }}>
               {tournamentName}
@@ -454,7 +463,10 @@ const ArenaRouter = () => {
       case 'pathlock': return <PathlockArena />;
       case 'crownlock': return <CrownlockArena />;
       case 'typing':
-      default: return <CompetitionArena />;
+      default:
+        return tournamentObj?.typingMode === 'blind' && !isPractice
+          ? <BlindTypingArena tournament={tournamentObj} attemptInfo={attemptInfo} />
+          : <CompetitionArena />;
     }
   };
 

@@ -49,6 +49,7 @@ rules_version = '2';
 //   - accessCode: string (optional)
 //   - quizAnswerKey: list<map> (optional)
 //   - crosswordLayout: map (optional)
+//   - blindPassage: string | map | list<map> (optional)
 //   - updatedAt: string
 //
 // Collection: tournamentAccess
@@ -73,6 +74,16 @@ rules_version = '2';
 //   - score: number, displayScore: number, wpm: number, accuracy: number, progress: number
 //   - charsTyped: number, timeElapsed: number, date: string
 //   - quizDetails / sectionDetails / mapDetails / puzzleDetails (optional)
+//
+// Collection: blindTypingResults
+// Document ID: {competitionId}_{safeStudentKey}
+// Access: Admin read always; Owner (uid or non-guest username == studentId) read ONLY when resultsReleased == true; Admin SDK (/api/rpc) write only
+// Fields:
+//   - uid: string, studentId: string, displayName: string
+//   - isGuest: bool, verifiedByServer: bool, competitionId: string
+//   - resultsReleased: bool (gates contestant direct read access until released by admin)
+//   - score: number, displayScore: number, wpm: number, accuracy: number, progress: number
+//   - charsTyped: number, timeElapsed: number, date: string
 //
 // Collection: leaderboardEntries
 // Document ID: {resultId}
@@ -191,7 +202,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // 4. Sensitive tournament secrets: accessCode, quizAnswerKey, crosswordLayout
+    // 4. Sensitive tournament secrets: accessCode, quizAnswerKey, crosswordLayout, blindPassage
     match /tournamentSecrets/{tournamentId} {
       allow read: if isAdmin();
       allow write: if false;
@@ -227,6 +238,25 @@ service cloud.firestore {
         )
       );
       allow create, update, delete: if false;
+    }
+
+    // 6b. Blind Typing exam results (Admin read always; Owner read ONLY when resultsReleased == true; Admin SDK /api/rpc write only)
+    match /blindTypingResults/{resultId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        (
+          resource.data.get('resultsReleased', false) == true &&
+          (
+            resource.data.get('uid', '') == request.auth.uid ||
+            (
+              !isGuestToken() &&
+              request.auth.token.get('username', '') != '' &&
+              resource.data.get('studentId', '') == request.auth.token.get('username', '')
+            )
+          )
+        )
+      );
+      allow write: if false;
     }
 
     // 7. Public leaderboard display projection (hidden leaderboards blocked unless admin)

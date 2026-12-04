@@ -9,6 +9,7 @@ import { toast } from '../../components/ui/Toast';
 import { ConfirmModal, AlertModal } from '../../components/ui/Modal';
 import NewMapSetModal from '../../components/map/NewMapSetModal';
 import TournamentFormatConfig from '../../components/admin/TournamentFormatConfig';
+import BlindPassagePrintModal from '../../components/admin/BlindPassagePrintModal';
 import {
   TOURNAMENT_STEPS,
   FORMAT_OPTIONS,
@@ -50,6 +51,9 @@ const CreateTournament = () => {
   const [type, setType] = useState('English');
 
   // Step 2: Format Specific Configuration
+  const [typingMode, setTypingMode] = useState('standard'); // 'standard' | 'blind'
+  const [blindPassage, setBlindPassage] = useState('');
+  const [showBlindPrintModal, setShowBlindPrintModal] = useState(false);
   const [useCustomText, setUseCustomText] = useState(false);
   const [customSections, setCustomSections] = useState(DEFAULT_CUSTOM_SECTIONS);
   const [quizQuestions, setQuizQuestions] = useState(DEFAULT_QUIZ_QUESTIONS);
@@ -104,6 +108,8 @@ const CreateTournament = () => {
     }),
     config: JSON.stringify({
       type: overrides.type ?? type,
+      typingMode: overrides.typingMode ?? typingMode,
+      blindPassage: overrides.blindPassage ?? blindPassage,
       useCustomText: overrides.useCustomText ?? useCustomText,
       customSections: overrides.customSections ?? customSections,
       quizQuestions: overrides.quizQuestions ?? quizQuestions,
@@ -127,7 +133,7 @@ const CreateTournament = () => {
       showQuizAnswers: Boolean(overrides.showQuizAnswers ?? showQuizAnswers)
     })
   }), [
-    name, gameType, type, useCustomText, customSections, quizQuestions, puzzles,
+    name, gameType, type, typingMode, blindPassage, useCustomText, customSections, quizQuestions, puzzles,
     mapCategory, mapQuestionType, mapLocations, crosswordText, strategyDifficulty, turnTimeSec,
     startTime, endTime, timeLimit, isPrivate, accessCode, hideLeaderboard, showQuizAnswers
   ]);
@@ -136,6 +142,8 @@ const CreateTournament = () => {
     name: '',
     gameType: 'typing',
     type: 'English',
+    typingMode: 'standard',
+    blindPassage: '',
     useCustomText: false,
     customSections: DEFAULT_CUSTOM_SECTIONS,
     quizQuestions: DEFAULT_QUIZ_QUESTIONS,
@@ -213,6 +221,8 @@ const CreateTournament = () => {
           const loadedIsPrivate = Boolean(t.isPrivate);
           const loadedAccessCode = t.isPrivate ? (t.accessCode || '') : '';
           const loadedHideLb = Boolean(t.hideLeaderboard);
+          const loadedTypingMode = t.typingMode === 'blind' ? 'blind' : 'standard';
+          const loadedBlindPassage = typeof t.blindPassage === 'string' ? t.blindPassage : '';
           const loadedShowQuiz = Boolean(t.showQuizAnswers);
           const loadedUseCustom = Boolean(t.customText);
           const loadedCustomSections = t.customText || DEFAULT_CUSTOM_SECTIONS;
@@ -251,6 +261,8 @@ const CreateTournament = () => {
           setName(loadedName);
           setGameType(loadedGameType);
           setType(loadedType);
+          setTypingMode(loadedTypingMode);
+          setBlindPassage(loadedBlindPassage);
           setStartTime(loadedStart);
           setEndTime(loadedEnd);
           setTimeLimit(loadedTimeLimit);
@@ -273,6 +285,8 @@ const CreateTournament = () => {
             name: loadedName,
             gameType: loadedGameType,
             type: loadedType,
+            typingMode: loadedTypingMode,
+            blindPassage: loadedBlindPassage,
             useCustomText: loadedUseCustom,
             customSections: loadedCustomSections,
             quizQuestions: loadedQuiz,
@@ -545,7 +559,11 @@ const CreateTournament = () => {
     }
 
     if (stepIdx === 1) {
-      if (gameType === 'typing' && useCustomText) {
+      if (gameType === 'typing' && typingMode === 'blind') {
+        if (!blindPassage.trim()) {
+          errs.blindPassage = 'Enter the complete reference passage for Blind Typing.';
+        }
+      } else if (gameType === 'typing' && useCustomText) {
         if (customSections.length === 0 || customSections.some(s => !s.text.trim())) {
           errs.customText = 'Fill in every custom text section or disable "Use Custom Text".';
         }
@@ -607,7 +625,7 @@ const CreateTournament = () => {
 
     return errs;
   }, [
-    name, gameType, useCustomText, customSections, quizQuestions,
+    name, gameType, typingMode, blindPassage, useCustomText, customSections, quizQuestions,
     puzzles, mapLocations, crosswordText, startTime, endTime, timeLimit, isPrivate, accessCode
   ]);
 
@@ -695,16 +713,18 @@ const CreateTournament = () => {
 
     try {
       const currentUser = authService.getCurrentUser() || { username: 'user', displayName: 'User' };
+      const isBlindTyping = gameType === 'typing' && typingMode === 'blind';
       const tournament = {
         name: name.trim(),
         gameType,
         type: gameType === 'typing' ? type : 'Standard',
+        ...(gameType === 'typing' ? { typingMode } : {}),
         startTime: new Date(startTime).toISOString(),
         endTime: new Date(endTime).toISOString(),
         timeLimit: parseInt(timeLimit, 10) || 0,
         isPrivate: Boolean(isPrivate),
         accessCode: isPrivate ? accessCode.trim().toUpperCase() : '',
-        hideLeaderboard,
+        hideLeaderboard: isBlindTyping ? true : hideLeaderboard,
         showQuizAnswers: gameType === 'quiz' ? Boolean(showQuizAnswers) : false
       };
 
@@ -715,7 +735,9 @@ const CreateTournament = () => {
       }
 
       if (gameType === 'typing') {
-        if (useCustomText) {
+        if (isBlindTyping) {
+          tournament.blindPassage = blindPassage;
+        } else if (useCustomText) {
           tournament.customText = customSections;
           const langs = new Set(customSections.map(s => s.language));
           if (langs.size > 2) tournament.type = 'Trilingual';
@@ -1002,6 +1024,12 @@ const CreateTournament = () => {
             fieldErrors={fieldErrors}
             type={type}
             setType={setType}
+            typingMode={typingMode}
+            setTypingMode={setTypingMode}
+            blindPassage={blindPassage}
+            setBlindPassage={setBlindPassage}
+            isPassageLocked={isEditMode && Boolean(tournamentData?.startTime && Date.now() >= new Date(tournamentData.startTime).getTime())}
+            onOpenBlindPrintPreview={() => setShowBlindPrintModal(true)}
             useCustomText={useCustomText}
             setUseCustomText={setUseCustomText}
             customSections={customSections}
@@ -1241,22 +1269,30 @@ const CreateTournament = () => {
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: '0.65rem',
-                cursor: 'pointer',
+                cursor: gameType === 'typing' && typingMode === 'blind' ? 'not-allowed' : 'pointer',
                 padding: '0.9rem 1rem',
                 background: 'var(--surface-2)',
                 border: '1px solid var(--border)',
-                borderRadius: '10px'
+                borderRadius: '10px',
+                opacity: gameType === 'typing' && typingMode === 'blind' ? 0.9 : 1
               }}>
                 <input
                   type="checkbox"
-                  checked={hideLeaderboard}
+                  checked={gameType === 'typing' && typingMode === 'blind' ? true : hideLeaderboard}
+                  disabled={gameType === 'typing' && typingMode === 'blind'}
                   onChange={(e) => setHideLeaderboard(e.target.checked)}
                   style={{ width: '18px', height: '18px', accentColor: 'var(--primary)', marginTop: '0.12rem', flexShrink: 0 }}
                 />
                 <div>
-                  <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>Hide Leaderboard from Contestants</span>
+                  <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>
+                    {gameType === 'typing' && typingMode === 'blind'
+                      ? 'Organizer-Only Results (Enforced for Blind Typing)'
+                      : 'Hide Leaderboard from Contestants'}
+                  </span>
                   <div style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', marginTop: '0.2rem', lineHeight: '1.45' }}>
-                    Contestants cannot view standings until you publish the leaderboard from host controls. Administrators can always view standings.
+                    {gameType === 'typing' && typingMode === 'blind'
+                      ? 'Contestants only receive a neutral confirmation on submit. Scores and rankings stay restricted to authorized organizers.'
+                      : 'Contestants cannot view standings until you publish the leaderboard from host controls. Administrators can always view standings.'}
                   </div>
                 </div>
               </label>
@@ -1301,6 +1337,8 @@ const CreateTournament = () => {
             name={name}
             gameType={gameType}
             type={type}
+            typingMode={typingMode}
+            blindPassage={blindPassage}
             useCustomText={useCustomText}
             customSections={customSections}
             quizQuestions={quizQuestions}
@@ -1490,6 +1528,18 @@ const CreateTournament = () => {
           isOpen={true}
           onClose={() => setShowNewMapSetModal(false)}
           onSaveSet={handleSaveNewMapSet}
+        />
+      )}
+
+      {/* Organizer-Only Blind Typing Passage Print Sheet */}
+      {showBlindPrintModal && (
+        <BlindPassagePrintModal
+          isOpen={true}
+          onClose={() => setShowBlindPrintModal(false)}
+          tournamentName={name}
+          language={type}
+          timeLimit={timeLimit}
+          passage={blindPassage}
         />
       )}
     </div>
