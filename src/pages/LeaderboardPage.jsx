@@ -232,6 +232,7 @@ const LeaderboardPage = () => {
   const isStrategy = gameType === 'pathlock' || gameType === 'crownlock';
   const isCrossword = gameType === 'crossword';
   const isQuiz = gameType === 'quiz';
+  const isMap = gameType === 'map';
   const isBlindTourney = tournament?.typingMode === 'blind' && !id.startsWith('practice-');
 
   const handleGrantMarks = (entryId, questionIndex) => {

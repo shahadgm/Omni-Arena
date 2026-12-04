@@ -265,7 +265,7 @@ export const dbService = {
     throw new Error('Direct client result edits are disabled. Use grantQuizMark.');
   },
 
-  async hasParticipated(competitionId, _studentId) {
+  async hasParticipated(competitionId, _studentId, { skipLeaderboard = false } = {}) {
     const activeAuth = getSafeAuth() || auth;
     const fbUser = activeAuth?.currentUser;
     const currentUser = sessionService.getCurrentUser();
@@ -273,10 +273,20 @@ export const dbService = {
     if (!studentHandle) return false;
     try {
       if (fbUser?.uid) {
-        const attemptSnap = await getDoc(doc(db, 'tournamentAttempts', `${competitionId}_${fbUser.uid}`));
-        if (attemptSnap.exists() && attemptSnap.data()?.status === 'completed') {
+        const attemptQ = query(
+          collection(db, 'tournamentAttempts'),
+          where('competitionId', '==', competitionId),
+          where('uid', '==', fbUser.uid),
+          where('status', '==', 'completed'),
+          limit(1)
+        );
+        const attemptSnap = await getDocs(attemptQ);
+        if (!attemptSnap.empty) {
           return true;
         }
+      }
+      if (skipLeaderboard) {
+        return false;
       }
       const q = query(
         collection(db, 'leaderboardEntries'),

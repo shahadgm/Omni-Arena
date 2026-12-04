@@ -43,6 +43,7 @@ const ArenaRouter = () => {
       document.msFullscreenElement
     );
   });
+  const [everEnteredFullscreen, setEverEnteredFullscreen] = useState(false);
   
   const studentId = localStorage.getItem('studentId');
   const antiCheatKey = `started_${id}_${studentId}`;
@@ -76,6 +77,7 @@ const ArenaRouter = () => {
       );
       
       setIsFullscreen(isFs);
+      if (isFs) setEverEnteredFullscreen(true);
     };
     
     const events = ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange'];
@@ -190,7 +192,9 @@ const ArenaRouter = () => {
           setIsRetakeEntry(true);
         } else {
           setIsRetakeEntry(false);
-          const participated = await dbService.hasParticipated(id, studentId);
+          const participated = await dbService.hasParticipated(id, studentId, {
+            skipLeaderboard: Boolean(t.hideLeaderboard || t.typingMode === 'blind')
+          });
           if (participated) {
             localStorage.removeItem(antiCheatKey);
             const isBlind = t.typingMode === 'blind';
@@ -268,22 +272,23 @@ const ArenaRouter = () => {
       setIsStarting(false);
     }
 
-    // Only tournaments mandate and enter full screen automatically
+    setHasStarted(true);
+
+    // Request full screen asynchronously on desktop tournaments without blocking arena mount
     if (!isPractice) {
       try {
         const el = document.documentElement;
         if (el.requestFullscreen) {
-          await el.requestFullscreen();
+          el.requestFullscreen().catch(() => {});
         } else if (el.webkitRequestFullscreen) {
-          await el.webkitRequestFullscreen();
+          el.webkitRequestFullscreen();
         } else if (el.msRequestFullscreen) {
-          await el.msRequestFullscreen();
+          el.msRequestFullscreen();
         }
-      } catch (err) {
-        console.warn("Fullscreen request failed", err);
+      } catch (_err) {
+        // Non-blocking fallback when browser restricts fullscreen
       }
     }
-    setHasStarted(true);
   };
 
   if (isCodeLocked) {
@@ -472,8 +477,8 @@ const ArenaRouter = () => {
 
   return (
     <>
-      {/* Full screen enforcement ONLY for tournaments on desktop browsers with Fullscreen API support */}
-      {!isPractice && !isMobileDevice && !isFullscreen && hasStarted && (
+      {/* Full screen enforcement ONLY after browser has entered full screen on desktop */}
+      {!isPractice && !isMobileDevice && everEnteredFullscreen && !isFullscreen && hasStarted && (
         <div style={{
           position: 'fixed',
           top: 0, left: 0, right: 0, bottom: 0,
@@ -505,8 +510,8 @@ const ArenaRouter = () => {
         </div>
       )}
       
-      {/* Render the arena - hide only if non-practice tournament exits fullscreen on desktop */}
-      <div style={{ display: !isPractice && !isMobileDevice && !isFullscreen && hasStarted ? 'none' : 'flex', width: '100%', flex: 1, flexDirection: 'column' }}>
+      {/* Render the arena - hide only if user exited full screen after entering it */}
+      <div style={{ display: !isPractice && !isMobileDevice && everEnteredFullscreen && !isFullscreen && hasStarted ? 'none' : 'flex', width: '100%', flex: 1, flexDirection: 'column' }}>
         <Suspense fallback={<div className="page-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>Loading arena components...</div>}>
           {renderArena()}
         </Suspense>

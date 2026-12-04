@@ -1354,7 +1354,7 @@ const CreateTournament = () => {
             timeLimit={timeLimit}
             isPrivate={isPrivate}
             accessCode={accessCode}
-            hideLeaderboard={hideLeaderboard}
+            hideLeaderboard={gameType === 'typing' && typingMode === 'blind' ? true : hideLeaderboard}
             showQuizAnswers={showQuizAnswers}
             hostLabel={hostLabel}
             changedSections={changedSections}
