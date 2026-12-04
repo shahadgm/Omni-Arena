@@ -17,6 +17,7 @@ import {
   eliminateCrownlockPlayer
 } from '../api/_lib/strategy/crownlockEngine.js';
 import { chooseStrategyBotAction } from '../api/_lib/strategy/strategyBot.js';
+import { scoreStrategySubmission } from '../api/_lib/scoreValidators.js';
 
 let passed = 0;
 function test(name, fn) {
@@ -216,6 +217,80 @@ test('Strategy Bot chooses legal actions in both PATHLOCK and CROWNLOCK without 
     assert.ok(act, 'CROWNLOCK bot returned null action');
     c = applyCrownlockAction(c, c.currentTurn, act, 1000 + turn * 500);
   }
+});
+
+test('CROWNLOCK wall-blocked straight jump opens legal diagonal jumps and sealing Crown itself is rejected', () => {
+  const s = createCrownlockState({ nowMs: 1000 });
+  s.players[0].pos = { r: 3, c: 5 };
+  s.players[1].pos = { r: 4, c: 5 };
+  // Wall immediately South of East player (row 4..5 between (4,5) and (5,5)) forces diagonal jump around P1
+  s.barricades = [{ row: 4, col: 5, dir: 'H' }];
+  const redMoves = getLegalCrownlockMoves(s, 0);
+  assert.ok(!redMoves.some((m) => m.r === 5 && m.c === 5), 'Cannot straight-jump through wall behind opponent');
+  assert.ok(redMoves.some((m) => m.r === 4 && m.c === 4), 'Diagonal sidestep (4,4) should open');
+  assert.ok(redMoves.some((m) => m.r === 4 && m.c === 6), 'Diagonal sidestep (4,6) should open');
+
+  // Surround Crown (5,5) on 3 sides and ensure the final enclosing wall is rejected by 4-player BFS check
+  const boxCrown = createCrownlockState({ nowMs: 1000 });
+  boxCrown.barricades = [
+    { row: 4, col: 4, dir: 'V' },
+    { row: 5, col: 4, dir: 'H' },
+    { row: 4, col: 5, dir: 'V' }
+  ];
+  assert.equal(isLegalCrownlockBarricade(boxCrown, { row: 4, col: 4, dir: 'H' }, 0), false);
+});
+
+test('CROWNLOCK per-player timer depletion eliminates expired seat & shifts clock', () => {
+  let s = createCrownlockState({ turnTimeMs: 30000, nowMs: 1000 });
+  s = applyCrownlockAction(s, 0, { type: 'move', r: 1, c: 5 }, 6000);
+  assert.equal(s.players[0].remainingMs, 25000);
+  assert.equal(s.currentTurn, 1);
+
+  // Eliminate seat 1 for timeout -> turn advances cleanly to seat 2 and remaining active players keep active timers
+  s = eliminateCrownlockPlayer(s, 1, 'timeout', 37000);
+  assert.equal(s.players[1].eliminated, true);
+  assert.equal(s.players[1].eliminateReason, 'timeout');
+  assert.equal(s.currentTurn, 2);
+  assert.equal(s.status, 'active');
+});
+
+test('scoreStrategySubmission enforces authoritative match state and rejects forged/unfinished/missing matches', () => {
+  const tourney = { id: 't_strat_1', gameType: 'pathlock', strategyDifficulty: 'medium' };
+  const finishedLoss = {
+    matchId: 'm_loss',
+    tournamentId: 't_strat_1',
+    gameType: 'pathlock',
+    status: 'finished',
+    winnerIdx: 1,
+    winReason: 'reached_destination',
+    moveCount: 12,
+    botDifficulty: 'easy',
+    createdAtMs: 1000,
+    updatedAtMs: 41000,
+    seats: [{ uid: 'u1', isBot: false }, { uid: 'bot:1', isBot: true }],
+    players: [
+      { index: 0, pos: { r: 4, c: 4 }, goalRow: 0, barricadesRemaining: 7 },
+      { index: 1, pos: { r: 8, c: 4 }, goalRow: 8, barricadesRemaining: 8 }
+    ]
+  };
+
+  assert.throws(() => scoreStrategySubmission(tourney, { _callerUid: 'u1', won: true }, 10, null), /required/);
+  assert.throws(() => scoreStrategySubmission(tourney, { _callerUid: 'u1' }, 10, { ...finishedLoss, status: 'active' }), /finished/);
+  assert.throws(() => scoreStrategySubmission(tourney, { _callerUid: 'u1' }, 10, { ...finishedLoss, tournamentId: 'other' }), /belong/);
+  assert.throws(() => scoreStrategySubmission(tourney, { _callerUid: 'intruder' }, 10, finishedLoss), /seated/);
+
+  const scored = scoreStrategySubmission(
+    tourney,
+    { _callerUid: 'u1', won: true, outcome: 'win', progress: 100, barricadesUsed: 0, movesCount: 99, difficulty: 'hard' },
+    35,
+    finishedLoss
+  );
+  assert.equal(scored.strategyDetails.outcome, 'reached_destination');
+  assert.equal(scored.strategyDetails.barricadesUsed, 3);
+  assert.equal(scored.strategyDetails.movesCount, 12);
+  assert.equal(scored.strategyDetails.difficulty, 'medium');
+  assert.equal(scored.progress, 45);
+  assert.ok(scored.score <= 260, 'Forged win must still be scored as authoritative loss');
 });
 
 console.log(`\nALL STRATEGY ENGINE TESTS PASSED (${passed} suites).`);

@@ -102,11 +102,35 @@ export function createStrategyHandlers({ getOrInitAdmin, ApiError, assertActiveA
 
       const gameType = data?.gameType === 'crownlock' ? 'crownlock' : 'pathlock';
       const mode = ['online', 'bot', 'tournament'].includes(data?.mode) ? data.mode : 'online';
-      const fillWithBots = Boolean(data?.fillWithBots) || mode === 'bot';
-      const botDifficulty = ['easy', 'medium', 'hard'].includes(data?.botDifficulty) ? data.botDifficulty : 'medium';
-      const turnTimeSec = clamp(Math.round(Number(data?.turnTimeSec) || 180), 30, 600);
+      let fillWithBots = Boolean(data?.fillWithBots) || mode === 'bot';
+      let botDifficulty = ['easy', 'medium', 'hard'].includes(data?.botDifficulty) ? data.botDifficulty : 'medium';
+      let turnTimeSec = clamp(Math.round(Number(data?.turnTimeSec) || 180), 30, 600);
       const disconnectGraceMs = clamp(Math.round(Number(data?.disconnectGraceMs) || 90000), 30000, 300000);
       const tournamentId = data?.tournamentId ? String(data.tournamentId).trim() : null;
+
+      if (mode === 'tournament' && !tournamentId) {
+        throw new ApiError('invalid-argument', 'tournamentId is required for tournament strategy matches.', 400);
+      }
+
+      if (tournamentId) {
+        const tSnap = await db.collection('tournaments').doc(tournamentId).get();
+        if (!tSnap.exists) {
+          throw new ApiError('not-found', 'Tournament not found for strategy match.', 404);
+        }
+        const tData = tSnap.data();
+        if ((tData.gameType || 'typing') !== gameType) {
+          throw new ApiError('invalid-argument', 'Strategy match gameType does not match tournament gameType.', 400);
+        }
+        if (['easy', 'medium', 'hard'].includes(tData.strategyDifficulty)) {
+          botDifficulty = tData.strategyDifficulty;
+        }
+        if (tData.turnTimeSec) {
+          turnTimeSec = clamp(Math.round(Number(tData.turnTimeSec) || 180), 30, 600);
+        }
+        if (mode === 'tournament') {
+          fillWithBots = true;
+        }
+      }
 
       const cfg = gameType === 'crownlock' ? CROWNLOCK_CONFIG : PATHLOCK_CONFIG;
       const nowMs = Date.now();
@@ -235,8 +259,16 @@ export function createStrategyHandlers({ getOrInitAdmin, ApiError, assertActiveA
         }
 
         const match = snap.data();
-        const existingSeat = (match.seats || []).find((s) => s.uid === uid);
-        if (existingSeat) {
+        const seatIdx = (match.seats || []).findIndex((s) => s.uid === uid && !s.isBot);
+        if (seatIdx !== -1) {
+          if (match.status === 'waiting' || match.status === 'active') {
+            const nowMs = Date.now();
+            const seats = [...(match.seats || [])];
+            seats[seatIdx] = { ...seats[seatIdx], lastSeenAtMs: nowMs };
+            const refreshed = { ...match, seats, updatedAtMs: nowMs };
+            tx.update(docRef, { seats, updatedAtMs: nowMs });
+            return refreshed;
+          }
           return match;
         }
 

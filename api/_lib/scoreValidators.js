@@ -395,32 +395,103 @@ export function scoreLogicPuzzleSubmission(tournament, submission, serverElapsed
 /**
  * Validates and scores PATHLOCK (2P) and CROWNLOCK (4P) strategy match submissions.
  */
-export function scoreStrategySubmission(tournament, submission, serverElapsedSec, authorMatchDoc = null) {
-  const variant = tournament?.gameType === 'crownlock' || submission?.variant === 'crownlock'
-    ? 'crownlock'
-    : 'pathlock';
-  const maxBarricades = 10;
+function createValidatorError(code, message, status = 400) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  return err;
+}
 
-  let won = Boolean(submission?.won);
-  let barricadesUsed = clamp(Math.round(Number(submission?.barricadesUsed) || 0), 0, maxBarricades);
-  let movesCount = clamp(Math.round(Number(submission?.movesCount) || 0), 0, 500);
-  let progressPct = clamp(Math.round(Number(submission?.progress) || (won ? 100 : 25)), 0, 100);
-  const difficulty = ['easy', 'medium', 'hard'].includes(submission?.difficulty) ? submission.difficulty : 'medium';
+function computeAuthoritativeStrategyProgress(variant, playerState, won) {
+  if (won) return 100;
+  const pos = playerState?.pos;
+  const row = pos?.r ?? pos?.row;
+  const col = pos?.c ?? pos?.col;
+  if (typeof row !== 'number' || typeof col !== 'number') return 0;
 
-  if (authorMatchDoc && authorMatchDoc.gameType === variant) {
-    const seats = Array.isArray(authorMatchDoc.seats) ? authorMatchDoc.seats : [];
-    const uid = submission?._callerUid;
-    const seatIdx = uid ? seats.findIndex((s) => s.uid === uid) : -1;
-    if (seatIdx !== -1 && authorMatchDoc.players?.[seatIdx]) {
-      won = authorMatchDoc.status === 'finished' && authorMatchDoc.winnerIdx === seatIdx;
-      const pState = authorMatchDoc.players[seatIdx];
-      barricadesUsed = clamp(maxBarricades - (Number(pState.barricadesRemaining) ?? maxBarricades), 0, maxBarricades);
-      progressPct = won ? 100 : clamp(progressPct, 0, 95);
-    }
+  if (variant === 'crownlock') {
+    const dist = Math.abs(row - 5) + Math.abs(col - 5);
+    return clamp(Math.round(((5 - clamp(dist, 0, 5)) / 5) * 90), 0, 90);
   }
 
-  const clientSecs = clamp(Math.round(Number(submission?.timeElapsed) || 0), 1, 86400);
-  const timeElapsed = serverElapsedSec > 0 ? Math.max(1, serverElapsedSec) : clientSecs;
+  const seatIdx = Number(playerState?.index) === 1 ? 1 : 0;
+  const goalRow = typeof playerState?.goalRow === 'number'
+    ? playerState.goalRow
+    : (seatIdx === 1 ? 8 : 0);
+  const startRow = goalRow === 0 ? 8 : 0;
+  const totalSpan = Math.max(1, Math.abs(goalRow - startRow));
+  const remainingDist = Math.abs(row - goalRow);
+  const ratio = clamp((totalSpan - remainingDist) / totalSpan, 0, 1);
+  return clamp(Math.round(ratio * 90), 0, 90);
+}
+
+/**
+ * Authoritatively score a finished PATHLOCK / CROWNLOCK tournament match.
+ * Never falls back to or trusts client-submitted win, outcome, score, progress,
+ * barricadesUsed, movesCount, or difficulty values.
+ */
+export function scoreStrategySubmission(tournament, submission, serverElapsedSec, authorMatchDoc = null) {
+  if (!authorMatchDoc || typeof authorMatchDoc !== 'object') {
+    throw createValidatorError(
+      'failed-precondition',
+      'Authoritative strategy match state is required for competitive scoring.',
+      412
+    );
+  }
+
+  const variant = tournament?.gameType === 'crownlock' ? 'crownlock' : 'pathlock';
+  if (authorMatchDoc.gameType !== variant) {
+    throw createValidatorError(
+      'invalid-argument',
+      'Strategy match game type does not match this tournament.',
+      400
+    );
+  }
+
+  if (tournament?.id && authorMatchDoc.tournamentId !== tournament.id) {
+    throw createValidatorError(
+      'permission-denied',
+      'Strategy match does not belong to this tournament.',
+      403
+    );
+  }
+
+  if (authorMatchDoc.status !== 'finished') {
+    throw createValidatorError(
+      'failed-precondition',
+      'Strategy match has not finished yet.',
+      412
+    );
+  }
+
+  const seats = Array.isArray(authorMatchDoc.seats) ? authorMatchDoc.seats : [];
+  const uid = submission?._callerUid;
+  const seatIdx = uid ? seats.findIndex((s) => s.uid === uid && !s.isBot) : -1;
+  const pState = seatIdx !== -1 ? authorMatchDoc.players?.[seatIdx] : null;
+  if (seatIdx === -1 || !pState) {
+    throw createValidatorError(
+      'permission-denied',
+      'Authenticated player is not seated in this strategy match.',
+      403
+    );
+  }
+
+  const maxBarricades = 10;
+  const won = authorMatchDoc.winnerIdx === seatIdx;
+  const rawRemaining = pState.barricadesRemaining ?? maxBarricades;
+  const barricadesUsed = clamp(maxBarricades - Math.round(Number(rawRemaining) || 0), 0, maxBarricades);
+  const movesCount = clamp(Math.round(Number(authorMatchDoc.moveCount) || 0), 0, 500);
+  const progressPct = computeAuthoritativeStrategyProgress(variant, pState, won);
+  const difficulty = ['easy', 'medium', 'hard'].includes(tournament?.strategyDifficulty)
+    ? tournament.strategyDifficulty
+    : (['easy', 'medium', 'hard'].includes(authorMatchDoc.botDifficulty) ? authorMatchDoc.botDifficulty : 'medium');
+
+  const matchDurationSec = clamp(
+    Math.round(((Number(authorMatchDoc.updatedAtMs) || 0) - (Number(authorMatchDoc.createdAtMs) || 0)) / 1000),
+    1,
+    86400
+  );
+  const timeElapsed = serverElapsedSec > 0 ? Math.max(1, Math.round(serverElapsedSec)) : matchDurationSec;
 
   const baseWin = variant === 'crownlock' ? 1400 : 1000;
   const diffBonus = difficulty === 'hard' ? 200 : difficulty === 'medium' ? 100 : 0;
@@ -435,6 +506,10 @@ export function scoreStrategySubmission(tournament, submission, serverElapsedSec
     ? clamp(Math.round(80 + ((maxBarricades - barricadesUsed) * 2)), 0, 100)
     : clamp(Math.round(progressPct * 0.6), 0, 90);
 
+  const rawOutcome = won
+    ? 'win'
+    : (pState.eliminated ? (pState.eliminateReason || authorMatchDoc.winReason || 'eliminated') : (authorMatchDoc.winReason || 'loss'));
+
   return {
     score,
     displayScore: score,
@@ -442,9 +517,10 @@ export function scoreStrategySubmission(tournament, submission, serverElapsedSec
     progress: won ? 100 : progressPct,
     wpm: 0,
     timeElapsed,
+    matchId: sanitizeText(String(authorMatchDoc.matchId || ''), 120),
     strategyDetails: {
       variant,
-      outcome: won ? 'win' : sanitizeText(submission?.outcome || 'loss', 30),
+      outcome: sanitizeText(String(rawOutcome), 30),
       barricadesUsed,
       movesCount,
       difficulty,

@@ -4,7 +4,7 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { toast } from '../components/ui/Toast';
 import {
-  Grid, Sparkles, Trophy, Zap, CheckSquare, ChevronRight, Hash
+  Grid, Sparkles, Trophy, Zap, CheckSquare, ChevronRight, Hash, Compass, Crown, Cpu, Users, Globe
 } from 'lucide-react';
 import { sessionService } from '../services/session';
 
@@ -245,6 +245,100 @@ const PuzzlesLanding = () => {
               Play Shikaku <ChevronRight size={16} />
             </Button>
           </Card>
+        </div>
+      </section>
+
+      {/* Strategy Games */}
+      <section style={{ marginBottom: '3.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5rem' }}>
+          <div>
+            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.75rem', fontWeight: '800', marginBottom: '0.3rem' }}>
+              Strategy Games
+            </h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: 0 }}>
+              Original barricade and route-control arenas with AI, local pass-and-play, and online multiplayer rooms.
+            </p>
+          </div>
+          <Link to="/strategy" style={{ fontSize: '0.88rem', fontWeight: '700', color: 'var(--disc-strategy)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+            Strategy Hub <ChevronRight size={15} />
+          </Link>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.25rem' }}>
+          {[
+            {
+              key: 'pathlock',
+              title: 'PATHLOCK',
+              badge: '2-Player Race',
+              boardLabel: '9×9 Board · 10 Walls Each',
+              description: 'Duel across opposite edges on a 9×9 grid. Jump adjacent pawns and place 2-cell barricades while preserving an open path.',
+              route: '/arena/practice-pathlock',
+              localLabel: 'Local 2P',
+              accent: 'var(--disc-strategy)',
+              Icon: Compass
+            },
+            {
+              key: 'crownlock',
+              title: 'CROWNLOCK',
+              badge: '4-Player Arena',
+              boardLabel: '11×11 Board · Central Crown',
+              description: 'Four challengers converge from all sides toward the center Crown. Defend routes with multi-player BFS checks and timed turns.',
+              route: '/arena/practice-crownlock',
+              localLabel: 'Local 4P',
+              accent: 'var(--gold)',
+              Icon: Crown
+            }
+          ].map(({ key, title, badge, boardLabel, description, route, localLabel, accent, Icon }) => (
+            <Card key={key} hoverEffect style={{ padding: '1.75rem', justifyContent: 'space-between', gap: '1rem' }}>
+              <div>
+                <div style={{
+                  width: '46px', height: '46px', borderRadius: '12px',
+                  background: `color-mix(in srgb, ${accent} 14%, transparent)`,
+                  border: `1px solid color-mix(in srgb, ${accent} 32%, transparent)`,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1rem'
+                }}>
+                  <Icon size={24} color={accent} />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
+                  <span style={{
+                    padding: '0.2rem 0.6rem', borderRadius: '12px',
+                    background: `color-mix(in srgb, ${accent} 16%, transparent)`,
+                    color: accent, fontSize: '0.75rem', fontWeight: '700'
+                  }}>
+                    {badge}
+                  </span>
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{boardLabel}</span>
+                </div>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '0.55rem', color: 'var(--text-primary)' }}>
+                  {title}
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', lineHeight: 1.55, margin: 0 }}>
+                  {description}
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                <Button
+                  variant="primary"
+                  onClick={() => navigate(route)}
+                  style={{ width: '100%', padding: '0.7rem', fontSize: '0.9rem', fontWeight: '700' }}
+                >
+                  Play {title} <ChevronRight size={16} />
+                </Button>
+                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <Button variant="secondary" size="sm" onClick={() => navigate(`${route}?mode=bot`)} style={{ flex: 1 }}>
+                    <Cpu size={13} /> vs AI
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => navigate(`${route}?mode=local`)} style={{ flex: 1 }}>
+                    <Users size={13} /> {localLabel}
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => startPlaying(`${route}?mode=online`)} style={{ flex: 1 }}>
+                    <Globe size={13} /> Online
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          ))}
         </div>
       </section>
 

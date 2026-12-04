@@ -137,6 +137,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
   // Online / Tournament server-backed match state
   const [onlineMatch, setOnlineMatch] = useState(null);
   const [openRooms, setOpenRooms] = useState([]);
+  const [myActiveMatches, setMyActiveMatches] = useState([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [roomCodeInput, setRoomCodeInput] = useState(requestedRoomCode);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -297,7 +298,25 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
 
   // Move / Wall handlers (actionMode no longer gates pawn clicks)
 
-  // Load waiting rooms when entering online lobby
+  const onlineSessionKey = `omni_strategy_match_${variant}`;
+
+  const persistOnlineSession = useCallback((doc) => {
+    try {
+      if (doc?.matchId && ['waiting', 'active'].includes(doc.status)) {
+        sessionStorage.setItem(onlineSessionKey, JSON.stringify({ matchId: doc.matchId, roomCode: doc.roomCode }));
+      } else {
+        sessionStorage.removeItem(onlineSessionKey);
+      }
+    } catch (_e) {}
+  }, [onlineSessionKey]);
+
+  // Persist active online room across accidental page refreshes
+  useEffect(() => {
+    if (playMode !== 'online' || !onlineMatch) return;
+    persistOnlineSession(onlineMatch);
+  }, [playMode, onlineMatch, persistOnlineSession]);
+
+  // Load waiting & rejoinable rooms when entering online lobby
   const fetchOpenRooms = useCallback(async () => {
     if (!isPractice || playMode !== 'online') return;
     setRoomsLoading(true);
@@ -305,6 +324,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
       await ensureAuthSession();
       const res = await dbService.listStrategyMatches(variant);
       setOpenRooms(res?.openRooms || []);
+      setMyActiveMatches((res?.myMatches || []).filter((m) => m.status === 'waiting' || m.status === 'active'));
     } catch (err) {
       toast.error(err?.message || 'Could not load rooms.');
     } finally {
@@ -318,22 +338,42 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     }
   }, [isPractice, playMode, onlineMatch, fetchOpenRooms]);
 
-  // Auto-join if ?room=CODE was passed in URL
+  // Auto-rejoin via ?room=CODE or saved sessionStorage matchId after refresh
   useEffect(() => {
-    if (!isPractice || playMode !== 'online' || !requestedRoomCode || onlineMatch) return;
+    if (!isPractice || playMode !== 'online' || onlineMatch) return;
+    let savedSession = null;
+    try {
+      const raw = sessionStorage.getItem(onlineSessionKey);
+      savedSession = raw ? JSON.parse(raw) : null;
+    } catch (_e) {}
+
+    const joinPayload = requestedRoomCode
+      ? { roomCode: requestedRoomCode }
+      : (savedSession?.matchId ? { matchId: savedSession.matchId } : null);
+    if (!joinPayload) return;
+
     let active = true;
     const autoJoin = async () => {
       try {
         await ensureAuthSession();
-        const joined = await dbService.joinStrategyMatch({ roomCode: requestedRoomCode });
-        if (active && joined) setOnlineMatch(joined);
+        const joined = await dbService.joinStrategyMatch(joinPayload);
+        if (active && joined) {
+          if (joined.status === 'finished') {
+            try { sessionStorage.removeItem(onlineSessionKey); } catch (_e) {}
+          }
+          setOnlineMatch(joined);
+        }
       } catch (err) {
-        if (active) toast.error(err?.message || 'Unable to join room.');
+        if (!requestedRoomCode) {
+          try { sessionStorage.removeItem(onlineSessionKey); } catch (_e) {}
+        } else if (active) {
+          toast.error(err?.message || 'Unable to join room.');
+        }
       }
     };
     autoJoin();
     return () => { active = false; };
-  }, [isPractice, playMode, requestedRoomCode, onlineMatch, ensureAuthSession]);
+  }, [isPractice, playMode, requestedRoomCode, onlineMatch, onlineSessionKey, ensureAuthSession]);
 
   // Local AI turn execution
   useEffect(() => {
@@ -381,23 +421,10 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
         localStorage.removeItem(`started_${id}_${studentId}`);
       } catch (_e) {}
 
-      const seatIdx = mySeatIndex >= 0 ? mySeatIndex : 0;
-      const won = engineState.winnerIndex === seatIdx;
-      const myPlayer = engineState.players[seatIdx];
-      const usedWalls = cfg.barricadesPerPlayer - (myPlayer?.barricadesRemaining ?? cfg.barricadesPerPlayer);
-      const elapsedSec = Math.max(1, Math.round((Date.now() - matchStartMsRef.current) / 1000));
-
+      // Submit only authoritative match identifier; server computes winner, outcome, walls & score.
       dbService.saveResult(id, {
         studentId,
-        matchId: onlineMatch.matchId,
-        won,
-        outcome: won ? 'win' : (engineState.winReason || 'loss'),
-        barricadesUsed: usedWalls,
-        movesCount: onlineMatch.moveCount || engineState.turnNumber || 1,
-        difficulty,
-        progress: won ? 100 : 50,
-        timeElapsed: elapsedSec,
-        wpm: 0
+        matchId: onlineMatch.matchId
       }).then(() => {
         setResultSaved(true);
         setTimeout(() => navigate(`/leaderboard/${id}`), 2500);
@@ -406,9 +433,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
       });
     }
   }, [
-    engineState.status, engineState.winnerIndex, engineState.winReason, engineState.players,
-    engineState.turnNumber, resultSaved, isPractice, onlineMatch, studentId, id, mySeatIndex,
-    cfg.barricadesPerPlayer, difficulty, navigate
+    engineState.status, resultSaved, isPractice, onlineMatch, studentId, id, navigate
   ]);
 
   // Anti-cheat for graded tournament matches
@@ -486,6 +511,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
 
   const handleRestartLocal = (nextMode = playMode, nextTimeSec = turnTimeSec) => {
     if (botTimerRef.current) clearTimeout(botTimerRef.current);
+    try { sessionStorage.removeItem(onlineSessionKey); } catch (_e) {}
     setOnlineMatch(null);
     setResultSaved(false);
     setSaveError('');
@@ -767,6 +793,46 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
                 <RefreshCw size={13} /> Refresh
               </Button>
             </div>
+
+            {myActiveMatches.length > 0 && (
+              <div style={{ marginBottom: '0.9rem' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', color: 'var(--brand-primary)', marginBottom: '0.45rem' }}>
+                  Reconnect to Your Active Match
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  {myActiveMatches.map((m) => (
+                    <div
+                      key={m.matchId}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '0.55rem 0.75rem',
+                        borderRadius: '10px',
+                        border: '1px solid var(--brand-primary)',
+                        background: 'var(--brand-primary-subtle)'
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: '700', fontSize: '0.86rem' }}>Room {m.roomCode}</div>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                          {m.status === 'active' ? `In Progress · Turn ${(m.turnNumber || 1)}` : 'Waiting for players'}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        disabled={actionPending}
+                        onClick={() => handleJoinRoom({ matchId: m.matchId })}
+                      >
+                        Rejoin
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {openRooms.length === 0 ? (
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', padding: '0.75rem', borderRadius: '10px', background: 'var(--surface-muted)' }}>

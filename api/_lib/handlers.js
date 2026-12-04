@@ -1333,12 +1333,11 @@ export const handlers = {
 
     // Pre-read tournament, secrets, access, and legacy result checks OUTSIDE transaction so all 200+ concurrent submissions touch 100% disjoint per-student documents
     const matchId = submission?.matchId ? String(submission.matchId).trim() : null;
-    const [tSnap, sSnap, accessSnap, legacyResSnap, matchSnap] = await Promise.all([
+    const [tSnap, sSnap, accessSnap, legacyResSnap] = await Promise.all([
       tRef.get(),
       sRef.get(),
       accessRef.get(),
-      db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1).get(),
-      matchId ? db.collection('strategyMatches').doc(matchId).get() : Promise.resolve(null)
+      db.collection('results').where('competitionId', '==', competitionId).where('studentId', '==', studentId).limit(1).get()
     ]);
 
     if (!tSnap.exists) {
@@ -1362,11 +1361,20 @@ export const handlers = {
 
     const allowedRetakes = Array.isArray(tournament.allowedRetakes) ? tournament.allowedRetakes : [];
     const hasLegacyConflict = !legacyResSnap.empty && !allowedRetakes.includes(studentId);
+    const gType = tournament.gameType || 'typing';
+    const isStrategyTournament = gType === 'pathlock' || gType === 'crownlock';
+
+    if (isStrategyTournament && submission.abandoned !== true && !matchId) {
+      throw new ApiError('invalid-argument', 'A valid strategy matchId is required for competitive submission.', 400);
+    }
+
+    const matchRef = isStrategyTournament && matchId ? db.collection('strategyMatches').doc(matchId) : null;
 
     const savedResult = await db.runTransaction(async (tx) => {
-      const [attemptSnap, existingResSnap] = await Promise.all([
+      const [attemptSnap, existingResSnap, matchSnap] = await Promise.all([
         tx.get(attemptRef),
-        tx.get(resultRef)
+        tx.get(resultRef),
+        matchRef ? tx.get(matchRef) : Promise.resolve(null)
       ]);
 
       if (!attemptSnap.exists) {
@@ -1394,7 +1402,6 @@ export const handlers = {
       const serverElapsedSec = Math.max(1, Math.floor((now - (Number(attempt.startedAtMs) || now)) / 1000));
 
       let validatedMetrics;
-      const gType = tournament.gameType || 'typing';
 
       if (submission.abandoned === true) {
         validatedMetrics = validateAndScoreAbandonment();
@@ -1406,14 +1413,25 @@ export const handlers = {
         validatedMetrics = scoreMapSubmission(tournament, submission, serverElapsedSec);
       } else if (['nonogram', 'shikaku', 'sudoku', 'logic-puzzle'].includes(gType)) {
         validatedMetrics = scoreLogicPuzzleSubmission(tournament, submission, serverElapsedSec);
-      } else if (gType === 'pathlock' || gType === 'crownlock') {
-        const authorMatchDoc = matchSnap?.exists ? matchSnap.data() : null;
-        validatedMetrics = scoreStrategySubmission(
-          tournament,
-          { ...submission, _callerUid: uid },
-          serverElapsedSec,
-          authorMatchDoc
-        );
+      } else if (isStrategyTournament) {
+        if (!matchSnap?.exists) {
+          throw new ApiError('not-found', 'Referenced strategy match does not exist.', 404);
+        }
+        const authorMatchDoc = matchSnap.data();
+        try {
+          validatedMetrics = scoreStrategySubmission(
+            { ...tournament, id: competitionId },
+            { _callerUid: uid },
+            serverElapsedSec,
+            authorMatchDoc
+          );
+        } catch (scoreErr) {
+          throw new ApiError(
+            scoreErr.code || 'failed-precondition',
+            scoreErr.message || 'Strategy match validation failed.',
+            scoreErr.status || 412
+          );
+        }
       } else {
         validatedMetrics = scoreTypingSubmission(tournament, submission, serverElapsedSec);
       }
