@@ -178,7 +178,7 @@ const Footer = () => {
                   onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
-                  Host a Tournament (PIN Access)
+                  Host a Tournament (Code Access)
                 </Link>
               </li>
               <li>
@@ -256,6 +256,11 @@ const Footer = () => {
         }}>
           <div>
             © {new Date().getFullYear()} <strong>Omni Arena</strong>. All rights reserved.
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+            <Link to="/about" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>About</Link>
+            <Link to="/contact" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Contact</Link>
+            <Link to="/privacy" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Privacy &amp; Telemetry</Link>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <span>Crafted with</span>

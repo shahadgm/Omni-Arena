@@ -34,6 +34,18 @@ const ROUTE_METADATA = {
     title: 'Community Feedback & Feature Requests — Omni Arena',
     description: 'Share suggestions, report bugs, and vote on upcoming features for Omni Arena educational and esports competitions.'
   },
+  '/about': {
+    title: 'About Omni Arena — Platform Overview',
+    description: 'Learn about Omni Arena multi-discipline competitions, server-verified scoring, and free practice arenas.'
+  },
+  '/contact': {
+    title: 'Contact & Support — Omni Arena',
+    description: 'Reach Omni Arena support through the in-app Feedback desk or the GitHub issue tracker.'
+  },
+  '/privacy': {
+    title: 'Privacy & Anti-Cheat Telemetry Disclosure — Omni Arena',
+    description: 'Transparent summary of anti-cheat telemetry, account data handling, and privacy safeguards on Omni Arena.'
+  },
   '/leaderboard': {
     title: 'Leaderboards & Rankings — Omni Arena',
     description: 'Browse live standings, practice high scores, and medal rankings across all Omni Arena tournaments and disciplines.'

@@ -38,6 +38,9 @@ const GeographyLanding = lazyWithRetry(() => import('./pages/GeographyLanding'))
 const TypingLanding = lazyWithRetry(() => import('./pages/TypingLanding'));
 const PuzzlesLanding = lazyWithRetry(() => import('./pages/PuzzlesLanding'));
 const StrategyLanding = lazyWithRetry(() => import('./pages/StrategyLanding'));
+const AboutPage = lazyWithRetry(() => import('./pages/InfoPages').then(m => ({ default: m.AboutPage })));
+const ContactPage = lazyWithRetry(() => import('./pages/InfoPages').then(m => ({ default: m.ContactPage })));
+const PrivacyPage = lazyWithRetry(() => import('./pages/InfoPages').then(m => ({ default: m.PrivacyPage })));
 
 const PageLoader = () => (
   <div className="container" style={{ maxWidth: '1040px', padding: '2.5rem 1rem' }}>
@@ -94,6 +97,9 @@ const AppContent = ({ theme, toggleTheme }) => {
                 <Route path="/leaderboard/:id" element={<LeaderboardPage />} />
                 <Route path="/history" element={<StudentHistory />} />
                 <Route path="/feedback" element={<FeedbackPage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
                 
                 <Route path="/tournament/create" element={<CreateTournament />} />
                 <Route path="/tournament/edit/:id" element={<CreateTournament />} />

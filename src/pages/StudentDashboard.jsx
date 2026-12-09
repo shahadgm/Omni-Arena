@@ -25,6 +25,7 @@ const StudentDashboard = () => {
   const [practiceFilter, setPracticeFilter] = useState('all'); // 'all' | 'Typing' | 'Quiz' | 'Map' | 'Puzzles'
   const [myTournaments, setMyTournaments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [showNewMapSetModal, setShowNewMapSetModal] = useState(false);
   
   // Inline code search state
@@ -46,12 +47,37 @@ const StudentDashboard = () => {
   const studentDisplayName = rawStudent.replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '');
   const practiceRef = useRef(null);
 
-  const fetchAllTournaments = async () => {
+  const fetchAllTournaments = async ({ forceRefresh = false } = {}) => {
     setLoading(true);
+    setLoadError('');
     try {
-      const data = await dbService.getTournaments();
+      const hostTask = (async () => {
+        if (currentUser?.role === 'admin' && await authService.refreshAdminClaim()) {
+          return dbService.getAdminTournaments();
+        }
+        if (!authService.isGuest() && authService.isAuthenticated()) {
+          return dbService.getHostedTournaments();
+        }
+        return [];
+      })();
+
+      const histTask = (!authService.isGuest() && currentUser?.username)
+        ? dbService.getStudentHistory(currentUser.username)
+        : Promise.resolve([]);
+
+      const [tournamentsRes, hostedRes, historyRes] = await Promise.allSettled([
+        dbService.getTournaments(100, { forceRefresh }),
+        hostTask,
+        histTask
+      ]);
+
+      if (tournamentsRes.status === 'rejected') {
+        throw tournamentsRes.reason || new Error('Unable to load tournaments.');
+      }
+
+      const data = tournamentsRes.value || [];
       const now = new Date();
-      const publicDocs = (data || []).filter(t => !t.isPrivate);
+      const publicDocs = data.filter(t => !t.isPrivate);
 
       const live = publicDocs
         .filter(t => new Date(t.startTime) <= now && new Date(t.endTime) >= now)
@@ -70,50 +96,39 @@ const StudentDashboard = () => {
         setCompTab('upcoming');
       }
 
-      // 2. Fetch tournaments hosted by Admin only when current session is cached as admin (avoid Auth token refresh for every student/guest)
-      if (currentUser?.role === 'admin' && await authService.refreshAdminClaim()) {
-        try {
-          const adminTourneys = await dbService.getAdminTournaments();
-          setMyTournaments(adminTourneys.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
-        } catch (_adminErr) {
-          setMyTournaments([]);
-        }
+      if (hostedRes.status === 'fulfilled') {
+        setMyTournaments((hostedRes.value || []).sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
       } else {
         setMyTournaments([]);
       }
 
-      // 3. Fetch personal participation & real summary metrics for registered users
-      if (!authService.isGuest() && currentUser?.username) {
-        try {
-          const hist = await dbService.getStudentHistory(currentUser.username);
-          const nameMap = {};
-          data.forEach(t => { nameMap[t.id] = t.name; });
-          const cleanHist = hist || [];
-          const doneIds = new Set(cleanHist.map(h => h.competitionId).filter(Boolean));
-          setParticipatedIds(doneIds);
-          setRecentHistory(cleanHist.slice(0, 3).map(h => ({ ...h, tournamentName: nameMap[h.competitionId] || h.competitionId })));
+      if (historyRes.status === 'fulfilled' && !authService.isGuest() && currentUser?.username) {
+        const cleanHist = historyRes.value || [];
+        const nameMap = {};
+        data.forEach(t => { nameMap[t.id] = t.name; });
+        const doneIds = new Set(cleanHist.map(h => h.competitionId).filter(Boolean));
+        setParticipatedIds(doneIds);
+        setRecentHistory(cleanHist.slice(0, 3).map(h => ({ ...h, tournamentName: nameMap[h.competitionId] || h.competitionId })));
 
-          if (cleanHist.length > 0) {
-            const validAcc = cleanHist.filter(h => typeof h.accuracy === 'number' && !h.abandoned);
-            const avgAcc = validAcc.length > 0
-              ? Math.round(validAcc.reduce((s, h) => s + h.accuracy, 0) / validAcc.length)
-              : null;
-            const wpmMatches = cleanHist.filter(h => typeof h.wpm === 'number' && h.wpm > 0 && !h.abandoned);
-            const bestWpm = wpmMatches.length > 0 ? Math.max(...wpmMatches.map(h => Math.round(h.wpm))) : null;
-            setPerfStats({
-              matches: cleanHist.length,
-              avgAccuracy: avgAcc,
-              bestWpm
-            });
-          } else {
-            setPerfStats(null);
-          }
-        } catch (_histErr) {
-          // Ignore non-critical history preview fetch error
+        if (cleanHist.length > 0) {
+          const validAcc = cleanHist.filter(h => typeof h.accuracy === 'number' && !h.abandoned);
+          const avgAcc = validAcc.length > 0
+            ? Math.round(validAcc.reduce((s, h) => s + h.accuracy, 0) / validAcc.length)
+            : null;
+          const wpmMatches = cleanHist.filter(h => typeof h.wpm === 'number' && h.wpm > 0 && !h.abandoned);
+          const bestWpm = wpmMatches.length > 0 ? Math.max(...wpmMatches.map(h => Math.round(h.wpm))) : null;
+          setPerfStats({
+            matches: cleanHist.length,
+            avgAccuracy: avgAcc,
+            bestWpm
+          });
+        } else {
+          setPerfStats(null);
         }
       }
     } catch (err) {
       console.error('Error fetching tournaments:', err);
+      setLoadError(err?.message || 'Unable to load competitions. Please retry.');
     } finally {
       setLoading(false);
     }
@@ -194,8 +209,8 @@ const StudentDashboard = () => {
 
   const handleDeleteTournament = async (id, name) => {
     try {
-      const isAdmin = await authService.refreshAdminClaim();
-      if (!isAdmin) return;
+      if (!authService.isAuthenticated() || authService.isGuest()) return;
+      await authService.refreshAdminClaim();
 
       setPendingDeleteModal({ id, name });
     } catch (err) {
@@ -443,6 +458,21 @@ const StudentDashboard = () => {
             return <SkeletonCardGrid count={3} minWidth="290px" />;
           }
 
+          if (loadError) {
+            return (
+              <EmptyState
+                icon={<Trophy size={28} />}
+                title="Unable to Load Competitions"
+                description={loadError}
+                actions={
+                  <Button onClick={() => fetchAllTournaments({ forceRefresh: true })} size="sm">
+                    Retry Loading
+                  </Button>
+                }
+              />
+            );
+          }
+
           if (displayed.length === 0) {
             return (
               <EmptyState
@@ -457,7 +487,7 @@ const StudentDashboard = () => {
                 description="Have a private room code? Enter it above to unlock a private match—or jump into any Solo Practice arena below."
                 actions={
                   <>
-                    {authService.isAdmin() && (
+                    {!authService.isGuest() && authService.isAuthenticated() && (
                       <Button onClick={() => navigate('/tournament/create')} size="sm">
                         <Plus size={15} /> Host Competition
                       </Button>

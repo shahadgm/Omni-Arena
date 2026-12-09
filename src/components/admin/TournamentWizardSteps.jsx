@@ -362,7 +362,7 @@ export const TournamentReviewStep = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             {isPrivate ? (
               <span className="status-pill status-pill-upcoming">
-                <Lock size={12} /> Private PIN
+                <Lock size={12} /> Private Code
               </span>
             ) : (
               <span className="status-pill status-pill-live">

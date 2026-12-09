@@ -471,7 +471,7 @@ const ArenaRouter = () => {
       default:
         return tournamentObj?.typingMode === 'blind' && !isPractice
           ? <BlindTypingArena tournament={tournamentObj} attemptInfo={attemptInfo} />
-          : <CompetitionArena />;
+          : <CompetitionArena attemptInfo={attemptInfo} />;
     }
   };
 
@@ -512,7 +512,7 @@ const ArenaRouter = () => {
       
       {/* Render the arena - hide only if user exited full screen after entering it */}
       <div style={{ display: !isPractice && !isMobileDevice && everEnteredFullscreen && !isFullscreen && hasStarted ? 'none' : 'flex', width: '100%', flex: 1, flexDirection: 'column' }}>
-        <Suspense fallback={<div className="page-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>Loading arena components...</div>}>
+        <Suspense fallback={<div className="container" style={{ maxWidth: '820px', padding: '3rem 1rem' }}><SkeletonCardGrid count={1} minWidth="280px" /></div>}>
           {renderArena()}
         </Suspense>
       </div>

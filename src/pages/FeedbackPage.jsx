@@ -111,7 +111,7 @@ const FeedbackPage = () => {
   };
 
   return (
-    <div className="container" style={{ maxWidth: '840px', margin: '0 auto', padding: '1rem', paddingBottom: '4rem' }}>
+    <div className="container" style={{ maxWidth: '840px', margin: '0 auto', padding: '1rem 1rem 4rem' }}>
       
       {/* Back button */}
       <div style={{ marginBottom: '1.5rem' }}>

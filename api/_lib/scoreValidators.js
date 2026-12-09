@@ -17,6 +17,7 @@ export function validateAndScoreAbandonment() {
     accuracy: 0,
     progress: 0,
     wpm: 0,
+    timeElapsed: 0,
     abandoned: true
   };
 }
@@ -381,11 +382,13 @@ export function scoreLogicPuzzleSubmission(tournament, submission, serverElapsed
 
   const score = avgPoints > 0 ? Math.max(1, (avgPoints * 100000) - timeElapsed) : 0;
 
+  const progress = Math.min(100, Math.round((sanitizedPuzzles.length / Math.max(expectedCount, 1)) * 100));
+
   return {
     score,
     displayScore: avgPoints,
     accuracy: avgAccuracy,
-    progress: 100,
+    progress,
     wpm: 0,
     timeElapsed,
     puzzleDetails: sanitizedPuzzles

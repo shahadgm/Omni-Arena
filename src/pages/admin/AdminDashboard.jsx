@@ -741,7 +741,7 @@ const AdminDashboard = () => {
   }
 
   return (
-    <div className="container" style={{ maxWidth: '1120px', margin: '0 auto', padding: '1rem', paddingBottom: '4rem' }}>
+    <div className="container" style={{ maxWidth: '1120px', margin: '0 auto', padding: '1rem 1rem 4rem' }}>
       
       {/* Header Banner */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.75rem', flexWrap: 'wrap', gap: '1rem' }}>
@@ -1041,8 +1041,8 @@ const AdminDashboard = () => {
               <input 
                 type="text"
                 className="input-ui"
-                aria-label="Search tournaments by name, PIN, host, or ID"
-                placeholder="Search by name, PIN, host, or ID..."
+                aria-label="Search tournaments by name, code, host, or ID"
+                placeholder="Search by name, code, host, or ID..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{ paddingRight: searchQuery ? '2.25rem' : undefined }}
@@ -1248,15 +1248,15 @@ const AdminDashboard = () => {
                           <div>
                             {t.isPrivate ? (
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.28rem', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '7px', padding: '0.22rem 0.48rem', fontSize: '0.78rem' }}>
-                                <Lock size={12} color="var(--primary-text)" aria-label="Private PIN room" />
+                                <Lock size={12} color="var(--primary-text)" aria-label="Private code room" />
                                 <span style={{ fontFamily: 'var(--font-mono)', fontWeight: '700', letterSpacing: '0.04em', color: 'var(--text-primary)' }}>
                                   {isRevealed ? t.accessCode : '••••••'}
                                 </span>
                                 <button 
                                   type="button"
                                   onClick={() => toggleRevealCode(t.id)} 
-                                  title={isRevealed ? "Hide PIN code" : "Reveal PIN code"}
-                                  aria-label={isRevealed ? `Hide PIN code for ${t.name}` : `Reveal PIN code for ${t.name}`}
+                                  title={isRevealed ? "Hide access code" : "Reveal access code"}
+                                  aria-label={isRevealed ? `Hide access code for ${t.name}` : `Reveal access code for ${t.name}`}
                                   style={{ background: 'none', border: 'none', padding: '2px', cursor: 'pointer', color: 'var(--text-tertiary)', display: 'inline-flex', alignItems: 'center' }}
                                 >
                                   {isRevealed ? <EyeOff size={12} /> : <Eye size={12} />}
@@ -1264,8 +1264,8 @@ const AdminDashboard = () => {
                                 <button 
                                   type="button"
                                   onClick={(e) => handleCopyCode(t.id, t.accessCode, e)} 
-                                  title="Copy PIN code"
-                                  aria-label={`Copy PIN code for ${t.name}`}
+                                  title="Copy access code"
+                                  aria-label={`Copy access code for ${t.name}`}
                                   style={{ background: 'none', border: 'none', padding: '2px', cursor: 'pointer', color: isCopied ? 'var(--success)' : 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center' }}
                                 >
                                   {isCopied ? <Check size={12} color="var(--success)" /> : <Copy size={12} />}
@@ -1431,8 +1431,8 @@ const AdminDashboard = () => {
                             <button 
                               type="button"
                               onClick={() => toggleRevealCode(t.id)} 
-                              title={isRevealed ? "Hide PIN code" : "Reveal PIN code"}
-                              aria-label={isRevealed ? `Hide PIN code for ${t.name}` : `Reveal PIN code for ${t.name}`}
+                              title={isRevealed ? "Hide access code" : "Reveal access code"}
+                              aria-label={isRevealed ? `Hide access code for ${t.name}` : `Reveal access code for ${t.name}`}
                               style={{ background: 'none', border: 'none', padding: '2px', cursor: 'pointer', color: 'var(--text-tertiary)', display: 'inline-flex', alignItems: 'center' }}
                             >
                               {isRevealed ? <EyeOff size={11} /> : <Eye size={11} />}
@@ -1440,8 +1440,8 @@ const AdminDashboard = () => {
                             <button 
                               type="button"
                               onClick={(e) => handleCopyCode(t.id, t.accessCode, e)} 
-                              title="Copy PIN code"
-                              aria-label={`Copy PIN code for ${t.name}`}
+                              title="Copy access code"
+                              aria-label={`Copy access code for ${t.name}`}
                               style={{ background: 'none', border: 'none', padding: '2px', cursor: 'pointer', color: isCopied ? 'var(--success)' : 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center' }}
                             >
                               {isCopied ? <Check size={11} color="var(--success)" /> : <Copy size={11} />}
@@ -1491,7 +1491,10 @@ const AdminDashboard = () => {
             </div>
 
             {tournamentsPage.hasMore && (
-              <div style={{ padding: '1rem', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'center' }}>
+              <div style={{ padding: '1rem', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  Showing <strong>{tournaments.length}</strong> loaded tournaments — more pages available.
+                </span>
                 <Button
                   variant="secondary"
                   onClick={() => fetchTournaments(true)}

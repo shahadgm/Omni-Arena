@@ -13,6 +13,41 @@ import {
   ChevronDown, ChevronUp, Users, Calendar, Keyboard, MapPin, Grid, HelpCircle, Sparkles, Filter, Shield
 } from 'lucide-react';
 
+const formatCandidateName = (entry) => {
+  const raw = (entry?.displayName || entry?.studentId || 'Contestant')
+    .replace(/^guest:/i, '')
+    .replace(/_[a-f0-9]{6,16}$/i, '')
+    .replace(/_[a-z0-9]{5,8}$/, '');
+  if (raw.includes('@')) {
+    return raw.split('@')[0] || 'Contestant';
+  }
+  return raw || 'Contestant';
+};
+
+const formatEntryPoints = (entry, isPuzzle) => {
+  if (!entry) return 0;
+  let raw = entry.displayScore !== undefined && entry.displayScore !== null
+    ? Number(entry.displayScore)
+    : Number(entry.score);
+  if (isPuzzle) {
+    if (entry.displayScore === undefined || entry.displayScore === null) {
+      raw = entry.score > 100000 ? Math.round(entry.score / 100000) : Number(entry.score || 0);
+    }
+    return Number.isFinite(raw) ? (Number.isInteger(raw) ? raw : Number(raw.toFixed(1))) : 0;
+  }
+  if ((!Number.isFinite(raw) || raw === 0) && entry.abandoned !== true) {
+    if (typeof entry.correctAnswers === 'number' && entry.correctAnswers > 0) {
+      raw = entry.correctAnswers;
+    } else if (Number(entry.score) > 0) {
+      raw = Number(entry.score);
+    } else if (entry.wpm > 0 && entry.accuracy > 0) {
+      raw = (entry.wpm * entry.accuracy) / 100;
+    }
+  }
+  if (!Number.isFinite(raw)) return 0;
+  return Number.isInteger(raw) ? raw : Number(raw.toFixed(1));
+};
+
 const LeaderboardPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -31,6 +66,8 @@ const LeaderboardPage = () => {
   // Directory state when no id is passed
   const [availableTournaments, setAvailableTournaments] = useState([]);
   const [dirCategoryFilter, setDirCategoryFilter] = useState('all');
+  const [fetchError, setFetchError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
 
   // Search & Pagination
   const [searchQuery, setSearchQuery] = useState('');
@@ -172,61 +209,76 @@ const LeaderboardPage = () => {
 
     const fetchLeaderboard = async () => {
       setLoading(true);
+      setFetchError('');
+      setNotFound(false);
+      setTournament(null);
+      setLeaderboard([]);
+      setSearchQuery('');
+      setCurrentPage(1);
 
       // Directory mode: When accessing /leaderboard with no :id
       if (!id) {
         try {
           const tournamentsList = await dbService.getTournaments();
-          setAvailableTournaments(tournamentsList);
+          setAvailableTournaments(tournamentsList || []);
           setTitle('Standings & Leaderboards');
         } catch (err) {
           console.error('Error fetching tournaments list for leaderboard directory:', err);
+          setFetchError(err?.message || 'Unable to load leaderboards. Please check your connection and retry.');
         } finally {
           setLoading(false);
         }
         return;
       }
 
-      let detectedGameType = 'typing';
-      if (id.startsWith('practice-')) {
-        const type = id.replace('practice-', '');
-        setTitle(`${type.charAt(0).toUpperCase() + type.slice(1)} Practice Mode`);
-        if (id.startsWith('practice-quiz')) detectedGameType = 'quiz';
-        else if (id.startsWith('practice-nonogram')) detectedGameType = 'nonogram';
-        else if (id.startsWith('practice-shikaku')) detectedGameType = 'shikaku';
-        else if (id.startsWith('practice-sudoku')) detectedGameType = 'sudoku';
-        else if (id.startsWith('practice-map')) detectedGameType = 'map';
-        else if (id.startsWith('practice-crossword')) detectedGameType = 'crossword';
-        else detectedGameType = 'typing';
-        setGameType(detectedGameType);
-      } else {
-        const t = await dbService.getTournament(id);
-        if (t) {
-          setTournament(t);
-          setTitle(t.name);
-          detectedGameType = t.gameType || 'typing';
+      try {
+        let detectedGameType = 'typing';
+        if (id.startsWith('practice-')) {
+          const type = id.replace('practice-', '');
+          setTitle(`${type.charAt(0).toUpperCase() + type.slice(1)} Practice Mode`);
+          if (id.startsWith('practice-quiz')) detectedGameType = 'quiz';
+          else if (id.startsWith('practice-nonogram')) detectedGameType = 'nonogram';
+          else if (id.startsWith('practice-shikaku')) detectedGameType = 'shikaku';
+          else if (id.startsWith('practice-sudoku')) detectedGameType = 'sudoku';
+          else if (id.startsWith('practice-map')) detectedGameType = 'map';
+          else if (id.startsWith('practice-crossword')) detectedGameType = 'crossword';
+          else if (id.startsWith('practice-pathlock')) detectedGameType = 'pathlock';
+          else if (id.startsWith('practice-crownlock')) detectedGameType = 'crownlock';
+          else detectedGameType = 'typing';
           setGameType(detectedGameType);
-          if (detectedGameType === 'typing' && t.typingMode === 'blind') {
-            setLeaderboard([]);
+        } else {
+          const t = await dbService.getTournament(id);
+          if (t) {
+            setTournament(t);
+            setTitle(t.name);
+            detectedGameType = t.gameType || 'typing';
+            setGameType(detectedGameType);
+            if (detectedGameType === 'typing' && t.typingMode === 'blind') {
+              setLeaderboard([]);
+              setLoading(false);
+              return;
+            }
+          } else {
+            setNotFound(true);
             setLoading(false);
             return;
           }
-        } else {
-          setNotFound(true);
-          setLoading(false);
-          return;
         }
-      }
 
-      const data = await dbService.getLeaderboard(id, 200, {
-        includeOwnDetails: detectedGameType === 'quiz'
-      });
-      setLeaderboard(data);
-      setLoading(false);
+        const data = await dbService.getLeaderboard(id, 200, {
+          includeOwnDetails: detectedGameType === 'quiz'
+        });
+        setLeaderboard(data || []);
+      } catch (err) {
+        console.error('Error loading standings:', err);
+        setFetchError(err?.message || 'Unable to load standings.');
+      } finally {
+        setLoading(false);
+      }
     };
     
     fetchLeaderboard();
-  }, [id, isAdmin]);
+  }, [id, isAdmin, reloadTick]);
 
   const isPuzzle = gameType === 'nonogram' || gameType === 'shikaku' || gameType === 'sudoku' || gameType === 'logic-puzzle';
   const isStrategy = gameType === 'pathlock' || gameType === 'crownlock';
@@ -327,7 +379,7 @@ const LeaderboardPage = () => {
 
   const myRankIndex = useMemo(() => {
     if (!myStudentId) return -1;
-    return rankedLeaderboard.findIndex(e => e.studentId.toLowerCase() === myStudentId);
+    return rankedLeaderboard.findIndex(e => (e.studentId || '').toLowerCase() === myStudentId);
   }, [rankedLeaderboard, myStudentId]);
 
   const top3 = useMemo(() => {
@@ -447,6 +499,17 @@ const LeaderboardPage = () => {
 
           {loading ? (
             <SkeletonCardGrid count={3} minWidth="280px" />
+          ) : fetchError ? (
+            <EmptyState
+              icon={<Trophy size={26} />}
+              title="Unable to Load Leaderboards"
+              description={fetchError}
+              actions={
+                <Button variant="primary" size="sm" onClick={() => setReloadTick(t => t + 1)}>
+                  Retry
+                </Button>
+              }
+            />
           ) : filteredTourneys.length === 0 ? (
             <EmptyState
               icon={<Trophy size={26} />}
@@ -462,14 +525,30 @@ const LeaderboardPage = () => {
             />
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '1rem' }}>
-              {filteredTourneys.map(t => (
+              {filteredTourneys.map(t => {
+                const nowMs = Date.now();
+                const startMs = t.startTime ? new Date(t.startTime).getTime() : 0;
+                const endMs = t.endTime ? new Date(t.endTime).getTime() : 0;
+                const statusLabel = nowMs < startMs ? 'Upcoming' : (endMs && nowMs > endMs ? 'Ended' : 'Live');
+                const statusCls = statusLabel === 'Live'
+                  ? 'status-pill status-pill-live'
+                  : statusLabel === 'Upcoming'
+                    ? 'status-pill status-pill-warning'
+                    : 'status-pill status-pill-ended';
+                const rawHost = t.creatorName || t.createdBy || 'Organizer';
+                const cleanHost = rawHost.includes('@') ? rawHost.split('@')[0] : rawHost;
+                const dateDisplay = t.startTime
+                  ? new Date(t.startTime).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                  : '';
+
+                return (
                 <Card key={t.id} hoverEffect={true} style={{ display: 'flex', flexDirection: 'column', padding: '1.25rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', gap: '0.5rem' }}>
                     <span className={getBadgeClass(t.gameType || 'typing')}>
                       {t.typingMode === 'blind' ? 'BLIND TYPING' : (t.gameType || 'typing').toUpperCase()}
                     </span>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}>
-                      #{t.id.slice(0, 8)}
+                    <span className={statusCls}>
+                      {statusLabel}
                     </span>
                   </div>
 
@@ -477,19 +556,25 @@ const LeaderboardPage = () => {
                     {t.name}
                   </h3>
                   
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '1.25rem', flex: 1 }}>
-                    Host: <strong>{t.creatorName || t.createdBy || 'Organizer'}</strong>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: dateDisplay ? '0.25rem' : '1.25rem' }}>
+                    Host: <strong>{cleanHost}</strong>
                   </p>
+                  {dateDisplay && (
+                    <p style={{ color: 'var(--text-tertiary)', fontSize: '0.76rem', marginBottom: '1.15rem', display: 'flex', alignItems: 'center', gap: '0.35rem', flex: 1 }}>
+                      <Calendar size={12} /> {dateDisplay}
+                    </p>
+                  )}
 
                   <Button 
                     variant="primary" 
                     onClick={() => navigate(`/leaderboard/${t.id}`)}
-                    style={{ width: '100%', padding: '0.55rem', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
+                    style={{ width: '100%', marginTop: 'auto', padding: '0.55rem', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
                   >
                     <Trophy size={15} /> View Standings
                   </Button>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -568,9 +653,11 @@ const LeaderboardPage = () => {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.25rem 0.65rem', borderRadius: '6px', background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: '0.75rem', fontWeight: '700', color: 'var(--primary-text)', marginBottom: '0.4rem', letterSpacing: '0.04em' }}>
-              {tournament?.typingMode === 'blind'
-                ? 'BLIND TYPING • ORGANIZER PRIVATE'
-                : `${(gameType || 'competition').toUpperCase()} • ${isHidden ? 'RESULTS HIDDEN' : `${leaderboard.length} CANDIDATES`}`}
+              {loading
+                ? 'LOADING STANDINGS...'
+                : tournament?.typingMode === 'blind'
+                  ? 'BLIND TYPING • ORGANIZER PRIVATE'
+                  : `${(gameType || 'competition').toUpperCase()} • ${isHidden ? 'RESULTS HIDDEN' : `${leaderboard.length} CANDIDATES`}`}
             </div>
             <h1 style={{ fontSize: '1.85rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.65rem', color: 'var(--text-primary)', margin: 0 }}>
               <Trophy size={28} color="var(--primary)" /> {title || 'Tournament Standings'}
@@ -578,7 +665,7 @@ const LeaderboardPage = () => {
           </div>
 
           {/* User's Current Rank Chip */}
-          {!isHidden && myRankIndex !== -1 && (
+          {!loading && !isHidden && myRankIndex !== -1 && (
             <div style={{ 
               background: 'var(--surface)', 
               border: '1.5px solid var(--primary)', 
@@ -593,7 +680,7 @@ const LeaderboardPage = () => {
               <div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', textTransform: 'uppercase', fontWeight: '700' }}>Your Standing</div>
                 <div style={{ fontSize: '1.05rem', fontWeight: '800', color: 'var(--text-primary)' }}>
-                  Rank #{rankedLeaderboard[myRankIndex]?.rank ?? (myRankIndex + 1)} <span style={{ fontSize: '0.8rem', color: 'var(--primary-text)', fontWeight: '600' }}>({rankedLeaderboard[myRankIndex]?.score} pts)</span>
+                  Rank #{rankedLeaderboard[myRankIndex]?.rank ?? (myRankIndex + 1)} <span style={{ fontSize: '0.8rem', color: 'var(--primary-text)', fontWeight: '600' }}>({formatEntryPoints(rankedLeaderboard[myRankIndex], isPuzzle)} pts)</span>
                 </div>
               </div>
             </div>
@@ -788,10 +875,10 @@ const LeaderboardPage = () => {
                         2ND PLACE
                       </div>
                       <div style={{ fontSize: '0.92rem', fontWeight: '700', margin: '0.2rem 0', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {(top3[1].displayName || top3[1].studentId || '').replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '')}
+                        {formatCandidateName(top3[1])}
                       </div>
                       <div style={{ fontSize: '1.15rem', fontWeight: '800', color: 'var(--silver)' }} className="tabular-nums font-mono-numbers">
-                        {top3[1].displayScore !== undefined ? top3[1].displayScore : top3[1].score} pts
+                        {formatEntryPoints(top3[1], isPuzzle)} pts
                       </div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
                         {top3[1].wpm ? `${top3[1].wpm} WPM • ` : ''}{top3[1].accuracy}%
@@ -827,10 +914,10 @@ const LeaderboardPage = () => {
                         1ST PLACE 👑
                       </div>
                       <div style={{ fontSize: '1.02rem', fontWeight: '800', margin: '0.2rem 0', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {(top3[0].displayName || top3[0].studentId || '').replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '')}
+                        {formatCandidateName(top3[0])}
                       </div>
                       <div style={{ fontSize: '1.35rem', fontWeight: '800', color: 'var(--gold)' }} className="tabular-nums font-mono-numbers">
-                        {top3[0].displayScore !== undefined ? top3[0].displayScore : top3[0].score} pts
+                        {formatEntryPoints(top3[0], isPuzzle)} pts
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
                         {top3[0].wpm ? `${top3[0].wpm} WPM • ` : ''}{top3[0].accuracy}%
@@ -865,10 +952,10 @@ const LeaderboardPage = () => {
                         3RD PLACE
                       </div>
                       <div style={{ fontSize: '0.92rem', fontWeight: '700', margin: '0.2rem 0', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {(top3[2].displayName || top3[2].studentId || '').replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '')}
+                        {formatCandidateName(top3[2])}
                       </div>
                       <div style={{ fontSize: '1.15rem', fontWeight: '800', color: 'var(--bronze)' }} className="tabular-nums font-mono-numbers">
-                        {top3[2].displayScore !== undefined ? top3[2].displayScore : top3[2].score} pts
+                        {formatEntryPoints(top3[2], isPuzzle)} pts
                       </div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
                         {top3[2].wpm ? `${top3[2].wpm} WPM • ` : ''}{top3[2].accuracy}%
@@ -991,7 +1078,7 @@ const LeaderboardPage = () => {
 
                                   <div style={{ fontWeight: isMyRow ? '700' : '500', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0 }}>
                                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                      {(entry.displayName || entry.studentId || '').replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '')}
+                                      {formatCandidateName(entry)}
                                     </span>
                                     {isMyRow && (
                                       <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.4rem', borderRadius: '4px', background: 'var(--primary)', color: 'white', fontWeight: '700', flexShrink: 0 }}>
@@ -1008,19 +1095,17 @@ const LeaderboardPage = () => {
                                   {/* Format Metrics */}
                                   {isMap ? (
                                     <>
-                                      <div style={{ textAlign: 'center', fontWeight: '800', color: 'var(--text-primary)' }} className="tabular-nums font-mono-numbers">{entry.score}</div>
-                                      <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.timeElapsed}s</div>
+                                      <div style={{ textAlign: 'center', fontWeight: '800', color: 'var(--text-primary)' }} className="tabular-nums font-mono-numbers">{formatEntryPoints(entry, false)}</div>
+                                      <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{typeof entry.timeElapsed === 'number' ? entry.timeElapsed : 0}s</div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.accuracy}%</div>
                                     </>
                                   ) : (isQuiz || isCrossword || isPuzzle || isStrategy) ? (
                                     <>
                                       <div style={{ textAlign: 'center', fontWeight: '800', color: 'var(--text-primary)' }} className="tabular-nums font-mono-numbers">
-                                        {isPuzzle
-                                          ? `${entry.displayScore !== undefined ? entry.displayScore : (entry.score > 100000 ? Math.floor(entry.score / 100000) : entry.score)}`
-                                          : (entry.displayScore !== undefined ? entry.displayScore : entry.score)}
+                                        {formatEntryPoints(entry, isPuzzle)}
                                       </div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">
-                                        {isCrossword || isPuzzle || isStrategy ? `${entry.timeElapsed}s` : `${entry.correctAnswers}/${entry.totalQuestions}`}
+                                        {isCrossword || isPuzzle || isStrategy ? `${typeof entry.timeElapsed === 'number' ? entry.timeElapsed : 0}s` : `${entry.correctAnswers}/${entry.totalQuestions}`}
                                       </div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.accuracy}%</div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.progress || 0}%</div>
@@ -1028,7 +1113,7 @@ const LeaderboardPage = () => {
                                   ) : (
                                     <>
                                       <div style={{ textAlign: 'center', fontWeight: '800', color: 'var(--text-primary)' }} className="tabular-nums font-mono-numbers">
-                                        {entry.displayScore !== undefined ? entry.displayScore : (entry.score ? Number(entry.score).toFixed(1) : ((entry.wpm * entry.accuracy) / 100).toFixed(1))}
+                                        {formatEntryPoints(entry, false)}
                                       </div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.wpm}</div>
                                       <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }} className="tabular-nums font-mono-numbers">{entry.accuracy}%</div>
@@ -1163,7 +1248,7 @@ const LeaderboardPage = () => {
                                 <div style={{ minWidth: 0 }}>
                                   <div style={{ fontWeight: isMyRow ? '800' : '700', fontSize: '0.92rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
                                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                      {(entry.displayName || entry.studentId || '').replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '')}
+                                      {formatCandidateName(entry)}
                                     </span>
                                     {isMyRow && (
                                       <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', borderRadius: '4px', background: 'var(--primary)', color: 'white', fontWeight: '800' }}>
@@ -1173,9 +1258,9 @@ const LeaderboardPage = () => {
                                   </div>
                                   <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.1rem' }}>
                                     {isMap ? (
-                                      <span>Time: <strong>{entry.timeElapsed}s</strong> • Acc: <strong>{entry.accuracy}%</strong></span>
+                                      <span>Time: <strong>{typeof entry.timeElapsed === 'number' ? entry.timeElapsed : 0}s</strong> • Acc: <strong>{entry.accuracy}%</strong></span>
                                     ) : (isQuiz || isCrossword || isPuzzle || isStrategy) ? (
-                                      <span>{isCrossword || isPuzzle || isStrategy ? `Time: ${entry.timeElapsed}s` : `Correct: ${entry.correctAnswers}/${entry.totalQuestions}`} • Acc: <strong>{entry.accuracy}%</strong></span>
+                                      <span>{isCrossword || isPuzzle || isStrategy ? `Time: ${typeof entry.timeElapsed === 'number' ? entry.timeElapsed : 0}s` : `Correct: ${entry.correctAnswers}/${entry.totalQuestions}`} • Acc: <strong>{entry.accuracy}%</strong></span>
                                     ) : (
                                       <span>{entry.wpm ? `${entry.wpm} WPM • ` : ''}Acc: <strong>{entry.accuracy}%</strong></span>
                                     )}
@@ -1187,9 +1272,7 @@ const LeaderboardPage = () => {
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
                                 <div style={{ textAlign: 'right' }}>
                                   <div style={{ fontSize: '1.15rem', fontWeight: '800', color: 'var(--primary)' }} className="tabular-nums font-mono-numbers">
-                                    {isPuzzle 
-                                      ? `${entry.displayScore !== undefined ? entry.displayScore : (entry.score > 100000 ? Math.floor(entry.score / 100000) : entry.score)}`
-                                      : (entry.displayScore !== undefined ? entry.displayScore : (entry.score ? Number(entry.score).toFixed(1) : ((entry.wpm * entry.accuracy) / 100).toFixed(1)))}
+                                    {formatEntryPoints(entry, isPuzzle)}
                                     <span style={{ fontSize: '0.7rem', fontWeight: '600', marginLeft: '0.2rem', color: 'var(--text-secondary)' }}>pts</span>
                                   </div>
                                 </div>

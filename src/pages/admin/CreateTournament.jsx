@@ -32,7 +32,7 @@ const DEFAULT_CUSTOM_SECTIONS = [{ language: 'English', text: '', dir: 'ltr' }];
 const DEFAULT_QUIZ_QUESTIONS = [{ type: 'mcq', section: 'General', question: '', options: ['', '', '', ''], correctOptionIndex: 0, correctAnswer: '', timeLimitSec: 30, points: 1 }];
 const DEFAULT_PUZZLES = [{ type: 'nonogram', size: '10x10', customGrid: '' }];
 const DEFAULT_MAP_LOCATIONS = [{ prompt: 'Spot India', lat: 20.5937, lng: 78.9629, radiusKm: 500, fact: 'Home to the ancient Indus Valley Civilization and the Himalayas.' }];
-const DEFAULT_CROSSWORD = 'angle A shape made by two lines meeting\nbrake Stop a vehicle / sounds like something broken';
+const DEFAULT_CROSSWORD = 'planet Celestial body orbiting a star\natom Smallest unit of a chemical element\nember Glowing fragment from a dying fire\norbit Curved gravitational path around a star\ntrees Tall woody plants producing oxygen\nforge Shape metal with heat and hammer';
 
 const toLocalInputValue = (dateObj) => {
   const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
@@ -90,6 +90,9 @@ const CreateTournament = () => {
   const [stepErrors, setStepErrors] = useState({});
   const [tournamentData, setTournamentData] = useState(null);
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [loadRetryTick, setLoadRetryTick] = useState(0);
+  const [isAdminHost, setIsAdminHost] = useState(() => authService.isAdmin());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingDeleteModal, setPendingDeleteModal] = useState(false);
   const [pendingPublishConfirm, setPendingPublishConfirm] = useState(null);
@@ -187,27 +190,48 @@ const CreateTournament = () => {
   };
 
   useEffect(() => {
+    let active = true;
+    const withTimeout = (promise, ms = 8000, msg = 'Timed out while loading tournament builder.') =>
+      Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(msg)), ms))
+      ]);
+
     const checkAccessAndLoad = async () => {
+      setLoadError('');
+      setIsUnlocked(false);
+
       if (!authService.isAuthenticated()) {
-        navigate('/admin/dashboard');
+        if (active) {
+          setLoadError('Please sign in with a Google or Member account to create or edit tournaments.');
+        }
         return;
       }
-      const verifiedAdmin = await authService.refreshAdminClaim();
-      if (!verifiedAdmin) {
-        showAlert(
-          'Administrator custom claim privileges are required to create or edit tournaments.',
-          'Administrator Required',
-          'warning',
-          () => navigate('/dashboard')
-        );
+      if (authService.isGuest()) {
+        if (active) {
+          setLoadError('Guest sessions cannot create or manage tournaments. Sign in with Google or a registered account to host tournaments.');
+        }
         return;
       }
 
-      if (id) {
-        try {
-          const t = await dbService.getAdminTournament(id);
+      try {
+        const verifiedAdmin = await withTimeout(
+          authService.refreshAdminClaim(),
+          8000,
+          'Timed out verifying your account session. Please retry.'
+        );
+        if (!active) return;
+        setIsAdminHost(Boolean(verifiedAdmin));
+
+        if (id) {
+          const t = await withTimeout(
+            dbService.getAdminTournament(id),
+            8000,
+            'Timed out loading tournament settings. Please check your connection and retry.'
+          );
+          if (!active) return;
           if (!t) {
-            showAlert('Tournament not found.', 'Tournament Missing', 'danger', () => navigate('/admin/dashboard'));
+            setLoadError('Tournament not found or you do not have permission to edit it.');
             return;
           }
           setTournamentData(t);
@@ -307,17 +331,20 @@ const CreateTournament = () => {
           }));
           setMaxUnlockedStep(TOURNAMENT_STEPS.length - 1);
           setIsUnlocked(true);
-        } catch (err) {
-          showAlert(err?.message || 'Unable to load tournament details.', 'Load Error', 'danger', () => navigate('/admin/dashboard'));
+        } else {
+          setIsUnlocked(true);
         }
-      } else {
-        setIsUnlocked(true);
+      } catch (err) {
+        if (active) {
+          setLoadError(err?.message || 'Unable to load tournament builder. Please try again.');
+        }
       }
     };
 
     checkAccessAndLoad();
+    return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, navigate]);
+  }, [id, navigate, loadRetryTick]);
 
   // Warn before browser refresh / tab close with unsaved changes
   useEffect(() => {
@@ -619,7 +646,7 @@ const CreateTournament = () => {
 
     if (stepIdx === 3) {
       if (isPrivate && !accessCode.trim()) {
-        errs.accessCode = 'Access PIN code is required for private tournaments.';
+        errs.accessCode = 'Access code is required for private tournaments.';
       }
     }
 
@@ -797,16 +824,19 @@ const CreateTournament = () => {
     if (!pendingPublishConfirm?.payload || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      if (!(await authService.refreshAdminClaim())) {
+      if (!authService.isAuthenticated() || authService.isGuest()) {
         setPendingPublishConfirm(null);
         showAlert(
-          'Administrator authentication required to publish or edit tournaments.',
-          'Administrator Required',
+          'Please sign in with a Google or Member account to publish or edit tournaments.',
+          'Sign-In Required',
           'warning',
-          () => safeNavigateAway('/admin/dashboard')
+          () => safeNavigateAway('/dashboard')
         );
         return;
       }
+
+      const isAdmin = await authService.refreshAdminClaim();
+      const returnPath = isAdmin ? '/admin/dashboard' : '/dashboard';
 
       if (id) {
         await dbService.updateTournament(id, pendingPublishConfirm.payload);
@@ -817,7 +847,7 @@ const CreateTournament = () => {
       }
 
       setPendingPublishConfirm(null);
-      safeNavigateAway('/admin/dashboard');
+      safeNavigateAway(returnPath);
     } catch (err) {
       setPendingPublishConfirm(null);
       showAlert(`Error saving tournament: ${err.message}`, 'Save Error', 'danger');
@@ -830,11 +860,11 @@ const CreateTournament = () => {
   const handleDeleteTournament = async () => {
     if (!id) return;
     try {
-      const isAdmin = await authService.refreshAdminClaim();
-      if (!isAdmin) {
-        showAlert('Only an authorized administrator can delete this tournament.', 'Access Denied', 'warning');
+      if (!authService.isAuthenticated() || authService.isGuest()) {
+        showAlert('Only an authenticated tournament creator or administrator can delete this tournament.', 'Access Denied', 'warning');
         return;
       }
+      await authService.refreshAdminClaim();
       setPendingDeleteModal(true);
     } catch (err) {
       showAlert(`Error deleting tournament: ${err.message}`, 'Delete Error', 'danger');
@@ -845,10 +875,11 @@ const CreateTournament = () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
+      const isAdmin = await authService.refreshAdminClaim();
       await dbService.deleteTournament(id);
       setPendingDeleteModal(false);
       toast.success(`Deleted tournament "${name}".`);
-      safeNavigateAway('/admin/dashboard');
+      safeNavigateAway(isAdmin ? '/admin/dashboard' : '/dashboard');
     } catch (err) {
       setPendingDeleteModal(false);
       showAlert(`Error deleting tournament: ${err.message}`, 'Delete Error', 'danger');
@@ -856,6 +887,32 @@ const CreateTournament = () => {
       setIsSubmitting(false);
     }
   };
+
+  if (loadError) {
+    return (
+      <div className="container" style={{ maxWidth: '620px', margin: '0 auto', padding: '3rem 1rem' }}>
+        <Card style={{ padding: '2rem', textAlign: 'center' }}>
+          <div style={{ display: 'inline-flex', padding: '0.75rem', borderRadius: '999px', background: 'rgba(244, 63, 94, 0.14)', color: 'var(--danger)', marginBottom: '1rem' }}>
+            <AlertCircle size={28} />
+          </div>
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.35rem', fontWeight: '800', marginBottom: '0.6rem' }}>
+            Unable to Open Tournament Builder
+          </h2>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6, marginBottom: '1.5rem' }}>
+            {loadError}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <Button type="button" variant="primary" onClick={() => setLoadRetryTick(t => t + 1)}>
+              <RefreshCw size={15} /> Retry
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => navigate(authService.isAuthenticated() ? '/dashboard' : '/')}>
+              Back to Dashboard
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   if (!isUnlocked) {
     return (
@@ -887,8 +944,8 @@ const CreateTournament = () => {
   return (
     <div className="container" style={{ maxWidth: '900px', paddingBottom: '4rem' }}>
       <PageHeader
-        backTo="/admin/dashboard"
-        backLabel="Back to Admin Console"
+        backTo={isAdminHost ? '/admin/dashboard' : '/dashboard'}
+        backLabel={isAdminHost ? 'Back to Admin Console' : 'Back to Dashboard'}
         eyebrow={isEditMode ? 'Edit Competition' : 'Tournament Builder'}
         title={isEditMode ? 'Edit Tournament' : 'Create Tournament'}
         subtitle={
@@ -1009,7 +1066,7 @@ const CreateTournament = () => {
                 </div>
               </div>
               <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                Verified Administrator session
+                {isAdminHost ? 'Verified Administrator session' : 'Registered Host session'}
               </span>
             </div>
           </Card>
@@ -1176,7 +1233,7 @@ const CreateTournament = () => {
             <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
               <h2 className="section-heading">Access &amp; Participation Settings</h2>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
-                Control room discovery, PIN code protection, leaderboard visibility, and quiz answer release.
+                Control room discovery, 6-character code protection, leaderboard visibility, and quiz answer release.
               </p>
             </div>
 
@@ -1201,7 +1258,7 @@ const CreateTournament = () => {
                     <strong style={{ fontSize: '0.98rem' }}>Public Tournament</strong>
                   </div>
                   <span style={{ fontSize: '0.82rem', color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
-                    Listed on public dashboards and open to any contestant without a PIN code.
+                    Listed on public dashboards and open to any contestant without an access code.
                   </span>
                 </button>
 
@@ -1217,10 +1274,10 @@ const CreateTournament = () => {
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: isPrivate ? 'var(--primary-text)' : 'var(--text-secondary)' }}>
                     <Lock size={19} />
-                    <strong style={{ fontSize: '0.98rem' }}>Private Tournament (PIN)</strong>
+                    <strong style={{ fontSize: '0.98rem' }}>Private Tournament (Code)</strong>
                   </div>
                   <span style={{ fontSize: '0.82rem', color: 'var(--text-tertiary)', lineHeight: 1.45 }}>
-                    Hidden from public lists. Only contestants with the exact PIN code or invite link can unlock and join.
+                    Hidden from public lists. Only contestants with the exact 6-character access code or invite link can unlock and join.
                   </span>
                 </button>
               </div>
@@ -1428,7 +1485,7 @@ const CreateTournament = () => {
           message={
             isEditMode
               ? `Save updates to "${pendingPublishConfirm.payload.name}"${changedSections.length > 0 ? ` (${changedSections.join(', ')})` : ''}?`
-              : `Publish "${pendingPublishConfirm.payload.name}" (${pendingPublishConfirm.payload.gameType.toUpperCase()}) with ${pendingPublishConfirm.payload.isPrivate ? 'Private PIN' : 'Public'} access?`
+              : `Publish "${pendingPublishConfirm.payload.name}" (${pendingPublishConfirm.payload.gameType.toUpperCase()}) with ${pendingPublishConfirm.payload.isPrivate ? 'Private Code' : 'Public'} access?`
           }
           confirmText={isEditMode ? 'Confirm & Update' : 'Confirm & Publish'}
           cancelText="Back to Review"

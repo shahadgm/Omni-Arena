@@ -145,7 +145,7 @@ const TypingLanding = () => {
             },
             {
               icon: <Lock size={24} color="var(--primary-text)" />,
-              title: 'Private Room PIN Codes',
+              title: 'Private 6-Character Room Codes',
               desc: 'Organizers can create private tournaments with a 6-character alphanumeric room code for quick classroom entry.'
             },
             {

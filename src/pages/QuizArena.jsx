@@ -2,14 +2,19 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import { SkeletonRows } from '../components/ui/Skeleton';
 import { dbService, authService } from '../services/db';
-import { Trophy, Clock, Target, Lock } from 'lucide-react';
+import { Trophy, Clock, Target, Lock, CheckCircle2, XCircle } from 'lucide-react';
 import { useAntiCheat } from '../hooks/useAntiCheat';
 
 const QuizArena = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const studentId = localStorage.getItem('studentId');
+  const cleanDisplayName = (localStorage.getItem('displayName') || studentId || 'Contestant')
+    .replace(/^guest:/i, '')
+    .replace(/_[a-f0-9]{6,16}$/i, '')
+    .replace(/_[a-z0-9]{5,8}$/, '');
   const isSubmitting = useRef(false);
   
   const [tournament, setTournament] = useState(null);
@@ -35,7 +40,14 @@ const QuizArena = () => {
           quizQuestions: [
             { question: 'What is the capital of France?', options: ['London', 'Berlin', 'Paris', 'Madrid'], correctOptionIndex: 2, timeLimitSec: 30 },
             { question: 'Which planet is known as the Red Planet?', options: ['Venus', 'Mars', 'Jupiter', 'Saturn'], correctOptionIndex: 1, timeLimitSec: 30 },
-            { question: 'What is the largest ocean on Earth?', options: ['Atlantic Ocean', 'Indian Ocean', 'Arctic Ocean', 'Pacific Ocean'], correctOptionIndex: 3, timeLimitSec: 30 }
+            { question: 'What is the largest ocean on Earth?', options: ['Atlantic Ocean', 'Indian Ocean', 'Arctic Ocean', 'Pacific Ocean'], correctOptionIndex: 3, timeLimitSec: 30 },
+            { question: 'Which instrument measures atmospheric pressure?', options: ['Thermometer', 'Barometer', 'Hygrometer', 'Anemometer'], correctOptionIndex: 1, timeLimitSec: 30 },
+            { question: 'Who painted the ceiling of the Sistine Chapel?', options: ['Leonardo da Vinci', 'Raphael', 'Michelangelo', 'Donatello'], correctOptionIndex: 2, timeLimitSec: 30 },
+            { question: 'What is the chemical symbol for Gold?', options: ['Ag', 'Au', 'Fe', 'Gd'], correctOptionIndex: 1, timeLimitSec: 30 },
+            { question: 'Which desert is the largest hot desert in the world?', options: ['Gobi', 'Kalahari', 'Sahara', 'Thar'], correctOptionIndex: 2, timeLimitSec: 30 },
+            { question: 'How many bones are in the adult human body?', options: ['186', '206', '226', '254'], correctOptionIndex: 1, timeLimitSec: 30 },
+            { question: 'Which river flows through Cairo?', options: ['Tigris', 'Danube', 'Nile', 'Amazon'], correctOptionIndex: 2, timeLimitSec: 30 },
+            { question: 'In what year did the first Apollo moon landing occur?', options: ['1965', '1967', '1969', '1971'], correctOptionIndex: 2, timeLimitSec: 30 }
           ]
         };
       } else if (id === 'practice-quiz-tech') {
@@ -43,8 +55,13 @@ const QuizArena = () => {
           name: 'Tech & Science',
           quizQuestions: [
             { question: 'What does HTML stand for?', options: ['Hyper Text Markup Language', 'High Tech Modern Language', 'Hyperlink Text Module Logic', 'Home Tool Markup Language'], correctOptionIndex: 0, timeLimitSec: 30 },
-            { question: 'Who is known as the father of computer?', options: ['Alan Turing', 'Charles Babbage', 'Bill Gates', 'Steve Jobs'], correctOptionIndex: 1, timeLimitSec: 30 },
-            { question: 'What is the most abundant gas in Earth\'s atmosphere?', options: ['Oxygen', 'Carbon Dioxide', 'Nitrogen', 'Hydrogen'], correctOptionIndex: 2, timeLimitSec: 30 }
+            { question: 'Who is known as the father of the computer?', options: ['Alan Turing', 'Charles Babbage', 'Bill Gates', 'Tim Berners-Lee'], correctOptionIndex: 1, timeLimitSec: 30 },
+            { question: 'What is the most abundant gas in Earth\'s atmosphere?', options: ['Oxygen', 'Carbon Dioxide', 'Nitrogen', 'Hydrogen'], correctOptionIndex: 2, timeLimitSec: 30 },
+            { question: 'Which data structure operates on Last-In, First-Out (LIFO)?', options: ['Queue', 'Stack', 'Hash Table', 'Heap'], correctOptionIndex: 1, timeLimitSec: 30 },
+            { question: 'What is the speed of light in vacuum (approx)?', options: ['300,000 km/s', '150,000 km/s', '30,000 km/s', '1,000,000 km/s'], correctOptionIndex: 0, timeLimitSec: 30 },
+            { question: 'Which HTTP status code indicates Not Found?', options: ['401', '403', '404', '500'], correctOptionIndex: 2, timeLimitSec: 30 },
+            { question: 'Which organelle is known as the powerhouse of the cell?', options: ['Ribosome', 'Nucleus', 'Mitochondrion', 'Golgi apparatus'], correctOptionIndex: 2, timeLimitSec: 30 },
+            { question: 'How many bits make one byte?', options: ['4', '8', '16', '32'], correctOptionIndex: 1, timeLimitSec: 30 }
           ]
         };
       } else {
@@ -75,15 +92,22 @@ const QuizArena = () => {
         
         t.quizQuestions = shuffledQuestions;
 
-        setTournament(t);
         setAnswers(Array(t.quizQuestions.length).fill(null));
-        setTimeLeft(t.quizQuestions[0].timeLimitSec || 30);
+        setTournament(t);
       } else {
         navigate('/dashboard');
       }
     };
     init();
   }, [id, navigate, studentId]);
+
+  // Initialize question timer strictly AFTER the question renders
+  useEffect(() => {
+    if (!tournament || completed) return;
+    const q = tournament.quizQuestions?.[currentQuestionIdx];
+    if (!q) return;
+    setTimeLeft(q.timeLimitSec || 30);
+  }, [tournament, currentQuestionIdx, completed]);
 
   useEffect(() => {
     let timer;
@@ -127,6 +151,17 @@ const QuizArena = () => {
   }, [tournament, completed, currentQuestionIdx, answers]);
 
   const handleSelectOption = (optIdx) => {
+    const currentQ = tournament?.quizQuestions?.[currentQuestionIdx];
+    const hasKeyVisible = Boolean(
+      currentQ &&
+      currentQ.type !== 'text' &&
+      (id.startsWith('practice-') || tournament?.showQuizAnswers) &&
+      typeof currentQ.correctOptionIndex === 'number'
+    );
+    // Once instant feedback reveals the right answer in practice/revealed mode, lock the selection for that question
+    if (hasKeyVisible && answers[currentQuestionIdx] !== null && answers[currentQuestionIdx] !== undefined) {
+      return;
+    }
     const newAnswers = [...answers];
     newAnswers[currentQuestionIdx] = optIdx;
     setAnswers(newAnswers);
@@ -135,7 +170,6 @@ const QuizArena = () => {
   const handleNext = (timeOut = false) => {
     if (currentQuestionIdx < tournament.quizQuestions.length - 1) {
       setCurrentQuestionIdx(prev => prev + 1);
-      setTimeLeft(tournament.quizQuestions[currentQuestionIdx + 1].timeLimitSec || 30);
     } else {
       handleFinish();
     }
@@ -251,7 +285,13 @@ const QuizArena = () => {
     if (!completed && !isSubmitting.current) handleFinish();
   }, id.startsWith('practice-'));
 
-  if (!tournament) return <div className="page-wrapper">Loading...</div>;
+  if (!tournament) {
+    return (
+      <div className="container" style={{ maxWidth: '820px', padding: '3rem 1rem' }}>
+        <Card padding="0"><SkeletonRows count={4} /></Card>
+      </div>
+    );
+  }
 
   if (completed) {
     const isPractice = id.startsWith('practice-');
@@ -267,7 +307,7 @@ const QuizArena = () => {
         <Card style={{ textAlign: 'center', padding: '3rem 2rem', marginBottom: '2rem' }}>
           <Trophy size={64} color="var(--accent-primary)" style={{ margin: '0 auto 1.5rem' }} />
           <h2 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>Quiz Complete!</h2>
-          <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>Great job, {studentId}!</p>
+          <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>Great job, {cleanDisplayName}!</p>
           {saveError && (
             <div role="alert" style={{ padding: '0.85rem 1rem', marginBottom: '1.5rem', borderRadius: '8px', background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.35)', color: 'var(--danger)', fontSize: '0.9rem' }}>
               {saveError}
@@ -416,7 +456,36 @@ const QuizArena = () => {
             </div>
           ) : (
             currentQ.options.map((opt, idx) => {
-              const isSelected = answers[currentQuestionIdx] === idx;
+              const chosen = answers[currentQuestionIdx];
+              const hasAnswered = chosen !== null && chosen !== undefined;
+              const isSelected = chosen === idx;
+              const canShowInstantKey = Boolean((id.startsWith('practice-') || tournament?.showQuizAnswers) && typeof currentQ.correctOptionIndex === 'number');
+              const isCorrectOption = canShowInstantKey && idx === currentQ.correctOptionIndex;
+              const isWrongSelected = canShowInstantKey && hasAnswered && isSelected && !isCorrectOption;
+              const showRightHighlight = hasAnswered && isCorrectOption;
+
+              const bg = showRightHighlight
+                ? 'rgba(16, 185, 129, 0.14)'
+                : isWrongSelected
+                  ? 'rgba(244, 63, 94, 0.14)'
+                  : isSelected
+                    ? 'var(--primary-glow)'
+                    : 'var(--surface-2)';
+              const borderCol = showRightHighlight
+                ? 'var(--success)'
+                : isWrongSelected
+                  ? 'var(--danger)'
+                  : isSelected
+                    ? 'var(--primary)'
+                    : 'var(--border)';
+              const badgeBg = showRightHighlight
+                ? 'var(--success)'
+                : isWrongSelected
+                  ? 'var(--danger)'
+                  : isSelected
+                    ? 'var(--primary-solid)'
+                    : 'var(--surface)';
+
               const optionLetter = ['A', 'B', 'C', 'D'][idx] || idx + 1;
               return (
                 <button
@@ -427,9 +496,9 @@ const QuizArena = () => {
                   style={{
                     padding: '0.75rem 0.95rem',
                     borderRadius: '10px',
-                    background: isSelected ? 'var(--primary-glow)' : 'var(--surface-2)',
-                    border: `1.5px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
-                    cursor: 'pointer',
+                    background: bg,
+                    border: `1.5px solid ${borderCol}`,
+                    cursor: (canShowInstantKey && hasAnswered) ? 'default' : 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '0.75rem',
@@ -442,9 +511,9 @@ const QuizArena = () => {
                     width: '26px',
                     height: '26px',
                     borderRadius: '6px',
-                    background: isSelected ? 'var(--primary-solid)' : 'var(--surface)',
-                    color: isSelected ? '#ffffff' : 'var(--text-secondary)',
-                    border: `1px solid ${isSelected ? 'var(--primary-solid)' : 'var(--border)'}`,
+                    background: badgeBg,
+                    color: (isSelected || showRightHighlight || isWrongSelected) ? '#ffffff' : 'var(--text-secondary)',
+                    border: `1px solid ${(isSelected || showRightHighlight || isWrongSelected) ? borderCol : 'var(--border)'}`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -454,7 +523,9 @@ const QuizArena = () => {
                   }}>
                     {optionLetter}
                   </div>
-                  <span style={{ fontWeight: isSelected ? '600' : '500', color: 'var(--text-primary)' }}>{opt}</span>
+                  <span style={{ fontWeight: (isSelected || showRightHighlight) ? '600' : '500', color: 'var(--text-primary)', flex: 1 }}>{opt}</span>
+                  {showRightHighlight && <CheckCircle2 size={17} color="var(--success)" style={{ flexShrink: 0 }} />}
+                  {isWrongSelected && <XCircle size={17} color="var(--danger)" style={{ flexShrink: 0 }} />}
                 </button>
               );
             })

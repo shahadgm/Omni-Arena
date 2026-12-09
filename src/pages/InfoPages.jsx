@@ -1,0 +1,165 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+import Card from '../components/ui/Card';
+import PageHeader from '../components/ui/PageHeader';
+import {
+  Shield, Award, Globe, Keyboard, Compass, Mail, MessageSquare,
+  Eye, CheckCircle2, Lock
+} from 'lucide-react';
+
+export const AboutPage = () => (
+  <div className="container" style={{ maxWidth: '880px', paddingTop: '1.5rem', paddingBottom: '4rem' }}>
+    <PageHeader
+      backTo="/dashboard"
+      backLabel="Back to Dashboard"
+      eyebrow="Platform Overview"
+      title="About Omni Arena"
+      subtitle="Multi-discipline timed competitions, solo training arenas, and tamper-resistant live leaderboards."
+    />
+
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      <Card style={{ padding: '1.75rem' }}>
+        <h2 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '0.65rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Award size={20} color="var(--gold)" /> Built for Fair Competition &amp; Skill Mastery
+        </h2>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.94rem', lineHeight: 1.7, margin: 0 }}>
+          Omni Arena brings together 7 competitive formats under one roof: multilingual speed typing
+          (English, Arabic, and Urdu Nastaliq), organizer-monitored Blind Typing exams, timed knowledge
+          quizzes, interactive geography map spotting, intersecting crosswords, deduction logic puzzles
+          (Nonogram, Shikaku, Sudoku), and strategic barricade games (PATHLOCK &amp; CROWNLOCK).
+        </p>
+      </Card>
+
+      <div className="responsive-3col" style={{ gap: '1rem' }}>
+        <Card style={{ padding: '1.35rem' }}>
+          <Keyboard size={22} color="var(--disc-typing)" style={{ marginBottom: '0.6rem' }} />
+          <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.35rem' }}>Server-Verified Scoring</h3>
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
+            Competitive match timers, quiz answer keys, crossword layouts, typing accuracy, and strategy
+            move histories are verified server-side.
+          </p>
+        </Card>
+        <Card style={{ padding: '1.35rem' }}>
+          <Globe size={22} color="var(--disc-map)" style={{ marginBottom: '0.6rem' }} />
+          <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.35rem' }}>6-Character Room Codes</h3>
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
+            Registered organizers and members can host public or private tournaments using instant 6-character access codes.
+          </p>
+        </Card>
+        <Card style={{ padding: '1.35rem' }}>
+          <Compass size={22} color="var(--disc-strategy)" style={{ marginBottom: '0.6rem' }} />
+          <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.35rem' }}>Always-Free Practice</h3>
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
+            Jump straight into any practice mode or play PATHLOCK and CROWNLOCK online or against AI without installing software.
+          </p>
+        </Card>
+      </div>
+    </div>
+  </div>
+);
+
+export const ContactPage = () => (
+  <div className="container" style={{ maxWidth: '820px', paddingTop: '1.5rem', paddingBottom: '4rem' }}>
+    <PageHeader
+      backTo="/dashboard"
+      backLabel="Back to Dashboard"
+      eyebrow="Support & Community"
+      title="Contact Omni Arena"
+      subtitle="Reach out for competition support, bug reports, academic hosting questions, or feature suggestions."
+    />
+
+    <div className="responsive-2col" style={{ gap: '1.25rem' }}>
+      <Card style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '700', fontSize: '1.1rem' }}>
+          <MessageSquare size={20} color="var(--primary-text)" /> In-App Feedback Desk
+        </div>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6, margin: 0, flex: 1 }}>
+          The fastest way to report a match issue, request a feature, or submit a review is via the Feedback portal.
+          Messages are reviewed directly by platform maintainers.
+        </p>
+        <Link to="/feedback" className="btn-ui btn-ui-primary" style={{ textDecoration: 'none', alignSelf: 'flex-start' }}>
+          Open Feedback Form
+        </Link>
+      </Card>
+
+      <Card style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: '700', fontSize: '1.1rem' }}>
+          <Mail size={20} color="var(--disc-typing)" /> Open-Source Maintainers
+        </div>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6, margin: 0, flex: 1 }}>
+          For technical issues, pull requests, or institutional deployments, inspect the public repository or file an issue on GitHub.
+        </p>
+        <a
+          href="https://github.com/shahadgm/Omni-Arena/issues"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn-ui btn-ui-secondary"
+          style={{ textDecoration: 'none', alignSelf: 'flex-start' }}
+        >
+          GitHub Issue Tracker
+        </a>
+      </Card>
+    </div>
+  </div>
+);
+
+export const PrivacyPage = () => (
+  <div className="container" style={{ maxWidth: '880px', paddingTop: '1.5rem', paddingBottom: '4rem' }}>
+    <PageHeader
+      backTo="/dashboard"
+      backLabel="Back to Dashboard"
+      eyebrow="Transparency & Integrity"
+      title="Privacy & Anti-Cheat Telemetry Disclosure"
+      subtitle="Clear summary of what account data, competition scores, and proctoring signals Omni Arena collects."
+    />
+
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      <Card style={{ padding: '1.75rem' }}>
+        <h2 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Shield size={20} color="var(--success)" /> Exact Anti-Cheat Telemetry Collected
+        </h2>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.65, marginBottom: '0.9rem' }}>
+          During live competitive tournaments (disabled in Solo Practice modes), Omni Arena enforces browser integrity checks:
+        </p>
+        <ul style={{ margin: 0, paddingLeft: '1.25rem', color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.75, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+          <li><strong>Tab visibility &amp; focus switches:</strong> Detects when the contestant switches browser tabs or clicks outside the tournament window (<code>visibilitychange</code> and window <code>blur</code>).</li>
+          <li><strong>Fullscreen state:</strong> Prompts desktop tournament participants to remain in fullscreen during active competitive rounds.</li>
+          <li><strong>Authoritative server timestamps:</strong> Records server start and finish times per attempt to prevent client-clock manipulation and duplicate submissions.</li>
+          <li><strong>Clipboard restrictions:</strong> Blocks copy, cut, paste, and right-click context menus inside active arena inputs.</li>
+        </ul>
+      </Card>
+
+      <Card style={{ padding: '1.75rem' }}>
+        <h2 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Lock size={20} color="var(--primary-text)" /> What We Never Collect
+        </h2>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <CheckCircle2 size={16} color="var(--success)" style={{ flexShrink: 0 }} />
+            <span>No webcam, microphone, or screen video recording.</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <CheckCircle2 size={16} color="var(--success)" style={{ flexShrink: 0 }} />
+            <span>No OS-level tracking or activity monitoring outside Omni Arena tabs.</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <CheckCircle2 size={16} color="var(--success)" style={{ flexShrink: 0 }} />
+            <span>No background keylogging once a session ends or outside arena editors.</span>
+          </div>
+        </div>
+      </Card>
+
+      <Card style={{ padding: '1.75rem' }}>
+        <h2 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '0.65rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Eye size={20} color="var(--gold)" /> Accounts, Guest Sessions &amp; Leaderboards
+        </h2>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.7, margin: 0 }}>
+          Guest sessions store only a display label and anonymous Firebase authentication token locally in browser storage so
+          you can join matches immediately. Registered Google and Member accounts store profile usernames, display names,
+          hosted tournaments, and competitive match results in Firebase Firestore so scores and history persist across devices.
+          Private tournament codes and quiz answer keys stay server-side.
+        </p>
+      </Card>
+    </div>
+  </div>
+);

@@ -3,9 +3,10 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { dbService } from '../services/db';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import { SkeletonRows } from '../components/ui/Skeleton';
 import { 
   Trophy, RotateCcw, Volume2, VolumeX, Maximize2, Minimize2,
-  CheckCircle2, XCircle, ArrowRight, ArrowLeft, MapPin, ListChecks
+  CheckCircle2, XCircle, ArrowRight, ArrowLeft, MapPin, ListChecks, Target
 } from 'lucide-react';
 import { useAntiCheat } from '../hooks/useAntiCheat';
 import { soundEngine } from '../utils/soundEffects';
@@ -550,8 +551,8 @@ const MapArena = () => {
 
   if (!tournament || questions.length === 0) {
     return (
-      <div className="page-wrapper" style={{ paddingTop: '4rem', textAlign: 'center' }}>
-        Loading Map Study Arena...
+      <div className="container" style={{ maxWidth: '820px', padding: '3rem 1rem' }}>
+        <Card padding="0"><SkeletonRows count={4} /></Card>
       </div>
     );
   }
@@ -861,16 +862,18 @@ const MapArena = () => {
             background: 'var(--surface-2)',
             border: '1px solid var(--border)',
             borderRadius: '10px',
-            padding: '0.65rem 0.8rem',
+            padding: '0.7rem 0.85rem',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '0.5rem'
+            gap: '0.5rem',
+            flexShrink: 0,
+            minHeight: '44px'
           }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: '0.98rem', fontWeight: '800', color: 'var(--text-primary)', lineHeight: 1.25, wordBreak: 'break-word' }}>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontSize: '0.96rem', fontWeight: '800', color: 'var(--text-primary)', lineHeight: 1.32, wordBreak: 'break-word' }}>
                 {isNameThePlace
-                  ? `${currentCategory.singular}?`
+                  ? `Identify this ${currentCategory.singular}`
                   : currentFeature?.properties?.name}
               </div>
               {(!isNameThePlace || showSolution) && currentFeature?.properties?.subtitle && (

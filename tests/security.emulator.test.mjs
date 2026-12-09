@@ -1195,8 +1195,86 @@ async function runTests() {
 
     console.log('[PASS] 10. Blind Typing secrecy, server alignment scoring, private standings, and anti-leakage verified.');
 
+    // =========================================================================
+    // 11. MEMBER TOURNAMENT HOSTING OWNERSHIP, STABLE GUEST ID, & ABANDON TIME
+    // =========================================================================
+    await assert.rejects(
+      callRpc(rpcUrl, guestClient, 'hostCreateTournament', {
+        tournament: {
+          name: 'Guest Illegal Cup',
+          gameType: 'typing',
+          startTime: new Date(Date.now() - 60000).toISOString(),
+          endTime: new Date(Date.now() + 3600000).toISOString()
+        }
+      }),
+      (err) => err?.statusCode === 403,
+      'Guests cannot create hosted tournaments (403)'
+    );
+
+    const hostedTourney = await callRpc(rpcUrl, studentClient, 'hostCreateTournament', {
+      tournament: {
+        name: 'Member Hosted Quiz Cup',
+        gameType: 'quiz',
+        quizQuestions: [{ question: '2+2?', options: ['3', '4'], correctOptionIndex: 1, points: 1 }],
+        startTime: new Date(Date.now() - 60000).toISOString(),
+        endTime: new Date(Date.now() + 3600000).toISOString()
+      }
+    });
+    assert.ok(hostedTourney.id);
+    const hostedList = await callRpc(rpcUrl, studentClient, 'hostGetTournaments', {});
+    assert.ok(hostedList.tournaments.some((t) => t.id === hostedTourney.id));
+
+    await assert.rejects(
+      callRpc(rpcUrl, student2Client, 'hostUpdateTournament', {
+        tournamentId: hostedTourney.id,
+        updates: { name: 'Hijacked Cup' }
+      }),
+      (err) => err?.statusCode === 403,
+      'Other member cannot update another creator tournament (403)'
+    );
+    await assert.rejects(
+      callRpc(rpcUrl, student2Client, 'hostDeleteTournament', {
+        tournamentId: hostedTourney.id
+      }),
+      (err) => err?.statusCode === 403,
+      'Other member cannot delete another creator tournament (403)'
+    );
+
+    await callRpc(rpcUrl, studentClient, 'hostUpdateTournament', {
+      tournamentId: hostedTourney.id,
+      updates: { name: 'Member Hosted Quiz Cup v2' }
+    });
+    const fetchedHosted = await callRpc(rpcUrl, studentClient, 'hostGetTournament', {
+      tournamentId: hostedTourney.id
+    });
+    assert.equal(fetchedHosted.name, 'Member Hosted Quiz Cup v2');
+    assert.equal(fetchedHosted.quizQuestions[0].correctOptionIndex, 1);
+
+    // Abandonment stores timeElapsed: 0 (never null)
+    await callRpc(rpcUrl, student2Client, 'startTournamentAttempt', { competitionId: hostedTourney.id });
+    const abandonRes = await callRpc(rpcUrl, student2Client, 'submitTournamentResult', {
+      competitionId: hostedTourney.id,
+      submission: { abandoned: true }
+    });
+    assert.equal(abandonRes.timeElapsed, 0);
+    const abandonLb = await adminDb.collection('leaderboardEntries').doc(abandonRes.id).get();
+    assert.equal(abandonLb.data().timeElapsed, 0);
+
+    await callRpc(rpcUrl, studentClient, 'hostDeleteTournament', {
+      tournamentId: hostedTourney.id
+    });
+
+    // Stable per-device guest ID verification
+    const stableDevId = 'dev_test_device_token_1234567890';
+    const gA = await callRpc(rpcUrl, anonClient, 'createGuestSession', { displayName: 'RepeatGuest', deviceId: stableDevId });
+    const gB = await callRpc(rpcUrl, anonClient, 'createGuestSession', { displayName: 'RepeatGuest', deviceId: stableDevId });
+    assert.equal(gA.user.uid, gB.user.uid, 'Same device + guest name produces stable guest UID');
+    assert.equal(gA.user.username, gB.user.username, 'Same device + guest name produces stable guest handle');
+
+    console.log('[PASS] 11. Member tournament hosting ownership, abandon timeElapsed=0, and stable device guest ID verified.');
+
     await signOut(anonClient.auth).catch(() => {});
-    console.log('\nALL EMULATOR SECURITY TESTS PASSED (10/10 SUITES).');
+    console.log('\nALL EMULATOR SECURITY TESTS PASSED (11/11 SUITES).');
   } finally {
     rpcServer.close();
     await Promise.all([

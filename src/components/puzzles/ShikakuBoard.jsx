@@ -256,7 +256,7 @@ const ShikakuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender }) => {
 
         <aside className="arena-sidebar">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-            <Button type="button" variant="ghost" size="sm" aria-label="Surrender" onClick={() => setSurrenderModal(true)} style={{ padding: '0.3rem 0.45rem' }}>
+            <Button type="button" variant="ghost" size="sm" aria-label="Quit" title="Quit" onClick={() => setSurrenderModal(true)} style={{ padding: '0.3rem 0.45rem' }}>
               <ArrowLeft size={15} />
             </Button>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -302,9 +302,9 @@ const ShikakuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender }) => {
           setSurrenderModal(false);
           onSurrender();
         }}
-        title="Surrender Match?"
-        message="Are you sure you want to surrender and exit to the dashboard? Your puzzle attempt will end."
-        confirmText="Surrender & Exit"
+        title="Quit Puzzle?"
+        message="Are you sure you want to quit and exit to the dashboard? Your puzzle attempt will end."
+        confirmText="Quit & Exit"
         cancelText="Keep Playing"
         variant="danger"
         icon={<Flag size={26} />}

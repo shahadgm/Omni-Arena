@@ -15,23 +15,19 @@ import { sessionService } from '../services/session';
 const FAQS = [
   {
     q: 'What is Omni Arena?',
-    a: 'Omni Arena is a free online multi-discipline educational and competitive gaming platform. It combines live speed typing sprints, interactive geography map quizzes, crossword puzzles, knowledge trivia, and spatial logic games in one browser arena with real-time leaderboards.'
+    a: 'Omni Arena is a free online multi-discipline educational and competitive gaming platform combining speed typing sprints, interactive geography map quizzes, crosswords, trivia, logic grids, and strategy games with real-time leaderboards.'
   },
   {
-    q: 'Where can I find the official Omni Arena website?',
-    a: 'The official Omni Arena website is hosted at https://omni-arena.vercel.app/. Every practice arena, daily challenge, and live tournament runs directly in your browser with no downloads or plugins.'
-  },
-  {
-    q: 'What can I do on Omni Arena?',
-    a: 'Contestants can compete in speed typing sprints across English, Arabic, and Nastaliq Urdu; master India and world geography on interactive vector maps; solve crossword grids, 9x9 Sudoku, Nonograms, and Shikaku puzzles; and track results on live Olympic podiums.'
+    q: 'What disciplines are supported on Omni Arena?',
+    a: 'Compete in speed typing sprints across English, Arabic, and Nastaliq Urdu (including Blind Typing exams); test India and world geography on interactive vector maps; solve crossword grids, Sudoku, Nonograms, and Shikaku puzzles; or duel in PATHLOCK & CROWNLOCK.'
   },
   {
     q: 'Is Omni Arena free to play online?',
-    a: 'Yes. Omni Arena is 100% free to access and play online. Jump straight into practice arenas as a guest contestant, or create a free account to save personal match history and host tournaments.'
+    a: 'Yes. Omni Arena is 100% free to access and play online. Jump straight into practice arenas as a guest contestant, or sign in to save personal match history and host tournaments.'
   },
   {
-    q: 'How do I join or host a private tournament on Omni Arena?',
-    a: 'Registered organizers and educators can create custom tournaments from the Host portal to generate a unique 6-character alphanumeric room code. Contestants enter that room code on the Competitions Dashboard to join timed events with anti-cheat monitoring.'
+    q: 'How do I join or host a private tournament?',
+    a: 'Registered members and organizers can create custom tournaments from the Host builder to generate a unique 6-character alphanumeric room code. Contestants enter that room code on the Dashboard to join timed events.'
   }
 ];
 
@@ -760,7 +756,7 @@ const LandingPage = () => {
             <Lock size={20} color="var(--primary-text)" style={{ flexShrink: 0 }} />
             <div>
               <div style={{ fontWeight: '700', fontSize: '0.9rem', color: 'var(--text-primary)' }}>6-Character Room Codes</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Organizers share instant PINs for private rounds</div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Organizers share instant access codes for private rounds</div>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -800,7 +796,7 @@ const LandingPage = () => {
               icon: <Globe size={22} color="var(--disc-map)" />,
               step: 'Step 2',
               title: 'Pick a Practice Arena or Join by Code',
-              desc: 'Train on typing drills, maps, crosswords, and logic grids—or enter a host’s 6-character room PIN on your dashboard.'
+              desc: 'Train on typing drills, maps, crosswords, and logic grids—or enter a host’s 6-character room code on your dashboard.'
             },
             {
               icon: <Award size={22} color="var(--gold)" />,

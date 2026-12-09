@@ -162,16 +162,23 @@ const MultiPuzzleArena = () => {
       let savedSuccessfully = true;
       if (studentId) {
         try {
-          await dbService.saveResult(id, {
+          const saved = await dbService.saveResult(id, {
             studentId,
             score,
             displayScore,
             accuracy: avgAccuracy,
             timeElapsed,
-            progress: 100,
+            progress: Math.min(100, Math.round((updatedScores.length / Math.max(puzzles.length, 1)) * 100)),
             puzzleDetails: updatedScores,
             wpm: 0
           });
+          if (saved && typeof saved === 'object') {
+            setFinalStats({
+              points: saved.displayScore !== undefined ? saved.displayScore : avgPoints,
+              accuracy: saved.accuracy !== undefined ? saved.accuracy : avgAccuracy,
+              time: saved.timeElapsed !== undefined ? saved.timeElapsed : timeElapsed
+            });
+          }
         } catch (err) {
           savedSuccessfully = false;
           console.error('Failed to save puzzle result:', err);
@@ -300,14 +307,18 @@ const MultiPuzzleArena = () => {
 
   const currentPuzzle = puzzles[currentIdx];
   if (!currentPuzzle) {
-    return <div className="page-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>Loading next puzzle...</div>;
+    return (
+      <div className="container" style={{ maxWidth: '820px', padding: '3rem 1rem' }}>
+        <SkeletonCardGrid count={1} minWidth="280px" />
+      </div>
+    );
   }
 
   const typeName = currentPuzzle.type === 'nonogram' ? 'Nonogram' : currentPuzzle.type === 'sudoku' ? 'Sudoku' : 'Shikaku';
   const title = puzzles.length > 1 ? `Puzzle ${currentIdx + 1} of ${puzzles.length} - ${typeName}` : typeName;
 
   return (
-    <Suspense fallback={<div className="page-wrapper">Loading puzzle board...</div>}>
+    <Suspense fallback={<div className="container" style={{ maxWidth: '820px', padding: '3rem 1rem' }}><SkeletonCardGrid count={1} minWidth="280px" /></div>}>
       {currentPuzzle.type === 'nonogram' ? (
         <NonogramBoard key={`nonogram-${currentIdx}`} puzzle={currentPuzzle.data} onSolve={handleSolve} timeElapsed={timeElapsed} onSurrender={handleSurrender} title={title} />
       ) : currentPuzzle.type === 'sudoku' ? (

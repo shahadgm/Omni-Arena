@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { AlertModal } from '../components/ui/Modal';
+import { SkeletonRows } from '../components/ui/Skeleton';
 import { dbService } from '../services/db';
 import { Trophy, Clock, Grid, ArrowLeft } from 'lucide-react';
 
@@ -190,7 +191,13 @@ const NonogramArena = () => {
     }
   }, [userGrid, puzzle, completed, id, navigate, studentId, timeElapsed]);
 
-  if (!puzzle) return <div className="page-wrapper">Loading...</div>;
+  if (!puzzle) {
+    return (
+      <div className="container" style={{ maxWidth: '820px', padding: '3rem 1rem' }}>
+        <Card padding="0"><SkeletonRows count={4} /></Card>
+      </div>
+    );
+  }
 
   if (completed) {
     return (
@@ -216,7 +223,7 @@ const NonogramArena = () => {
     <div className="container" style={{ maxWidth: '800px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
         <button onClick={() => navigate('/dashboard')} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '1rem', padding: 0 }}>
-          <ArrowLeft size={18} /> Surrender
+          <ArrowLeft size={18} /> Quit
         </button>
         <div style={{ color: '#60a5fa', fontSize: '1.25rem', fontWeight: 'bold', fontFamily: 'monospace', letterSpacing: '2px' }}>
           {String(Math.floor(timeElapsed / 60)).padStart(2, '0')}:{String(timeElapsed % 60).padStart(2, '0')}

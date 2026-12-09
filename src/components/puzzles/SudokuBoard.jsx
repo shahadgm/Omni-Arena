@@ -488,8 +488,8 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange 
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label="Surrender"
-                title="Surrender"
+                aria-label="Quit"
+                title="Quit"
                 onClick={() => {
                   soundEngine.playClick();
                   setSurrenderModal(true);
@@ -640,9 +640,9 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange 
           setSurrenderModal(false);
           onSurrender();
         }}
-        title="Surrender Match?"
-        message="Are you sure you want to surrender and exit to the dashboard? Your puzzle attempt will end."
-        confirmText="Surrender & Exit"
+        title="Quit Puzzle?"
+        message="Are you sure you want to quit and exit to the dashboard? Your puzzle attempt will end."
+        confirmText="Quit & Exit"
         cancelText="Keep Playing"
         variant="danger"
         icon={<Flag size={26} />}

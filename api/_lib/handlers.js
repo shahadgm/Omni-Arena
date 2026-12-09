@@ -173,6 +173,218 @@ async function assertAdmin(db, auth) {
   return auth;
 }
 
+async function assertHostAccess(db, auth) {
+  if (!auth) {
+    throw new ApiError('unauthenticated', 'Please sign in with a registered account to host tournaments.', 401);
+  }
+  if (auth.token?.isGuest === true || auth.token?.role === 'guest') {
+    throw new ApiError('permission-denied', 'Guest accounts cannot create or manage tournaments. Sign in with Google or a registered account.', 403);
+  }
+  if (auth.token?.username) {
+    await assertActiveAccount(db, auth.token.username);
+  }
+  return auth;
+}
+
+function mergeTournamentWithSecret(docSnap, secretData = {}) {
+  const s = secretData || {};
+  return {
+    id: docSnap.id,
+    ...docSnap.data(),
+    ...(s.accessCode ? { accessCode: s.accessCode } : {}),
+    ...(typeof s.blindPassage === 'string' ? {
+      blindPassage: s.blindPassage,
+      blindPassageMeta: countBlindPassageMetrics(s.blindPassage)
+    } : {}),
+    ...(Array.isArray(s.quizAnswerKey) ? { quizQuestions: s.quizAnswerKey } : {}),
+    ...(s.crosswordLayout ? { crosswordLayout: s.crosswordLayout } : {})
+  };
+}
+
+async function performCreateTournament(db, raw, verifiedAuth) {
+  if (!raw || typeof raw !== 'object') {
+    throw new ApiError('invalid-argument', 'Tournament payload required.', 400);
+  }
+
+  const name = String(raw.name || '').trim();
+  const gameType = raw.gameType || 'typing';
+  if (!name || name.length > 100) {
+    throw new ApiError('invalid-argument', 'Tournament name must be 1-100 characters.', 400);
+  }
+  if (!ALLOWED_GAME_TYPES.has(gameType)) {
+    throw new ApiError('invalid-argument', `Unsupported gameType: ${gameType}`, 400);
+  }
+  if (!raw.startTime || !raw.endTime || new Date(raw.endTime) <= new Date(raw.startTime)) {
+    throw new ApiError('invalid-argument', 'End time must be after start time.', 400);
+  }
+
+  const creatorUsername = verifiedAuth.token?.username || verifiedAuth.token?.email || verifiedAuth.uid;
+  const creatorDisplayName = sanitizeDisplayName(
+    verifiedAuth.token?.displayName || verifiedAuth.token?.name || creatorUsername,
+    'Organizer'
+  );
+  const isBlindTyping = gameType === 'typing' && raw.typingMode === 'blind';
+  if (isBlindTyping) {
+    const normalizedPassage = normalizeBlindText(raw.blindPassage);
+    if (!normalizedPassage.trim()) {
+      throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
+    }
+    if (normalizedPassage.length > 100000) {
+      throw new ApiError('invalid-argument', 'Reference passage must be 100,000 characters or fewer.', 400);
+    }
+  }
+
+  const payload = {
+    ...raw,
+    name,
+    gameType,
+    ...(gameType === 'typing' ? { typingMode: isBlindTyping ? 'blind' : 'standard' } : {}),
+    ...(isBlindTyping ? { hideLeaderboard: true, resultsReleased: false } : {}),
+    createdBy: creatorUsername,
+    creatorName: creatorDisplayName,
+    creatorUid: verifiedAuth.uid,
+    createdAt: new Date().toISOString()
+  };
+
+  const docRef = db.collection('tournaments').doc();
+  const publicDoc = sanitizeTournamentForPublic(payload);
+  const secretsDoc = buildTournamentSecrets(payload);
+
+  const batch = db.batch();
+  batch.set(docRef, publicDoc);
+  batch.set(db.collection('tournamentSecrets').doc(docRef.id), secretsDoc);
+  await batch.commit();
+
+  return {
+    id: docRef.id,
+    ...publicDoc,
+    ...(secretsDoc.blindPassage ? { blindPassage: secretsDoc.blindPassage } : {})
+  };
+}
+
+async function performUpdateTournament(db, tournamentId, updates, ownerCheckUid = null) {
+  if (!tournamentId || !updates || typeof updates !== 'object') {
+    throw new ApiError('invalid-argument', 'tournamentId and updates required.', 400);
+  }
+
+  const docRef = db.collection('tournaments').doc(tournamentId);
+  const secretRef = db.collection('tournamentSecrets').doc(tournamentId);
+  const [snap, secretSnap] = await Promise.all([docRef.get(), secretRef.get()]);
+  if (!snap.exists) {
+    throw new ApiError('not-found', 'Tournament not found.', 404);
+  }
+
+  const existingPublic = snap.data();
+  if (ownerCheckUid !== null && existingPublic.creatorUid !== ownerCheckUid) {
+    throw new ApiError('permission-denied', 'You can only modify tournaments you created.', 403);
+  }
+
+  const existingSecret = secretSnap.exists ? secretSnap.data() : {};
+  const {
+    createdBy: _cb,
+    creatorName: _cn,
+    creatorUid: _cuid,
+    createdAt: _ca,
+    ...safeUpdates
+  } = updates;
+
+  if (safeUpdates.gameType && !ALLOWED_GAME_TYPES.has(safeUpdates.gameType)) {
+    throw new ApiError('invalid-argument', 'Invalid gameType.', 400);
+  }
+
+  const tournamentHasStarted = Boolean(
+    existingPublic.startTime && Date.now() >= new Date(existingPublic.startTime).getTime()
+  );
+  const targetTypingMode = safeUpdates.typingMode || existingPublic.typingMode || 'standard';
+  if ((safeUpdates.gameType || existingPublic.gameType || 'typing') === 'typing' && targetTypingMode === 'blind') {
+    if (Object.prototype.hasOwnProperty.call(safeUpdates, 'blindPassage')) {
+      const nextPassage = normalizeBlindText(safeUpdates.blindPassage);
+      if (!nextPassage.trim()) {
+        throw new ApiError('invalid-argument', 'Reference passage cannot be empty for Blind Typing tournaments.', 400);
+      }
+      const prevPassage = normalizeBlindText(existingSecret.blindPassage || '');
+      if (tournamentHasStarted && nextPassage !== prevPassage) {
+        throw new ApiError(
+          'failed-precondition',
+          'Reference passage is locked after the tournament begins.',
+          412
+        );
+      }
+      safeUpdates.blindPassage = nextPassage;
+    } else if (!existingSecret.blindPassage) {
+      throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
+    }
+  }
+
+  const mergedFull = {
+    ...existingPublic,
+    ...existingSecret,
+    ...safeUpdates,
+    ...(!Object.prototype.hasOwnProperty.call(safeUpdates, 'quizQuestions') && Array.isArray(existingSecret.quizAnswerKey) && existingSecret.quizAnswerKey.length > 0
+      ? { quizQuestions: existingSecret.quizAnswerKey }
+      : {}),
+    ...(!Object.prototype.hasOwnProperty.call(safeUpdates, 'crosswordLayout') && existingSecret.crosswordLayout
+      ? { crosswordLayout: existingSecret.crosswordLayout }
+      : {})
+  };
+
+  if (Object.prototype.hasOwnProperty.call(safeUpdates, 'showQuizAnswers')) {
+    if (safeUpdates.showQuizAnswers === true && Array.isArray(mergedFull.quizAnswerKey)) {
+      safeUpdates.quizQuestions = mergedFull.quizAnswerKey;
+    }
+  }
+
+  const sanitizedUpdate = sanitizeTournamentForPublic({
+    ...safeUpdates,
+    ...(safeUpdates.typingMode !== undefined ? { typingMode: safeUpdates.typingMode } : (existingPublic.typingMode ? { typingMode: existingPublic.typingMode } : {})),
+    ...(mergedFull.typingMode === 'blind' ? { passageConfigured: Boolean(mergedFull.blindPassage), hideLeaderboard: true } : {}),
+    isPrivate: Boolean(safeUpdates.isPrivate ?? existingPublic.isPrivate),
+    showQuizAnswers: Boolean(safeUpdates.showQuizAnswers ?? existingPublic.showQuizAnswers)
+  });
+
+  const secretsUpdate = buildTournamentSecrets(mergedFull);
+  if (Object.prototype.hasOwnProperty.call(safeUpdates, 'isPrivate') && !safeUpdates.isPrivate) {
+    secretsUpdate.accessCode = FieldValue.delete();
+    sanitizedUpdate.hasAccessCode = false;
+  }
+
+  const batch = db.batch();
+  batch.update(docRef, sanitizedUpdate);
+  batch.set(secretRef, secretsUpdate, { merge: true });
+  await batch.commit();
+
+  return { ok: true };
+}
+
+async function performDeleteTournament(db, tournamentId, ownerCheckUid = null) {
+  if (!tournamentId) {
+    throw new ApiError('invalid-argument', 'tournamentId required.', 400);
+  }
+  const tRef = db.collection('tournaments').doc(tournamentId);
+  if (ownerCheckUid !== null) {
+    const snap = await tRef.get();
+    if (!snap.exists) {
+      throw new ApiError('not-found', 'Tournament not found.', 404);
+    }
+    if (snap.data().creatorUid !== ownerCheckUid) {
+      throw new ApiError('permission-denied', 'You can only delete tournaments you created.', 403);
+    }
+  }
+
+  await tRef.delete();
+  await db.collection('tournamentSecrets').doc(tournamentId).delete();
+
+  await Promise.all([
+    deleteQueryInBatches(db, db.collection('results').where('competitionId', '==', tournamentId)),
+    deleteQueryInBatches(db, db.collection('blindTypingResults').where('competitionId', '==', tournamentId)),
+    deleteQueryInBatches(db, db.collection('leaderboardEntries').where('competitionId', '==', tournamentId)),
+    deleteQueryInBatches(db, db.collection('tournamentAccess').where('tournamentId', '==', tournamentId)),
+    deleteQueryInBatches(db, db.collection('tournamentAttempts').where('competitionId', '==', tournamentId))
+  ]);
+
+  return { deleted: true };
+}
+
 async function ensureAuthUserWithClaims(authAdmin, uid, { displayName, email }, claims) {
   try {
     await authAdmin.getUser(uid);
@@ -848,9 +1060,20 @@ export const handlers = {
       }
     }
 
-    const randomSuffix = crypto.randomBytes(6).toString('hex');
-    const guestUid = `guest_${crypto.randomBytes(12).toString('hex')}`;
+    const deviceIdRaw = String(data?.deviceId || '').trim();
+    const validDeviceId = /^[a-zA-Z0-9_-]{12,80}$/.test(deviceIdRaw) ? deviceIdRaw : '';
     const slug = lowerName.replace(/[^a-z0-9_-]/g, '_').slice(0, 24) || 'guest';
+
+    let randomSuffix;
+    let guestUid;
+    if (validDeviceId) {
+      const digest = crypto.createHash('sha256').update(`${validDeviceId}::${lowerName}`).digest('hex');
+      randomSuffix = digest.slice(0, 12);
+      guestUid = `guest_${digest.slice(0, 24)}`;
+    } else {
+      randomSuffix = crypto.randomBytes(6).toString('hex');
+      guestUid = `guest_${crypto.randomBytes(12).toString('hex')}`;
+    }
     const guestHandle = `guest:${slug}_${randomSuffix}`;
 
     const claims = {
@@ -902,170 +1125,44 @@ export const handlers = {
   async adminCreateTournament({ auth, data }) {
     const { db } = getOrInitAdmin();
     const verifiedAuth = await assertAdmin(db, auth);
-    const raw = data?.tournament;
-    if (!raw || typeof raw !== 'object') {
-      throw new ApiError('invalid-argument', 'Tournament payload required.', 400);
-    }
+    return performCreateTournament(db, data?.tournament, verifiedAuth);
+  },
 
-    const name = String(raw.name || '').trim();
-    const gameType = raw.gameType || 'typing';
-    if (!name || name.length > 100) {
-      throw new ApiError('invalid-argument', 'Tournament name must be 1-100 characters.', 400);
-    }
-    if (!ALLOWED_GAME_TYPES.has(gameType)) {
-      throw new ApiError('invalid-argument', `Unsupported gameType: ${gameType}`, 400);
-    }
-    if (!raw.startTime || !raw.endTime || new Date(raw.endTime) <= new Date(raw.startTime)) {
-      throw new ApiError('invalid-argument', 'End time must be after start time.', 400);
-    }
-
-    const creatorUsername = verifiedAuth.token?.username || 'admin';
-    const isBlindTyping = gameType === 'typing' && raw.typingMode === 'blind';
-    if (isBlindTyping) {
-      const normalizedPassage = normalizeBlindText(raw.blindPassage);
-      if (!normalizedPassage.trim()) {
-        throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
-      }
-      if (normalizedPassage.length > 100000) {
-        throw new ApiError('invalid-argument', 'Reference passage must be 100,000 characters or fewer.', 400);
-      }
-    }
-
-    const payload = {
-      ...raw,
-      name,
-      gameType,
-      ...(gameType === 'typing' ? { typingMode: isBlindTyping ? 'blind' : 'standard' } : {}),
-      ...(isBlindTyping ? { hideLeaderboard: true, resultsReleased: false } : {}),
-      createdBy: creatorUsername,
-      creatorUid: verifiedAuth.uid,
-      createdAt: new Date().toISOString()
-    };
-
-    const docRef = db.collection('tournaments').doc();
-    const publicDoc = sanitizeTournamentForPublic(payload);
-    const secretsDoc = buildTournamentSecrets(payload);
-
-    const batch = db.batch();
-    batch.set(docRef, publicDoc);
-    batch.set(db.collection('tournamentSecrets').doc(docRef.id), secretsDoc);
-    await batch.commit();
-
-    return {
-      id: docRef.id,
-      ...publicDoc,
-      ...(secretsDoc.blindPassage ? { blindPassage: secretsDoc.blindPassage } : {})
-    };
+  async hostCreateTournament({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    const verifiedAuth = await assertHostAccess(db, auth);
+    await enforceRateLimits(
+      db,
+      [{ bucket: 'host_create_uid', key: verifiedAuth.uid, max: 20, windowMs: 10 * 60 * 1000 }],
+      ApiError
+    );
+    return performCreateTournament(db, data?.tournament, verifiedAuth);
   },
 
   async adminUpdateTournament({ auth, data }) {
     const { db } = getOrInitAdmin();
     await assertAdmin(db, auth);
-    const tournamentId = String(data?.tournamentId || '').trim();
-    const updates = data?.updates;
-    if (!tournamentId || !updates || typeof updates !== 'object') {
-      throw new ApiError('invalid-argument', 'tournamentId and updates required.', 400);
-    }
+    return performUpdateTournament(db, String(data?.tournamentId || '').trim(), data?.updates, null);
+  },
 
-    const docRef = db.collection('tournaments').doc(tournamentId);
-    const secretRef = db.collection('tournamentSecrets').doc(tournamentId);
-    const [snap, secretSnap] = await Promise.all([docRef.get(), secretRef.get()]);
-    if (!snap.exists) {
-      throw new ApiError('not-found', 'Tournament not found.', 404);
-    }
-
-    const existingPublic = snap.data();
-    const existingSecret = secretSnap.exists ? secretSnap.data() : {};
-    const {
-      createdBy: _cb,
-      creatorName: _cn,
-      creatorUid: _cuid,
-      createdAt: _ca,
-      ...safeUpdates
-    } = updates;
-
-    if (safeUpdates.gameType && !ALLOWED_GAME_TYPES.has(safeUpdates.gameType)) {
-      throw new ApiError('invalid-argument', 'Invalid gameType.', 400);
-    }
-
-    const tournamentHasStarted = Boolean(
-      existingPublic.startTime && Date.now() >= new Date(existingPublic.startTime).getTime()
-    );
-    const targetTypingMode = safeUpdates.typingMode || existingPublic.typingMode || 'standard';
-    if ((safeUpdates.gameType || existingPublic.gameType || 'typing') === 'typing' && targetTypingMode === 'blind') {
-      if (Object.prototype.hasOwnProperty.call(safeUpdates, 'blindPassage')) {
-        const nextPassage = normalizeBlindText(safeUpdates.blindPassage);
-        if (!nextPassage.trim()) {
-          throw new ApiError('invalid-argument', 'Reference passage cannot be empty for Blind Typing tournaments.', 400);
-        }
-        const prevPassage = normalizeBlindText(existingSecret.blindPassage || '');
-        if (tournamentHasStarted && nextPassage !== prevPassage) {
-          throw new ApiError(
-            'failed-precondition',
-            'Reference passage is locked after the tournament begins.',
-            412
-          );
-        }
-        safeUpdates.blindPassage = nextPassage;
-      } else if (!existingSecret.blindPassage) {
-        throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
-      }
-    }
-
-    const mergedFull = {
-      ...existingPublic,
-      ...existingSecret,
-      ...safeUpdates
-    };
-
-    if (Object.prototype.hasOwnProperty.call(safeUpdates, 'showQuizAnswers')) {
-      if (safeUpdates.showQuizAnswers === true && Array.isArray(mergedFull.quizAnswerKey)) {
-        safeUpdates.quizQuestions = mergedFull.quizAnswerKey;
-      }
-    }
-
-    const sanitizedUpdate = sanitizeTournamentForPublic({
-      ...safeUpdates,
-      ...(safeUpdates.typingMode !== undefined ? { typingMode: safeUpdates.typingMode } : (existingPublic.typingMode ? { typingMode: existingPublic.typingMode } : {})),
-      ...(mergedFull.typingMode === 'blind' ? { passageConfigured: Boolean(mergedFull.blindPassage), hideLeaderboard: true } : {}),
-      isPrivate: Boolean(safeUpdates.isPrivate ?? existingPublic.isPrivate),
-      showQuizAnswers: Boolean(safeUpdates.showQuizAnswers ?? existingPublic.showQuizAnswers)
-    });
-
-    const secretsUpdate = buildTournamentSecrets(mergedFull);
-    if (Object.prototype.hasOwnProperty.call(safeUpdates, 'isPrivate') && !safeUpdates.isPrivate) {
-      secretsUpdate.accessCode = FieldValue.delete();
-      sanitizedUpdate.hasAccessCode = false;
-    }
-
-    const batch = db.batch();
-    batch.update(docRef, sanitizedUpdate);
-    batch.set(secretRef, secretsUpdate, { merge: true });
-    await batch.commit();
-
-    return { ok: true };
+  async hostUpdateTournament({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    const verifiedAuth = await assertHostAccess(db, auth);
+    const ownerCheckUid = verifiedAuth.token?.role === 'admin' ? null : verifiedAuth.uid;
+    return performUpdateTournament(db, String(data?.tournamentId || '').trim(), data?.updates, ownerCheckUid);
   },
 
   async adminDeleteTournament({ auth, data }) {
     const { db } = getOrInitAdmin();
     await assertAdmin(db, auth);
-    const tournamentId = String(data?.tournamentId || '').trim();
-    if (!tournamentId) {
-      throw new ApiError('invalid-argument', 'tournamentId required.', 400);
-    }
+    return performDeleteTournament(db, String(data?.tournamentId || '').trim(), null);
+  },
 
-    await db.collection('tournaments').doc(tournamentId).delete();
-    await db.collection('tournamentSecrets').doc(tournamentId).delete();
-
-    await Promise.all([
-      deleteQueryInBatches(db, db.collection('results').where('competitionId', '==', tournamentId)),
-      deleteQueryInBatches(db, db.collection('blindTypingResults').where('competitionId', '==', tournamentId)),
-      deleteQueryInBatches(db, db.collection('leaderboardEntries').where('competitionId', '==', tournamentId)),
-      deleteQueryInBatches(db, db.collection('tournamentAccess').where('tournamentId', '==', tournamentId)),
-      deleteQueryInBatches(db, db.collection('tournamentAttempts').where('competitionId', '==', tournamentId))
-    ]);
-
-    return { deleted: true };
+  async hostDeleteTournament({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    const verifiedAuth = await assertHostAccess(db, auth);
+    const ownerCheckUid = verifiedAuth.token?.role === 'admin' ? null : verifiedAuth.uid;
+    return performDeleteTournament(db, String(data?.tournamentId || '').trim(), ownerCheckUid);
   },
 
   async adminResetLeaderboard({ auth, data }) {
@@ -1277,20 +1374,7 @@ export const handlers = {
         }
       });
 
-      out.tournaments = tDocs.map((docSnap) => {
-        const s = secretsMap.get(docSnap.id) || {};
-        return {
-          id: docSnap.id,
-          ...docSnap.data(),
-          ...(s.accessCode ? { accessCode: s.accessCode } : {}),
-          ...(typeof s.blindPassage === 'string' ? {
-            blindPassage: s.blindPassage,
-            blindPassageMeta: countBlindPassageMetrics(s.blindPassage)
-          } : {}),
-          ...(Array.isArray(s.quizAnswerKey) ? { quizQuestions: s.quizAnswerKey } : {}),
-          ...(s.crosswordLayout ? { crosswordLayout: s.crosswordLayout } : {})
-        };
-      });
+      out.tournaments = tDocs.map((docSnap) => mergeTournamentWithSecret(docSnap, secretsMap.get(docSnap.id)));
       out.tournamentsPage = tPage;
     }
 
@@ -1342,18 +1426,47 @@ export const handlers = {
     ]);
     if (!tSnap.exists) return null;
 
-    const s = sSnap.exists ? sSnap.data() : {};
-    return {
-      id: tSnap.id,
-      ...tSnap.data(),
-      ...(s.accessCode ? { accessCode: s.accessCode } : {}),
-      ...(typeof s.blindPassage === 'string' ? {
-        blindPassage: s.blindPassage,
-        blindPassageMeta: countBlindPassageMetrics(s.blindPassage)
-      } : {}),
-      ...(Array.isArray(s.quizAnswerKey) ? { quizQuestions: s.quizAnswerKey } : {}),
-      ...(s.crosswordLayout ? { crosswordLayout: s.crosswordLayout } : {})
-    };
+    return mergeTournamentWithSecret(tSnap, sSnap.exists ? sSnap.data() : {});
+  },
+
+  async hostGetTournaments({ auth }) {
+    const { db } = getOrInitAdmin();
+    const verifiedAuth = await assertHostAccess(db, auth);
+    const snap = await db.collection('tournaments').where('creatorUid', '==', verifiedAuth.uid).limit(50).get();
+    if (snap.empty) return { tournaments: [] };
+
+    const secretRefs = snap.docs.map((d) => db.collection('tournamentSecrets').doc(d.id));
+    const secretSnaps = secretRefs.length > 0 ? await db.getAll(...secretRefs) : [];
+    const secretsMap = new Map();
+    secretSnaps.forEach((docSnap) => {
+      if (docSnap.exists) secretsMap.set(docSnap.id, docSnap.data());
+    });
+
+    const tournaments = snap.docs
+      .map((docSnap) => mergeTournamentWithSecret(docSnap, secretsMap.get(docSnap.id)))
+      .sort((a, b) => (b.createdAt || b.startTime || '').localeCompare(a.createdAt || a.startTime || ''));
+
+    return { tournaments };
+  },
+
+  async hostGetTournament({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    const verifiedAuth = await assertHostAccess(db, auth);
+    const tournamentId = String(data?.tournamentId || '').trim();
+    if (!tournamentId) throw new ApiError('invalid-argument', 'tournamentId required.', 400);
+
+    const [tSnap, sSnap] = await Promise.all([
+      db.collection('tournaments').doc(tournamentId).get(),
+      db.collection('tournamentSecrets').doc(tournamentId).get()
+    ]);
+    if (!tSnap.exists) return null;
+
+    const tData = tSnap.data();
+    if (tData.creatorUid !== verifiedAuth.uid && verifiedAuth.token?.role !== 'admin') {
+      throw new ApiError('permission-denied', 'You can only edit tournaments you created.', 403);
+    }
+
+    return mergeTournamentWithSecret(tSnap, sSnap.exists ? sSnap.data() : {});
   },
 
   async joinTournamentByCode({ auth, data, clientIp }) {

@@ -20,9 +20,26 @@ import { sessionService } from './session';
 
 let verifiedAdminUid = null;
 let tournamentsCache = null;
+let tournamentsInFlight = null;
+const TOURNAMENT_CACHE_TTL_MS = 60 * 1000;
+const SESSION_TOURNAMENTS_KEY = 'omni_tournaments_cache_v1';
+
+function withTimeout(promise, ms = 10000, msg = 'Network request timed out. Please check your connection.') {
+  let timerId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => reject(new Error(msg)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timerId) clearTimeout(timerId);
+  });
+}
 
 export function invalidateTournamentsCache() {
   tournamentsCache = null;
+  tournamentsInFlight = null;
+  try {
+    sessionStorage.removeItem(SESSION_TOURNAMENTS_KEY);
+  } catch (_e) {}
 }
 
 async function callFn(name, payload = {}) {
@@ -107,26 +124,63 @@ async function syncTokenSession(userObj, { forceRefresh = true } = {}) {
 
 export const dbService = {
   async getTournaments(maxItems = 100, { forceRefresh = false } = {}) {
-    try {
-      if (
-        !forceRefresh &&
-        tournamentsCache &&
-        tournamentsCache.maxItems >= maxItems &&
-        Date.now() - tournamentsCache.ts < 30000
-      ) {
-        return tournamentsCache.data.slice(0, maxItems);
-      }
-      const q = query(collection(db, 'tournaments'), limit(maxItems));
-      const snapshot = await getDocs(q);
+    if (
+      !forceRefresh &&
+      tournamentsCache &&
+      tournamentsCache.maxItems >= maxItems &&
+      Date.now() - tournamentsCache.ts < TOURNAMENT_CACHE_TTL_MS
+    ) {
+      return tournamentsCache.data.slice(0, maxItems);
+    }
+
+    if (!forceRefresh) {
+      try {
+        const raw = sessionStorage.getItem(SESSION_TOURNAMENTS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.data) && Date.now() - parsed.ts < TOURNAMENT_CACHE_TTL_MS && (parsed.maxItems || 100) >= maxItems) {
+            tournamentsCache = parsed;
+            return parsed.data.slice(0, maxItems);
+          }
+        }
+      } catch (_e) {}
+    }
+
+    if (!forceRefresh && tournamentsInFlight) {
+      const list = await tournamentsInFlight;
+      return list.slice(0, maxItems);
+    }
+
+    const fetchPromise = (async () => {
+      const q = query(collection(db, 'tournaments'), limit(Math.max(maxItems, 100)));
+      const snapshot = await withTimeout(
+        getDocs(q),
+        10000,
+        'Timed out loading tournaments from server.'
+      );
       const tournaments = [];
       snapshot.forEach((docSnap) => {
         tournaments.push({ id: docSnap.id, ...docSnap.data() });
       });
-      tournamentsCache = { data: tournaments, maxItems, ts: Date.now() };
+      const cacheObj = { data: tournaments, maxItems: Math.max(maxItems, 100), ts: Date.now() };
+      tournamentsCache = cacheObj;
+      try {
+        sessionStorage.setItem(SESSION_TOURNAMENTS_KEY, JSON.stringify(cacheObj));
+      } catch (_e) {}
       return tournaments;
+    })();
+
+    tournamentsInFlight = fetchPromise;
+    try {
+      const list = await fetchPromise;
+      return list.slice(0, maxItems);
     } catch (error) {
       console.error('Error fetching tournaments:', error);
-      return [];
+      throw error;
+    } finally {
+      if (tournamentsInFlight === fetchPromise) {
+        tournamentsInFlight = null;
+      }
     }
   },
 
@@ -154,22 +208,31 @@ export const dbService = {
   },
 
   async getAdminTournament(id) {
-    return callFn('adminGetTournament', { tournamentId: id });
+    const isAdmin = this.isCurrentSessionAdmin ? this.isCurrentSessionAdmin() : (verifiedAdminUid && (getSafeAuth() || auth)?.currentUser?.uid === verifiedAdminUid);
+    return callFn(isAdmin ? 'adminGetTournament' : 'hostGetTournament', { tournamentId: id });
+  },
+
+  async getHostedTournaments() {
+    const res = await callFn('hostGetTournaments');
+    return res?.tournaments || [];
   },
 
   async createTournament(tournament) {
     invalidateTournamentsCache();
-    return callFn('adminCreateTournament', { tournament });
+    const isAdmin = verifiedAdminUid && (getSafeAuth() || auth)?.currentUser?.uid === verifiedAdminUid;
+    return callFn(isAdmin ? 'adminCreateTournament' : 'hostCreateTournament', { tournament });
   },
 
   async updateTournament(id, updatedData) {
     invalidateTournamentsCache();
-    return callFn('adminUpdateTournament', { tournamentId: id, updates: updatedData });
+    const isAdmin = verifiedAdminUid && (getSafeAuth() || auth)?.currentUser?.uid === verifiedAdminUid;
+    return callFn(isAdmin ? 'adminUpdateTournament' : 'hostUpdateTournament', { tournamentId: id, updates: updatedData });
   },
 
   async deleteTournament(id) {
     invalidateTournamentsCache();
-    return callFn('adminDeleteTournament', { tournamentId: id });
+    const isAdmin = verifiedAdminUid && (getSafeAuth() || auth)?.currentUser?.uid === verifiedAdminUid;
+    return callFn(isAdmin ? 'adminDeleteTournament' : 'hostDeleteTournament', { tournamentId: id });
   },
 
   async resetLeaderboard(competitionId) {
@@ -190,7 +253,7 @@ export const dbService = {
   async getTournament(id) {
     try {
       const docRef = doc(db, 'tournaments', id);
-      const docSnap = await getDoc(docRef);
+      const docSnap = await withTimeout(getDoc(docRef), 10000, 'Timed out loading tournament.');
       if (docSnap.exists()) {
         return { id: docSnap.id, ...docSnap.data() };
       }
@@ -712,7 +775,18 @@ export const authService = {
     const activeAuth = getSafeAuth() || auth;
     if (!activeAuth) throw new Error('Firebase Authentication is unavailable.');
 
-    const data = await callFn('createGuestSession', { displayName: cleanName });
+    let deviceId = '';
+    try {
+      deviceId = localStorage.getItem('omni_device_id') || '';
+      if (!deviceId) {
+        deviceId = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+        localStorage.setItem('omni_device_id', deviceId);
+      }
+    } catch (_e) {}
+
+    const data = await callFn('createGuestSession', { displayName: cleanName, deviceId });
     await signInWithCustomToken(activeAuth, data.customToken);
     return syncTokenSession(data.user, { forceRefresh: true });
   },

@@ -970,7 +970,7 @@ const TournamentFormatConfig = ({
 
         <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
           <strong>Example format:</strong>{' '}
-          <code>angle A shape made by two lines meeting</code> • <code>brake Stop a vehicle</code>
+          <code>planet Celestial body orbiting a star</code> • <code>atom Smallest unit of a chemical element</code>
         </div>
 
         <div>
@@ -979,7 +979,7 @@ const TournamentFormatConfig = ({
             aria-label="Crossword words and clues"
             value={crosswordText}
             onChange={(e) => setCrosswordText(e.target.value)}
-            placeholder={'angle A shape made by two lines meeting\nbrake Stop a vehicle / sounds like something broken'}
+            placeholder={'planet Celestial body orbiting a star\natom Smallest unit of a chemical element'}
             rows={9}
             style={{
               fontFamily: 'var(--font-mono)',

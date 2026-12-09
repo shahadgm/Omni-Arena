@@ -53,10 +53,8 @@ const Navbar = ({ theme, toggleTheme }) => {
         { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> },
         { id: 'strategy', to: '/strategy', label: 'Strategy', icon: <Compass size={15} color="var(--disc-strategy)" /> }
       ];
-      if (isAdmin) {
-        items.push({ id: 'create', to: '/tournament/create', label: 'Create', icon: <PlusCircle size={15} /> });
-      }
       if (!isGuest) {
+        items.push({ id: 'create', to: '/tournament/create', label: 'Create', icon: <PlusCircle size={15} /> });
         items.push({ id: 'history', to: '/history', label: 'History', icon: <Clock size={15} /> });
       }
       items.push({ id: 'feedback', to: '/feedback', label: 'Feedback', icon: <MessageSquare size={15} /> });
@@ -544,7 +542,7 @@ const Navbar = ({ theme, toggleTheme }) => {
                 <Link to="/leaderboard" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
                   <Award size={18} color="var(--gold)" /> Standings &amp; Leaderboards
                 </Link>
-                {isAdmin && (
+                {!isGuest && (
                   <Link to="/tournament/create" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
                     <PlusCircle size={18} color="var(--primary-text)" /> Create Tournament
                   </Link>

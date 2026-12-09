@@ -59,19 +59,25 @@ const CrosswordArena = () => {
           name: 'Practice Crossword',
           crosswordLayout: {
             table: [
-              ["a", "p", "p", "l", "e"],
-              ["-", "l", "-", "-", "a"],
-              ["-", "u", "-", "-", "r"],
-              ["-", "m", "a", "p", "s"]
+              ["p", "l", "a", "n", "e", "t", "-"],
+              ["-", "-", "t", "-", "m", "-", "-"],
+              ["-", "-", "o", "r", "b", "i", "t"],
+              ["-", "-", "m", "-", "e", "-", "r"],
+              ["-", "-", "f", "o", "r", "g", "e"],
+              ["-", "-", "-", "-", "-", "-", "e"],
+              ["-", "-", "s", "t", "a", "r", "s"]
             ],
             result: [
-              { answer: "apple", clue: "Crisp red or green orchard fruit", startx: 1, starty: 1, orientation: "across", position: 1 },
-              { answer: "plum", clue: "Sweet purple stone fruit", startx: 2, starty: 1, orientation: "down", position: 2 },
-              { answer: "ears", clue: "Organs used for hearing", startx: 5, starty: 1, orientation: "down", position: 3 },
-              { answer: "maps", clue: "Charts showing countries and landmarks", startx: 2, starty: 4, orientation: "across", position: 4 }
+              { answer: "planet", clue: "Celestial body orbiting a star", startx: 1, starty: 1, orientation: "across", position: 1 },
+              { answer: "atom", clue: "Smallest unit of a chemical element", startx: 3, starty: 1, orientation: "down", position: 2 },
+              { answer: "ember", clue: "Glowing fragment from a dying fire", startx: 5, starty: 1, orientation: "down", position: 3 },
+              { answer: "orbit", clue: "Curved gravitational path around a star", startx: 3, starty: 3, orientation: "across", position: 4 },
+              { answer: "trees", clue: "Tall woody plants producing oxygen and shade", startx: 7, starty: 3, orientation: "down", position: 5 },
+              { answer: "forge", clue: "Shape metal using intense heat and a hammer", startx: 3, starty: 5, orientation: "across", position: 6 },
+              { answer: "stars", clue: "Luminous plasma spheres shining in the night sky", startx: 3, starty: 7, orientation: "across", position: 7 }
             ],
-            rows: 4,
-            cols: 5
+            rows: 7,
+            cols: 7
           }
         };
       } else {
@@ -144,11 +150,13 @@ const CrosswordArena = () => {
     const intersectingWords = [];
     
     clues.across.forEach(w => {
-      if (r === w.starty - 1 && c >= w.startx - 1 && c < w.startx - 1 + w.answer.length) intersectingWords.push({ ...w, orientation: 'across' });
+      const len = w.answer ? w.answer.length : (Number(w.length) || 0);
+      if (r === w.starty - 1 && c >= w.startx - 1 && c < w.startx - 1 + len) intersectingWords.push({ ...w, orientation: 'across' });
     });
     
     clues.down.forEach(w => {
-      if (c === w.startx - 1 && r >= w.starty - 1 && r < w.starty - 1 + w.answer.length) intersectingWords.push({ ...w, orientation: 'down' });
+      const len = w.answer ? w.answer.length : (Number(w.length) || 0);
+      if (c === w.startx - 1 && r >= w.starty - 1 && r < w.starty - 1 + len) intersectingWords.push({ ...w, orientation: 'down' });
     });
     
     if (intersectingWords.length === 0) return;
@@ -191,10 +199,11 @@ const CrosswordArena = () => {
 
   const findWordAtCell = (r, c, orientation) => {
     return clues[orientation].find(w => {
+      const len = w.answer ? w.answer.length : (Number(w.length) || 0);
       if (orientation === 'across') {
-        return r === w.starty - 1 && c >= w.startx - 1 && c < w.startx - 1 + w.answer.length;
+        return r === w.starty - 1 && c >= w.startx - 1 && c < w.startx - 1 + len;
       }
-      return c === w.startx - 1 && r >= w.starty - 1 && r < w.starty - 1 + w.answer.length;
+      return c === w.startx - 1 && r >= w.starty - 1 && r < w.starty - 1 + len;
     });
   };
 
@@ -264,11 +273,12 @@ const CrosswordArena = () => {
     if (!activeWord) return false;
     const wordObj = clues[activeWord.orientation].find(w => w.position === activeWord.position);
     if (!wordObj) return false;
+    const len = wordObj.answer ? wordObj.answer.length : (Number(wordObj.length) || 0);
     
     if (activeWord.orientation === 'across') {
-      return r === wordObj.starty - 1 && c >= wordObj.startx - 1 && c < wordObj.startx - 1 + wordObj.answer.length;
+      return r === wordObj.starty - 1 && c >= wordObj.startx - 1 && c < wordObj.startx - 1 + len;
     } else {
-      return c === wordObj.startx - 1 && r >= wordObj.starty - 1 && r < wordObj.starty - 1 + wordObj.answer.length;
+      return c === wordObj.startx - 1 && r >= wordObj.starty - 1 && r < wordObj.starty - 1 + len;
     }
   };
 
@@ -351,6 +361,9 @@ const CrosswordArena = () => {
         });
         if (saved && typeof saved.displayScore === 'number') {
           setFinalScoreWords(saved.displayScore);
+        }
+        if (saved && typeof saved.timeElapsed === 'number') {
+          setFinalTime(saved.timeElapsed);
         }
       } catch (err) {
         console.error('Failed to save crossword result:', err);

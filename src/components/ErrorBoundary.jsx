@@ -13,6 +13,16 @@ export class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('OmniArena ErrorBoundary caught an unhandled error:', error, errorInfo);
+    // Clear active arena lockouts on unhandled render crash so a broken screen does not auto-submit an abandoned 0 score
+    try {
+      if (typeof window !== 'undefined' && window.location?.pathname?.startsWith('/arena/')) {
+        Object.keys(localStorage).forEach((k) => {
+          if (k.startsWith('started_')) localStorage.removeItem(k);
+        });
+      }
+    } catch (_e) {
+      // Storage unavailable
+    }
     this.setState({ errorInfo });
   }
 

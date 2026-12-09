@@ -9,8 +9,8 @@
   --border: #28283D;
   --border-focus: #6366F1;
   --text: #F8FAFC;
-  --text-2: #94A3B8;
-  --text-3: #8E9CB2;
+  --text-2: #B0BDD0;
+  --text-3: #9AA8BE;
   --primary: #6366F1;
   --primary-solid: #4F46E5;
   --primary-solid-hover: #4338CA;
@@ -433,8 +433,8 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Animation Utilities */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0.4; }
+  to { opacity: 1; }
 }
 
 @keyframes caretPulse {
@@ -443,7 +443,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.3s ease-out forwards;
+  animation: fadeIn 0.12s ease-out forwards;
 }
 
 /* Scrollbar */
@@ -519,7 +519,8 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 @media (max-width: 767px) {
-  .desktop-nav-links > .nav-overflow-hide-mobile {
+  .desktop-nav-links,
+  .nav-overflow-hide-mobile {
     display: none !important;
   }
   .mobile-menu-toggle {
@@ -996,13 +997,14 @@ h1, h2, h3, h4, h5, h6 {
 /* Tournament Management Table & Action Menu */
 .admin-table-grid {
   display: grid;
-  grid-template-columns: minmax(230px, 2.7fr) minmax(135px, 1.2fr) minmax(118px, 1fr) minmax(165px, 1.35fr) minmax(186px, auto);
-  gap: 0.75rem;
+  grid-template-columns: minmax(190px, 2.2fr) minmax(115px, 1fr) minmax(105px, 0.9fr) minmax(145px, 1.2fr) minmax(215px, auto);
+  gap: 0.6rem;
   align-items: center;
 }
 
 .admin-table-wrap-inner {
-  min-width: 870px;
+  min-width: 820px;
+  width: 100%;
 }
 
 .admin-table-row {

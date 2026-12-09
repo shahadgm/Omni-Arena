@@ -13,6 +13,7 @@ import { SkeletonCardGrid } from '../ui/Skeleton';
 import StrategyBoard, { PLAYER_THEME } from './StrategyBoard';
 import StrategyMatchHUD, { StrategyEdgePlayerBar } from './StrategyMatchHUD';
 import { dbService, authService } from '../../services/db';
+import { auth, getSafeAuth } from '../../services/firebase';
 import { sessionService } from '../../services/session';
 import { soundEngine } from '../../utils/soundEffects';
 import { useAntiCheat } from '../../hooks/useAntiCheat';
@@ -144,6 +145,8 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
   const [actionPending, setActionPending] = useState(false);
   const [resultSaved, setResultSaved] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [matchError, setMatchError] = useState('');
+  const [bootTick, setBootTick] = useState(0);
 
   const matchStartMsRef = useRef(Date.now());
   const isSubmittingRef = useRef(false);
@@ -166,7 +169,8 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     return buildLocalSeats(variant, playMode, difficulty, displayName);
   }, [isServerBacked, onlineMatch, variant, playMode, difficulty, displayName]);
 
-  const myUid = sessionService.getFirebaseUid?.() || null;
+  const activeAuth = getSafeAuth() || auth;
+  const myUid = activeAuth?.currentUser?.uid || sessionService.getFirebaseUid?.() || null;
 
   const mySeatIndex = useMemo(() => {
     if (!isServerBacked) {
@@ -221,9 +225,11 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
 
     let cancelled = false;
     const bootTournamentMatch = async () => {
+      setLoading(true);
+      setMatchError('');
       try {
         await ensureAuthSession();
-        const t = await dbService.getTournamentById(id);
+        const t = await dbService.getTournament(id);
         if (cancelled) return;
         if (!t) {
           navigate('/dashboard');
@@ -249,7 +255,9 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
         matchStartMsRef.current = Date.now();
       } catch (err) {
         if (!cancelled) {
-          toast.error(err?.message || 'Unable to start tournament strategy match.');
+          const msg = err?.message || 'Unable to start tournament strategy match.';
+          setMatchError(msg);
+          toast.error(msg);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -260,7 +268,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     return () => {
       cancelled = true;
     };
-  }, [isPractice, id, studentId, navigate, variant, ensureAuthSession]);
+  }, [isPractice, id, studentId, navigate, variant, ensureAuthSession, bootTick]);
 
   // Real-time Firestore listener for online/tournament matches
   useEffect(() => {
@@ -668,6 +676,29 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     return (
       <div className="container" style={{ maxWidth: '980px', padding: '3rem 1rem' }}>
         <SkeletonCardGrid count={2} minWidth="280px" />
+      </div>
+    );
+  }
+
+  if (!isPractice && !onlineMatch) {
+    return (
+      <div className="container" style={{ maxWidth: '540px', padding: '3rem 1rem' }}>
+        <Card className="glass-panel" style={{ padding: '2rem', textAlign: 'center' }}>
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.35rem', fontWeight: '800', marginBottom: '0.6rem', color: 'var(--danger)' }}>
+            Could Not Start Strategy Match
+          </h2>
+          <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', marginBottom: '1.25rem', lineHeight: 1.55 }}>
+            {matchError || 'The server-backed tournament session did not initialize. Please try again or return to your dashboard.'}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <Button type="button" variant="primary" onClick={() => setBootTick((n) => n + 1)}>
+              <RefreshCw size={15} /> Retry Match
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => navigate('/dashboard')}>
+              Back to Dashboard
+            </Button>
+          </div>
+        </Card>
       </div>
     );
   }

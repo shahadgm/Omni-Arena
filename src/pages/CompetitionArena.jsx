@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import { ConfirmModal } from '../components/ui/Modal';
 import { SkeletonRows } from '../components/ui/Skeleton';
 import { dbService } from '../services/db';
 import { 
@@ -21,7 +22,7 @@ import {
 import { useAntiCheat } from '../hooks/useAntiCheat';
 import soundEngine from '../utils/soundEffects';
 
-const CompetitionArena = () => {
+const CompetitionArena = ({ attemptInfo = null }) => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -43,7 +44,10 @@ const CompetitionArena = () => {
   const [endTime, setEndTime] = useState(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [completed, setCompleted] = useState(false);
+  const [serverStats, setServerStats] = useState(null);
   const [saveError, setSaveError] = useState('');
+  const [pendingLeavePath, setPendingLeavePath] = useState(null);
+  const allowNavRef = useRef(false);
   
   const inputRef = useRef(null);
   const containerRef = useRef(null);
@@ -81,6 +85,7 @@ const CompetitionArena = () => {
     startTimeRef.current = null;
     setEndTime(null);
     setCompleted(false);
+    setServerStats(null);
     isSubmitting.current = false;
 
     // Update URL query param cleanly without reloading
@@ -122,6 +127,10 @@ const CompetitionArena = () => {
           const limitSecs = tournament.timeLimit * 60;
           setTimeLeft(limitSecs);
           setTotalTimeSecs(limitSecs);
+        }
+        if (attemptInfo?.startedAtMs) {
+          startTimeRef.current = attemptInfo.startedAtMs;
+          setStartTime(attemptInfo.startedAtMs);
         }
         setSections(textSections);
         const blank = Array(textSections.length).fill('');
@@ -227,6 +236,43 @@ const CompetitionArena = () => {
     }
   }, [inputs, currentSectionIdx]);
 
+  // Warn before browser refresh/tab close OR internal navigation during an active live drill
+  useEffect(() => {
+    const hasProgress = Boolean(!completed && startTime && inputs.some(v => v && v.length > 0));
+    if (!hasProgress) return undefined;
+
+    const handleBeforeUnload = (e) => {
+      if (allowNavRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    const handleDocClick = (e) => {
+      if (allowNavRef.current || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      const anchor = e.target.closest('a[href]');
+      if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
+      const href = anchor.getAttribute('href');
+      if (!href || href.startsWith('#')) return;
+      try {
+        const dest = new URL(anchor.href, window.location.origin);
+        if (dest.origin !== window.location.origin) return;
+        const nextRoute = dest.pathname + dest.search + dest.hash;
+        if (nextRoute === window.location.pathname + window.location.search) return;
+        e.preventDefault();
+        setPendingLeavePath(nextRoute);
+      } catch (_err) {}
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('click', handleDocClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('click', handleDocClick, true);
+    };
+  }, [completed, startTime, inputs]);
+
   // Drift-free 1-second timer effect (drives both timed countdown & untimed live WPM)
   useEffect(() => {
     if (!startTime || completed) return undefined;
@@ -286,9 +332,16 @@ const CompetitionArena = () => {
 
   const calculateStats = (end, overrideInputs = null, overrideStart = null) => {
     const activeInputs = Array.isArray(overrideInputs) ? overrideInputs : inputsRef.current;
-    const effectiveStart = overrideStart || startTimeRef.current || end;
-    const timeMs = Math.max(500, end - effectiveStart);
-    const timeMins = timeMs / 60000;
+    const effectiveStart = (!isPractice && attemptInfo?.startedAtMs)
+      ? attemptInfo.startedAtMs
+      : (overrideStart || startTimeRef.current || end);
+    const timeMs = Math.max(1000, end - effectiveStart);
+    const effectiveSecs = !isPractice
+      ? Math.max(1, Math.floor(timeMs / 1000))
+      : Math.max(1, Math.round(timeMs / 1000));
+    const timeMins = !isPractice
+      ? Math.max(effectiveSecs / 60, 0.05)
+      : Math.max(timeMs / 60000, 0.05);
     
     let totalScore = 0;
     let totalErrs = 0;
@@ -345,7 +398,7 @@ const CompetitionArena = () => {
       progress: Math.round(overallProgress),
       finalScore: totalScore,
       sectionDetails: sectionStats,
-      timeElapsedSecs: Math.round(timeMs / 1000)
+      timeElapsedSecs: effectiveSecs
     };
   };
 
@@ -364,7 +417,7 @@ const CompetitionArena = () => {
 
     let savedSuccessfully = true;
     try {
-      await dbService.saveResult(id, {
+      const saved = await dbService.saveResult(id, {
         studentId,
         wpm: stats.wpm,
         accuracy: stats.accuracy,
@@ -377,6 +430,9 @@ const CompetitionArena = () => {
         timeElapsedSecs: stats.timeElapsedSecs,
         drillMinutes: isPractice ? drillMinutes : undefined
       });
+      if (saved && typeof saved === 'object') {
+        setServerStats(saved);
+      }
     } catch (err) {
       savedSuccessfully = false;
       console.error('Failed to save result:', err);
@@ -419,7 +475,16 @@ const CompetitionArena = () => {
     .replace(/_[a-z0-9]{5,8}$/, '');
 
   if (completed) {
-    const stats = calculateStats(endTime || Date.now());
+    const clientStats = calculateStats(endTime || Date.now());
+    const stats = (!isPractice && serverStats)
+      ? {
+          ...clientStats,
+          wpm: typeof serverStats.wpm === 'number' ? serverStats.wpm : clientStats.wpm,
+          accuracy: typeof serverStats.accuracy === 'number' ? serverStats.accuracy : clientStats.accuracy,
+          chars: typeof serverStats.charsTyped === 'number' ? serverStats.charsTyped : clientStats.chars,
+          timeElapsedSecs: typeof serverStats.timeElapsed === 'number' ? serverStats.timeElapsed : clientStats.timeElapsedSecs
+        }
+      : clientStats;
     const elapsedMinutes = Math.floor(stats.timeElapsedSecs / 60);
     const elapsedSeconds = stats.timeElapsedSecs % 60;
     const formattedDuration = `${elapsedMinutes}m ${elapsedSeconds.toString().padStart(2, '0')}s`;
@@ -554,9 +619,10 @@ const CompetitionArena = () => {
       ? "'Segoe UI', 'Noto Sans Arabic', Tahoma, 'Traditional Arabic', sans-serif" 
       : 'var(--font-mono)';
 
-  // Cumulative Real-Time HUD Metrics across all sections (driven by nowTick so untimed drills don't freeze)
-  const elapsedSecs = startTime ? Math.max(1, Math.floor((nowTick - startTime) / 1000)) : 0;
-  const elapsedMins = elapsedSecs / 60;
+  // Cumulative Real-Time HUD Metrics across all sections (with a 2.5s / 10-char warmup window to avoid early WPM spikes)
+  const rawElapsedMs = startTime ? Math.max(0, nowTick - startTime) : 0;
+  const elapsedSecs = startTime ? Math.floor(rawElapsedMs / 1000) : 0;
+  const elapsedMins = Math.max(rawElapsedMs, 3000) / 60000;
   
   let cumulativeChars = 0;
   let cumulativeErrors = 0;
@@ -569,8 +635,9 @@ const CompetitionArena = () => {
     }
   });
 
-  const liveNetWpm = elapsedMins > 0 
-    ? Math.round(Math.max(0, (cumulativeChars / 5) / elapsedMins - (cumulativeErrors / elapsedMins))) 
+  const warmupReady = rawElapsedMs >= 2500 && cumulativeChars >= 10;
+  const liveNetWpm = warmupReady
+    ? Math.round(Math.min(260, Math.max(0, (cumulativeChars / 5) / elapsedMins - (cumulativeErrors / elapsedMins))))
     : 0;
   const liveAccuracy = cumulativeChars > 0 
     ? Math.round(Math.max(0, ((cumulativeChars - cumulativeErrors) / cumulativeChars) * 100)) 
@@ -694,7 +761,7 @@ const CompetitionArena = () => {
         <span
           key={'w_' + idx}
           style={{
-            color: 'var(--text-tertiary)',
+            color: 'var(--text-secondary)',
             display: 'inline-block',
             whiteSpace: 'nowrap'
           }}
@@ -776,7 +843,7 @@ const CompetitionArena = () => {
             const isTyped = globalIdx < inputLength;
             const isCurrent = globalIdx === inputLength;
 
-            let color = 'var(--text-tertiary)';
+            let color = 'var(--text-secondary)';
             let bg = 'transparent';
 
             if (isTyped) {
@@ -1029,6 +1096,22 @@ const CompetitionArena = () => {
           </Button>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(pendingLeavePath)}
+        onClose={() => setPendingLeavePath(null)}
+        onConfirm={() => {
+          const dest = pendingLeavePath;
+          allowNavRef.current = true;
+          setPendingLeavePath(null);
+          if (dest) navigate(dest);
+        }}
+        title="Leave Live Typing Session?"
+        message="You have active typing progress in this session. Leaving now will discard your unfinished sprint."
+        confirmText="Leave Session"
+        cancelText="Stay & Continue"
+        variant="warning"
+      />
     </div>
   );
 };

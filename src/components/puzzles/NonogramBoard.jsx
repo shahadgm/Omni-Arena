@@ -223,7 +223,7 @@ const NonogramBoard = ({ puzzle, onSolve, timeElapsed, onSurrender }) => {
 
         <aside className="arena-sidebar">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-            <Button type="button" variant="ghost" size="sm" aria-label="Surrender" onClick={() => setSurrenderModal(true)} style={{ padding: '0.3rem 0.45rem' }}>
+            <Button type="button" variant="ghost" size="sm" aria-label="Quit" title="Quit" onClick={() => setSurrenderModal(true)} style={{ padding: '0.3rem 0.45rem' }}>
               <ArrowLeft size={15} />
             </Button>
             <span className="font-mono-numbers" style={{ fontSize: '0.9rem', fontWeight: '800', color: 'var(--primary-text)', padding: '0.22rem 0.55rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
@@ -311,9 +311,9 @@ const NonogramBoard = ({ puzzle, onSolve, timeElapsed, onSurrender }) => {
           setSurrenderModal(false);
           onSurrender();
         }}
-        title="Surrender Match?"
-        message="Are you sure you want to surrender and exit to the dashboard? Your puzzle attempt will end."
-        confirmText="Surrender & Exit"
+        title="Quit Puzzle?"
+        message="Are you sure you want to quit and exit to the dashboard? Your puzzle attempt will end."
+        confirmText="Quit & Exit"
         cancelText="Keep Playing"
         variant="danger"
         icon={<Flag size={26} />}
