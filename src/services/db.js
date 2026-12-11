@@ -42,7 +42,7 @@ export function invalidateTournamentsCache() {
   } catch (_e) {}
 }
 
-async function callFn(name, payload = {}) {
+export async function callFn(name, payload = {}) {
   const activeAuth = getSafeAuth() || auth;
   const fbUser = activeAuth?.currentUser;
   const headers = { 'Content-Type': 'application/json' };

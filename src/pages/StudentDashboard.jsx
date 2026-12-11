@@ -277,9 +277,19 @@ const StudentDashboard = () => {
           <h1 style={{ fontSize: '2.25rem', fontWeight: '800', letterSpacing: '-0.02em', marginBottom: '0.35rem' }}>
             Welcome back, <span className="text-gradient">{studentDisplayName}</span>
           </h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '0.9rem' }}>
             Compete in live tournaments, join private match rooms, or train in solo practice arenas.
           </p>
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <Button variant="secondary" size="sm" onClick={() => navigate('/live-quiz')} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+              <Radio size={14} color="#ec4899" /> Join Live Show Quiz
+            </Button>
+            {!isGuest && (
+              <Button variant="ghost" size="sm" onClick={() => navigate('/live-quiz/create')} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Plus size={14} /> Host Live Show
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Inline Code Join Card */}

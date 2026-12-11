@@ -25,6 +25,7 @@ import {
   countBlindPassageMetrics
 } from './blindTypingScorer.js';
 import { createStrategyHandlers } from './strategyHandlers.js';
+import { createLiveQuizHandlers } from './liveQuizHandlers.js';
 
 export class ApiError extends Error {
   constructor(code, message, statusCode) {
@@ -2151,6 +2152,14 @@ export const handlers = {
     assertActiveAccount,
     sanitizeDisplayName,
     clamp
+  }),
+
+  ...createLiveQuizHandlers({
+    getOrInitAdmin,
+    ApiError,
+    assertActiveAccount,
+    assertHostAccess,
+    sanitizeDisplayName
   })
 };
 

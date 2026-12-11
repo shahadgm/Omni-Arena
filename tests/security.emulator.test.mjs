@@ -1273,8 +1273,272 @@ async function runTests() {
 
     console.log('[PASS] 11. Member tournament hosting ownership, abandon timeElapsed=0, and stable device guest ID verified.');
 
+    // 12. Reality Show Live Quiz: security isolation, registration window enforcement, timer, scoring, and moderation
+    await assert.rejects(
+      callRpc(rpcUrl, guestClient, 'createLiveQuizSession', {
+        title: 'Guest Denied Show',
+        questions: [{ type: 'mcq', question: '2+2?', options: ['3', '4', '5', '6'], correctOptionIndex: 1 }]
+      }),
+      (err) => err?.statusCode === 403,
+      'Guests must not be allowed to host Live Quiz sessions (403)'
+    );
+
+    const liveSessionRes = await callRpc(rpcUrl, studentClient, 'createLiveQuizSession', {
+      title: 'Grand Reality Quiz Finals',
+      defaultDurationSec: 30,
+      requireApproval: false,
+      allowMultipleSubmissions: false,
+      questions: [
+        {
+          type: 'mcq',
+          section: 'Science',
+          question: 'Which planet has the most prominent ring system?',
+          options: ['Mars', 'Saturn', 'Venus', 'Mercury'],
+          correctOptionIndex: 1,
+          points: 10,
+          timeLimitSec: 25
+        },
+        {
+          type: 'text',
+          section: 'Capitals',
+          question: 'Capital city of Japan?',
+          correctAnswer: 'Tokyo',
+          points: 5,
+          timeLimitSec: 20
+        }
+      ]
+    });
+    const lqId = liveSessionRes.sessionId;
+    const lqCode = liveSessionRes.joinCode;
+    assert.ok(lqId && lqCode);
+    assert.equal(liveSessionRes.registrationStatus, 'open');
+    assert.equal(liveSessionRes.quizStarted, false);
+
+    // Direct client reads of liveQuizSecrets must be denied for contestants and unauthenticated users
+    await expectPermissionDenied(
+      getDoc(doc(student2Client.db, 'liveQuizSecrets', lqId)),
+      'Non-host member denied direct read on liveQuizSecrets'
+    );
+    await expectPermissionDenied(
+      getDoc(doc(guestClient.db, 'liveQuizSecrets', lqId)),
+      'Guest denied direct read on liveQuizSecrets'
+    );
+    await expectPermissionDenied(
+      setDoc(doc(guestClient.db, 'liveQuizSessions', lqId), { status: 'hacked' }),
+      'Direct client write to liveQuizSessions denied'
+    );
+
+    // Contestants join while registration is open
+    const joinedG1 = await callRpc(rpcUrl, guestClient, 'joinLiveQuizSession', {
+      joinCode: lqCode,
+      name: 'Alice Contestant',
+      identifier: 'C-101'
+    });
+    assert.equal(joinedG1.participant.status, 'approved');
+
+    const joinedS2 = await callRpc(rpcUrl, student2Client, 'joinLiveQuizSession', {
+      joinCode: lqCode,
+      name: 'Bob Contestant',
+      identifier: 'C-102'
+    });
+    assert.equal(joinedS2.participant.status, 'approved');
+
+    // Close registration before starting -> blocks new entrant, allows existing participant reconnect
+    const closedReg = await callRpc(rpcUrl, studentClient, 'controlLiveQuizRegistration', {
+      sessionId: lqId,
+      action: 'close'
+    });
+    assert.equal(closedReg.session.registrationStatus, 'closed');
+
+    await assert.rejects(
+      callRpc(rpcUrl, guest2Client, 'joinLiveQuizSession', {
+        joinCode: lqCode,
+        name: 'Late Intruder',
+        identifier: 'C-999'
+      }),
+      (err) => err?.statusCode === 412 && /Registration is closed/i.test(err.message),
+      'Closed registration blocks new candidate joins (412)'
+    );
+
+    const reconnG1 = await callRpc(rpcUrl, guestClient, 'joinLiveQuizSession', {
+      sessionId: lqId,
+      name: 'Alice Contestant',
+      identifier: 'C-101'
+    });
+    assert.equal(reconnG1.reconnected, true, 'Existing candidate can reconnect even when registration is closed');
+
+    // Reopen registration before quiz starts -> new candidate can now enter
+    const reopenedReg = await callRpc(rpcUrl, studentClient, 'controlLiveQuizRegistration', {
+      sessionId: lqId,
+      action: 'reopen'
+    });
+    assert.equal(reopenedReg.session.registrationStatus, 'open');
+
+    const joinedG2 = await callRpc(rpcUrl, guest2Client, 'joinLiveQuizSession', {
+      joinCode: lqCode,
+      name: 'Charlie Latecomer',
+      identifier: 'C-103'
+    });
+    assert.equal(joinedG2.participant.status, 'approved');
+
+    // Start quiz -> permanently closes registration, loads Q1 without leaking correctOptionIndex
+    const startedState = await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', {
+      sessionId: lqId,
+      action: 'start_quiz'
+    });
+    assert.equal(startedState.session.quizStarted, true);
+    assert.equal(startedState.session.registrationStatus, 'closed');
+    assert.equal(startedState.session.status, 'question');
+    assert.equal(startedState.session.currentQuestionIndex, 0);
+    assert.equal(startedState.session.currentQuestion.correctOptionIndex, undefined, 'Public currentQuestion must not leak answer index');
+
+    // Reopening registration after quiz started is rejected permanently
+    await assert.rejects(
+      callRpc(rpcUrl, studentClient, 'controlLiveQuizRegistration', {
+        sessionId: lqId,
+        action: 'reopen'
+      }),
+      (err) => err?.statusCode === 412,
+      'Cannot reopen registration after quiz has started (412)'
+    );
+
+    // Submitting before timer starts is rejected
+    await assert.rejects(
+      callRpc(rpcUrl, guestClient, 'submitLiveQuizAnswer', {
+        sessionId: lqId,
+        questionIndex: 0,
+        answer: 1
+      }),
+      (err) => err?.statusCode === 412,
+      'Submissions rejected while timer is still idle (412)'
+    );
+
+    // Non-host candidate cannot control session
+    await assert.rejects(
+      callRpc(rpcUrl, guestClient, 'controlLiveQuizSession', {
+        sessionId: lqId,
+        action: 'timer_start'
+      }),
+      (err) => err?.statusCode === 403,
+      'Candidate cannot execute organizer session controls (403)'
+    );
+
+    // Host starts timer -> candidates submit -> duplicate rejected -> timer paused blocks submission
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: lqId, action: 'timer_start' });
+    const ansG1 = await callRpc(rpcUrl, guestClient, 'submitLiveQuizAnswer', {
+      sessionId: lqId,
+      questionIndex: 0,
+      answer: 1
+    });
+    assert.equal(ansG1.ok, true);
+    assert.equal(ansG1.isCorrect, undefined, 'Answer acknowledgement must not leak correctness to candidate');
+
+    await assert.rejects(
+      callRpc(rpcUrl, guestClient, 'submitLiveQuizAnswer', {
+        sessionId: lqId,
+        questionIndex: 0,
+        answer: 2
+      }),
+      (err) => err?.statusCode === 409,
+      'Duplicate answer rejected when allowMultipleSubmissions is false (409)'
+    );
+
+    await callRpc(rpcUrl, student2Client, 'submitLiveQuizAnswer', {
+      sessionId: lqId,
+      questionIndex: 0,
+      answer: 0
+    });
+
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: lqId, action: 'timer_pause' });
+    await assert.rejects(
+      callRpc(rpcUrl, guest2Client, 'submitLiveQuizAnswer', {
+        sessionId: lqId,
+        questionIndex: 0,
+        answer: 1
+      }),
+      (err) => err?.statusCode === 412,
+      'Submissions rejected while timer is paused (412)'
+    );
+
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: lqId, action: 'timer_adjust', deltaSec: 5 });
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: lqId, action: 'close_question' });
+    const revealedQ1 = await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', {
+      sessionId: lqId,
+      action: 'reveal_answer'
+    });
+    assert.equal(revealedQ1.session.revealedAnswer.correctOptionIndex, 1);
+    assert.deepEqual(revealedQ1.session.revealedAnswer.stats.optionCounts, [1, 1, 0, 0]);
+
+    // Toggle leaderboard ON -> shows scores -> Toggle OFF -> hides public leaderboard without losing host scores
+    const lbShown = await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', {
+      sessionId: lqId,
+      action: 'toggle_leaderboard',
+      show: true
+    });
+    assert.equal(lbShown.session.leaderboard[0].name, 'Alice Contestant');
+    assert.equal(lbShown.session.leaderboard[0].score, 10);
+
+    const lbHidden = await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', {
+      sessionId: lqId,
+      action: 'toggle_leaderboard',
+      show: false
+    });
+    assert.equal(lbHidden.session.leaderboard.length, 0);
+    const hostStateDuringHide = await callRpc(rpcUrl, studentClient, 'getLiveQuizHostState', { sessionId: lqId });
+    assert.equal(hostStateDuringHide.organizerLeaderboard[0].score, 10, 'Hiding leaderboard preserves underlying scores');
+
+    // Disqualify guest2Client -> immediately blocked from submitting Q2
+    await callRpc(rpcUrl, studentClient, 'moderateLiveQuizParticipant', {
+      sessionId: lqId,
+      targetUid: guest2Client.auth.currentUser.uid,
+      action: 'disqualify'
+    });
+
+    // Advance manually to Q2 (text question) & verify text answer + end quiz standings
+    const q2State = await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', {
+      sessionId: lqId,
+      action: 'next_question'
+    });
+    assert.equal(q2State.session.currentQuestionIndex, 1);
+    assert.equal(q2State.session.currentQuestion.type, 'text');
+    assert.equal(q2State.session.currentQuestion.correctAnswer, undefined, 'Text answer key must stay secret');
+
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: lqId, action: 'timer_start' });
+    await assert.rejects(
+      callRpc(rpcUrl, guest2Client, 'submitLiveQuizAnswer', {
+        sessionId: lqId,
+        questionIndex: 1,
+        answer: 'Tokyo'
+      }),
+      (err) => err?.statusCode === 403,
+      'Disqualified participant cannot submit further answers (403)'
+    );
+
+    await callRpc(rpcUrl, student2Client, 'submitLiveQuizAnswer', {
+      sessionId: lqId,
+      questionIndex: 1,
+      answer: 'tokyo'
+    });
+
+    const endedRes = await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', {
+      sessionId: lqId,
+      action: 'end_quiz'
+    });
+    assert.equal(endedRes.session.status, 'ended');
+    assert.equal(endedRes.session.leaderboard.length, 2, 'Disqualified contestant excluded from final standings');
+    assert.equal(endedRes.session.leaderboard[0].score, 10);
+    assert.equal(endedRes.session.leaderboard[1].score, 5);
+
+    // Clean up test Live Quiz documents
+    await Promise.all([
+      adminDb.recursiveDelete(adminDb.collection('liveQuizSessions').doc(lqId)),
+      adminDb.collection('liveQuizSecrets').doc(lqId).delete().catch(() => {})
+    ]);
+
+    console.log('[PASS] 12. Reality Show Live Quiz security, registration control, timer, scoring, and moderation verified.');
+
     await signOut(anonClient.auth).catch(() => {});
-    console.log('\nALL EMULATOR SECURITY TESTS PASSED (11/11 SUITES).');
+    console.log('\nALL EMULATOR SECURITY TESTS PASSED (12/12 SUITES).');
   } finally {
     rpcServer.close();
     await Promise.all([

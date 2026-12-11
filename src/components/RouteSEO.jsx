@@ -46,6 +46,14 @@ const ROUTE_METADATA = {
     title: 'Privacy & Anti-Cheat Telemetry Disclosure — Omni Arena',
     description: 'Transparent summary of anti-cheat telemetry, account data handling, and privacy safeguards on Omni Arena.'
   },
+  '/live-quiz': {
+    title: 'Live Show Quiz — Join Interactive Competition | Omni Arena',
+    description: 'Join a reality show-style live multiplayer quiz on Omni Arena using a 6-character session code on your mobile phone.'
+  },
+  '/live-quiz/create': {
+    title: 'Create Live Show Quiz — Omni Arena',
+    description: 'Set up an interactive real-time quiz broadcast with projector view, registration window controls, and live mobile contestant participation.'
+  },
   '/leaderboard': {
     title: 'Leaderboards & Rankings — Omni Arena',
     description: 'Browse live standings, practice high scores, and medal rankings across all Omni Arena tournaments and disciplines.'
@@ -90,6 +98,13 @@ export default function RouteSEO() {
           title: 'Tournament Leaderboard & Podium — Omni Arena',
           description: 'Real-time standings, fastest finish times, accuracy rankings, and medal winners on Omni Arena.'
         };
+      } else if (pathname.startsWith('/live-quiz')) {
+        meta = {
+          title: pathname.includes('/present')
+            ? 'Live Quiz TV Broadcast — Omni Arena'
+            : (pathname.includes('/host') ? 'Live Quiz Organizer Desk — Omni Arena' : 'Live Show Quiz — Omni Arena'),
+          description: 'Interactive real-time reality show quiz stage, organizer controls, and mobile contestant participation on Omni Arena.'
+        };
       } else if (pathname.startsWith('/tournament/edit') || pathname.startsWith('/admin/tournament')) {
         meta = {
           title: 'Edit Tournament — Omni Arena',
@@ -106,6 +121,8 @@ export default function RouteSEO() {
     const isNoIndex =
       pathname.startsWith('/admin') ||
       pathname.startsWith('/tournament/') ||
+      pathname === '/live-quiz/create' ||
+      (pathname.startsWith('/live-quiz/') && (pathname.endsWith('/host') || pathname.endsWith('/present'))) ||
       pathname === '/history' ||
       (pathname.startsWith('/arena/') && !pathname.startsWith('/arena/practice-')) ||
       (!ROUTE_METADATA[pathname] && !pathname.startsWith('/arena/') && !pathname.startsWith('/leaderboard'));

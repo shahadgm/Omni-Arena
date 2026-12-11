@@ -38,6 +38,10 @@ const GeographyLanding = lazyWithRetry(() => import('./pages/GeographyLanding'))
 const TypingLanding = lazyWithRetry(() => import('./pages/TypingLanding'));
 const PuzzlesLanding = lazyWithRetry(() => import('./pages/PuzzlesLanding'));
 const StrategyLanding = lazyWithRetry(() => import('./pages/StrategyLanding'));
+const LiveQuizCreate = lazyWithRetry(() => import('./pages/livequiz/LiveQuizCreate'));
+const LiveQuizHost = lazyWithRetry(() => import('./pages/livequiz/LiveQuizHost'));
+const LiveQuizPresent = lazyWithRetry(() => import('./pages/livequiz/LiveQuizPresent'));
+const LiveQuizCandidate = lazyWithRetry(() => import('./pages/livequiz/LiveQuizCandidate'));
 const AboutPage = lazyWithRetry(() => import('./pages/InfoPages').then(m => ({ default: m.AboutPage })));
 const ContactPage = lazyWithRetry(() => import('./pages/InfoPages').then(m => ({ default: m.ContactPage })));
 const PrivacyPage = lazyWithRetry(() => import('./pages/InfoPages').then(m => ({ default: m.PrivacyPage })));
@@ -75,13 +79,14 @@ const NotFoundPage = () => (
 const AppContent = ({ theme, toggleTheme }) => {
   const location = useLocation();
   const isLiveMatch = location.pathname.startsWith('/arena/');
+  const isPresentView = /^\/live-quiz\/[^/]+\/present\/?$/.test(location.pathname);
 
   return (
     <>
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <RouteSEO />
-      <Navbar theme={theme} toggleTheme={toggleTheme} />
-      <div className={`page-wrapper${isLiveMatch ? ' is-live-match' : ''}`} style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 64px)' }}>
+      {!isPresentView && <Navbar theme={theme} toggleTheme={toggleTheme} />}
+      <div className={`page-wrapper${isLiveMatch ? ' is-live-match' : ''}`} style={{ display: 'flex', flexDirection: 'column', minHeight: isPresentView ? '100vh' : 'calc(100vh - 64px)' }}>
         <main id="main-content" tabIndex={-1} style={{ flex: 1, width: '100%', outline: 'none' }}>
           <ErrorBoundary>
             <Suspense fallback={<PageLoader />}>
@@ -103,6 +108,11 @@ const AppContent = ({ theme, toggleTheme }) => {
                 
                 <Route path="/tournament/create" element={<CreateTournament />} />
                 <Route path="/tournament/edit/:id" element={<CreateTournament />} />
+                <Route path="/live-quiz" element={<LiveQuizCandidate />} />
+                <Route path="/live-quiz/create" element={<LiveQuizCreate />} />
+                <Route path="/live-quiz/:sessionId" element={<LiveQuizCandidate />} />
+                <Route path="/live-quiz/:sessionId/host" element={<LiveQuizHost />} />
+                <Route path="/live-quiz/:sessionId/present" element={<LiveQuizPresent />} />
                 <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
                 <Route path="/admin/login" element={<Navigate to="/admin/dashboard" replace />} />
                 <Route path="/admin/dashboard" element={<AdminDashboard />} />
@@ -114,7 +124,7 @@ const AppContent = ({ theme, toggleTheme }) => {
             </Suspense>
           </ErrorBoundary>
         </main>
-        {!isLiveMatch && <Footer />}
+        {!isLiveMatch && !isPresentView && <Footer />}
       </div>
       <ToastContainer />
     </>

@@ -757,13 +757,22 @@ const AdminDashboard = () => {
           </p>
         </div>
 
-        <Button 
-          variant="primary" 
-          onClick={() => navigate('/admin/tournament/create')} 
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', fontSize: '0.95rem', fontWeight: '700' }}
-        >
-          <Plus size={18} /> Create Tournament
-        </Button>
+        <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <Button
+            variant="secondary"
+            onClick={() => navigate('/live-quiz/create')}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.75rem 1.05rem', fontSize: '0.92rem', fontWeight: '700' }}
+          >
+            <Radio size={17} /> Host Live Show
+          </Button>
+          <Button 
+            variant="primary" 
+            onClick={() => navigate('/admin/tournament/create')} 
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', fontSize: '0.95rem', fontWeight: '700' }}
+          >
+            <Plus size={18} /> Create Tournament
+          </Button>
+        </div>
       </div>
 
       {/* Top Executive Metric HUD */}

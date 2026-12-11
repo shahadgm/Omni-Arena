@@ -4,7 +4,7 @@ import { sessionService, SESSION_EVENT } from '../services/session';
 import soundEngine from '../utils/soundEffects';
 import {
   Keyboard, LogOut, Shield, Sun, Moon, PlusCircle, Trophy, User, Menu, X,
-  Clock, MessageSquare, Volume2, VolumeX, MapPin, Grid, Award, ChevronDown, Compass
+  Clock, MessageSquare, Volume2, VolumeX, MapPin, Grid, Award, ChevronDown, Compass, Radio
 } from 'lucide-react';
 
 const Navbar = ({ theme, toggleTheme }) => {
@@ -51,7 +51,8 @@ const Navbar = ({ theme, toggleTheme }) => {
         { id: 'geography', to: '/geography', label: 'Geography', icon: <MapPin size={15} color="var(--disc-map)" /> },
         { id: 'typing', to: '/typing', label: 'Typing', icon: <Keyboard size={15} color="var(--disc-typing)" /> },
         { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> },
-        { id: 'strategy', to: '/strategy', label: 'Strategy', icon: <Compass size={15} color="var(--disc-strategy)" /> }
+        { id: 'strategy', to: '/strategy', label: 'Strategy', icon: <Compass size={15} color="var(--disc-strategy)" /> },
+        { id: 'live-quiz', to: '/live-quiz', label: 'Live Show', prefixMatch: true, icon: <Radio size={15} color="#ec4899" /> }
       ];
       if (!isGuest) {
         items.push({ id: 'create', to: '/tournament/create', label: 'Create', icon: <PlusCircle size={15} /> });
@@ -67,6 +68,7 @@ const Navbar = ({ theme, toggleTheme }) => {
       { id: 'typing', to: '/typing', label: 'Typing', icon: <Keyboard size={15} color="var(--disc-typing)" /> },
       { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> },
       { id: 'strategy', to: '/strategy', label: 'Strategy', icon: <Compass size={15} color="var(--disc-strategy)" /> },
+      { id: 'live-quiz', to: '/live-quiz', label: 'Live Show', prefixMatch: true, icon: <Radio size={15} color="#ec4899" /> },
       { id: 'feedback', to: '/feedback', label: 'Feedback', icon: <MessageSquare size={15} /> }
     ];
   }, [isAuthenticated, isAdmin, isGuest]);

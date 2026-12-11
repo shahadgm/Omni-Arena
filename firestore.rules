@@ -132,6 +132,38 @@ rules_version = '2';
 //   - winnerIdx: int | null, winReason: string | null
 //   - turnStartedAtMs: int, createdAtMs: int, updatedAtMs: int
 //
+// Collection: liveQuizSessions
+// Document ID: {sessionId}
+// Access: Public metadata & real-time presentation read (no answer keys, no emails, no hidden leaderboard); Admin SDK (/api/rpc) only write
+// Fields:
+//   - sessionId: string, joinCode: string, title: string, hostUid: string, hostName: string
+//   - status: string ('lobby' | 'question' | 'locked' | 'revealed' | 'ended')
+//   - registrationStatus: string ('open' | 'closed'), quizStarted: bool
+//   - currentQuestionIndex: int, currentQuestion: map | null, revealedAnswer: map | null
+//   - timer: map, showLeaderboard: bool, leaderboard: list<map>
+//   - participantCount: int, pendingCount: int, answerCountForCurrentQ: int
+//
+// Collection: liveQuizSecrets
+// Document ID: {sessionId}
+// Access: Admin or session host (hostUid == request.auth.uid) read only; Admin SDK (/api/rpc) only write
+// Fields:
+//   - hostUid: string
+//   - questions: list<map> (authoritative answer keys)
+//   - organizerLeaderboard: list<map>
+//   - scoresByParticipant: map
+//
+// Collection: liveQuizSessions/{sessionId}/participants
+// Document ID: {participantUid}
+// Access: Admin, participant owner (request.auth.uid == participantUid), or session host read; Admin SDK (/api/rpc) only write
+// Fields:
+//   - status: string ('pending' | 'approved' | 'rejected' | 'removed' | 'disqualified')
+//
+// Collection: liveQuizSessions/{sessionId}/answers
+// Document ID: {answerId} (keyed by {questionIndex}_{uid})
+// Access: Admin, answer owner (uid == request.auth.uid), or session host read; Admin SDK (/api/rpc) only write
+// Fields:
+//   - uid: string, questionIndex: int
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -174,6 +206,12 @@ service cloud.firestore {
             get(/databases/$(database)/documents/tournaments/$(compId)).data.get('hideLeaderboard', false) != true
           )
         );
+    }
+
+    function isLiveQuizHost(sessionId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/liveQuizSessions/$(sessionId)) &&
+        get(/databases/$(database)/documents/liveQuizSessions/$(sessionId)).data.get('hostUid', '') == request.auth.uid;
     }
 
     // ===============================================================
@@ -288,6 +326,41 @@ service cloud.firestore {
         resource.data.get('status', '') == 'waiting'
       );
       allow create, update, delete: if false;
+    }
+
+    // 10b. Reality Show Live Quiz sessions & subcollections (Admin SDK /api/rpc write only)
+    match /liveQuizSessions/{sessionId} {
+      allow read: if true;
+      allow create, update, delete: if false;
+
+      // 10b-1. Live Quiz participant enrollment & live status (Admin, self, or session host read; Admin SDK /api/rpc write only)
+      match /participants/{participantUid} {
+        allow read: if isSignedIn() && (
+          isAdmin() ||
+          request.auth.uid == participantUid ||
+          isLiveQuizHost(sessionId)
+        );
+        allow write: if false;
+      }
+
+      // 10b-2. Live Quiz individual submitted answers (Admin, answer owner, or session host read; Admin SDK /api/rpc write only)
+      match /answers/{answerId} {
+        allow read: if isSignedIn() && (
+          isAdmin() ||
+          resource.data.get('uid', '') == request.auth.uid ||
+          isLiveQuizHost(sessionId)
+        );
+        allow write: if false;
+      }
+    }
+
+    // 10c. Reality Show Live Quiz secrets: answer keys, organizer leaderboard, scores (Admin or host read; Admin SDK /api/rpc write only)
+    match /liveQuizSecrets/{sessionId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.get('hostUid', '') == request.auth.uid
+      );
+      allow write: if false;
     }
 
     // 11. Default deny catch-all
