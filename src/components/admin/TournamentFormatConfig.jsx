@@ -5,7 +5,7 @@ import Input from '../ui/Input';
 import { toast } from '../ui/Toast';
 import { dbService } from '../../services/db';
 import QuizQuestionImage, { compressImageFileToDataUrl } from '../quiz/QuizQuestionImage';
-import { parseBlankTemplate, getAcceptedTextAnswers } from '../../../api/_lib/quizQuestions.js';
+import { parseBlankTemplate } from '../../../api/_lib/quizQuestions.js';
 import { Plus, Trash2, Globe, BookOpen, MapPin, AlertCircle, CheckCircle2, EyeOff, Printer, Lock, Image as ImageIcon, Upload, X } from 'lucide-react';
 
 const validateJsonGrid = (rawText) => {
@@ -435,8 +435,9 @@ IMG: https://...           → optional image line inside any question block`}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
           {quizQuestions.map((q, idx) => {
             const qType = q.type || 'mcq';
-            const acceptedList = getAcceptedTextAnswers(q);
-            const displayAccepted = acceptedList.length > 0 ? acceptedList : [''];
+            const displayAccepted = Array.isArray(q.acceptedAnswers) && q.acceptedAnswers.length > 0
+              ? q.acceptedAnswers
+              : [typeof q.correctAnswer === 'string' ? q.correctAnswer : ''];
             const pairsList = Array.isArray(q.pairs) && q.pairs.length > 0
               ? q.pairs
               : [{ left: '', right: '' }, { left: '', right: '' }];
@@ -503,9 +504,11 @@ IMG: https://...           → optional image line inside any question block`}
                   }
                   value={qType === 'blank' ? (q.template ?? q.question ?? '') : (q.question ?? '')}
                   onChange={(e) => {
-                    onUpdateQuizQuestion(idx, 'question', e.target.value);
+                    const nextVal = e.target.value;
                     if (qType === 'blank') {
-                      onUpdateQuizQuestion(idx, 'template', e.target.value);
+                      onUpdateQuizQuestion(idx, { question: nextVal, template: nextVal });
+                    } else {
+                      onUpdateQuizQuestion(idx, 'question', nextVal);
                     }
                   }}
                   required
@@ -636,10 +639,8 @@ IMG: https://...           → optional image line inside any question block`}
                               aria-label={`Remove option ${optIdx + 1}`}
                               onClick={() => {
                                 const next = q.options.filter((_, i) => i !== optIdx);
-                                onUpdateQuizQuestion(idx, 'options', next);
-                                if ((q.correctOptionIndex ?? 0) >= next.length) {
-                                  onUpdateQuizQuestion(idx, 'correctOptionIndex', 0);
-                                }
+                                const nextCorrect = (q.correctOptionIndex ?? 0) >= next.length ? 0 : (q.correctOptionIndex ?? 0);
+                                onUpdateQuizQuestion(idx, { options: next, correctOptionIndex: nextCorrect });
                               }}
                               style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.2rem' }}
                             >
@@ -676,11 +677,14 @@ IMG: https://...           → optional image line inside any question block`}
                           <Input
                             placeholder={`Accepted answer ${aIdx + 1}...`}
                             value={ansVal}
+                            data-testid={`quiz-accepted-ans-${idx}-${aIdx}`}
                             onChange={(e) => {
                               const next = [...displayAccepted];
                               next[aIdx] = e.target.value;
-                              onUpdateQuizQuestion(idx, 'acceptedAnswers', next);
-                              if (aIdx === 0) onUpdateQuizQuestion(idx, 'correctAnswer', e.target.value);
+                              onUpdateQuizQuestion(idx, {
+                                acceptedAnswers: next,
+                                correctAnswer: next[0] || ''
+                              });
                             }}
                             required={aIdx === 0}
                             style={{ borderColor: 'var(--success)' }}
@@ -691,8 +695,10 @@ IMG: https://...           → optional image line inside any question block`}
                               aria-label="Remove accepted answer"
                               onClick={() => {
                                 const next = displayAccepted.filter((_, i) => i !== aIdx);
-                                onUpdateQuizQuestion(idx, 'acceptedAnswers', next);
-                                onUpdateQuizQuestion(idx, 'correctAnswer', next[0] || '');
+                                onUpdateQuizQuestion(idx, {
+                                  acceptedAnswers: next,
+                                  correctAnswer: next[0] || ''
+                                });
                               }}
                               style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '0.25rem' }}
                             >
@@ -720,9 +726,13 @@ IMG: https://...           → optional image line inside any question block`}
                           <button
                             key={opt.label}
                             type="button"
+                            aria-pressed={active}
+                            data-testid={`quiz-tf-btn-${idx}-${opt.val ? 'true' : 'false'}`}
                             onClick={() => {
-                              onUpdateQuizQuestion(idx, 'correctAnswerBool', opt.val);
-                              onUpdateQuizQuestion(idx, 'correctOptionIndex', opt.val ? 0 : 1);
+                              onUpdateQuizQuestion(idx, {
+                                correctAnswerBool: opt.val,
+                                correctOptionIndex: opt.val ? 0 : 1
+                              });
                             }}
                             style={{
                               padding: '0.55rem 1.2rem',

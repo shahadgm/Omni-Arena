@@ -79,19 +79,23 @@ const LiveQuizCreate = () => {
     ]);
   };
 
-  const handleUpdateQuizQuestion = (idx, field, val) => {
+  const handleUpdateQuizQuestion = (idx, fieldOrPatch, val) => {
     setQuizQuestions((prev) =>
       prev.map((q, i) => {
         if (i !== idx) return q;
-        if (field === 'type') {
+        if (fieldOrPatch && typeof fieldOrPatch === 'object') {
+          return { ...q, ...fieldOrPatch };
+        }
+        if (fieldOrPatch === 'type') {
           return createDefaultQuizQuestion(val, {
             section: q.section || 'Round 1',
             question: q.question || '',
+            imageUrl: q.imageUrl || '',
             timeLimitSec: q.timeLimitSec || Number(defaultDurationSec) || 30,
             points: q.points || 10
           });
         }
-        return { ...q, [field]: val };
+        return { ...q, [fieldOrPatch]: val };
       })
     );
     setFieldErrors((prev) => ({ ...prev, quiz: '' }));

@@ -421,36 +421,46 @@ const CreateTournament = () => {
 
   // Quiz Handlers
   const handleAddQuizQuestion = () => {
-    const lastSection = quizQuestions.length > 0 ? quizQuestions[quizQuestions.length - 1].section || 'General' : 'General';
-    setQuizQuestions([...quizQuestions, createDefaultQuizQuestion('mcq', { section: lastSection })]);
+    setQuizQuestions((prev) => {
+      const lastSection = prev.length > 0 ? prev[prev.length - 1].section || 'General' : 'General';
+      return [...prev, createDefaultQuizQuestion('mcq', { section: lastSection })];
+    });
   };
 
-  const handleUpdateQuizQuestion = (idx, field, value) => {
-    const updated = [...quizQuestions];
-    if (field === 'type') {
-      const prev = updated[idx] || {};
-      updated[idx] = createDefaultQuizQuestion(value, {
-        section: prev.section || 'General',
-        question: prev.question || '',
-        timeLimitSec: prev.timeLimitSec || 30,
-        points: prev.points || 1
-      });
-    } else {
-      updated[idx] = { ...updated[idx], [field]: value };
-    }
-    setQuizQuestions(updated);
+  const handleUpdateQuizQuestion = (idx, fieldOrPatch, value) => {
+    setQuizQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== idx) return q;
+        if (fieldOrPatch && typeof fieldOrPatch === 'object') {
+          return { ...q, ...fieldOrPatch };
+        }
+        if (fieldOrPatch === 'type') {
+          return createDefaultQuizQuestion(value, {
+            section: q.section || 'General',
+            question: q.question || '',
+            imageUrl: q.imageUrl || '',
+            timeLimitSec: q.timeLimitSec || 30,
+            points: q.points || 1
+          });
+        }
+        return { ...q, [fieldOrPatch]: value };
+      })
+    );
   };
 
   const handleUpdateQuizOption = (qIdx, optIdx, value) => {
-    const updated = [...quizQuestions];
-    const nextOpts = [...updated[qIdx].options];
-    nextOpts[optIdx] = value;
-    updated[qIdx] = { ...updated[qIdx], options: nextOpts };
-    setQuizQuestions(updated);
+    setQuizQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== qIdx) return q;
+        const nextOpts = [...(q.options || ['', '', '', ''])];
+        nextOpts[optIdx] = value;
+        return { ...q, options: nextOpts };
+      })
+    );
   };
 
   const handleRemoveQuizQuestion = (idx) => {
-    setQuizQuestions(quizQuestions.filter((_, i) => i !== idx));
+    setQuizQuestions((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleBulkImportQuiz = () => {
