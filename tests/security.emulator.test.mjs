@@ -1537,8 +1537,105 @@ async function runTests() {
 
     console.log('[PASS] 12. Reality Show Live Quiz security, registration control, timer, scoring, and moderation verified.');
 
+    // 13. Multi-format Quiz Types (TF, Multi-Text, Match Pairs, Fill-in-Blank) across Tournaments & Live Show
+    const multiQuizTourney = await callRpc(rpcUrl, studentClient, 'hostCreateTournament', {
+      tournament: {
+        name: 'Multi-Format Knowledge Open',
+        gameType: 'quiz',
+        showQuizAnswers: false,
+        startTime: new Date(Date.now() - 60000).toISOString(),
+        endTime: new Date(Date.now() + 3600000).toISOString(),
+        quizQuestions: [
+          { type: 'tf', question: 'Earth orbits the Sun.', correctAnswerBool: true, points: 5 },
+          { type: 'text', question: 'Chemical symbol for Water?', acceptedAnswers: ['H2O', 'h2o'], points: 5 },
+          {
+            type: 'match',
+            question: 'Match country to capital',
+            pairs: [
+              { left: 'India', right: 'New Delhi' },
+              { left: 'Japan', right: 'Tokyo' },
+              { left: 'France', right: 'Paris' }
+            ],
+            points: 10
+          },
+          {
+            type: 'blank',
+            question: 'A score is [20/twenty] years and half a dozen is [6/six].',
+            template: 'A score is [20/twenty] years and half a dozen is [6/six].',
+            points: 10
+          }
+        ]
+      }
+    });
+    const mqId = multiQuizTourney.id;
+    const pubTourneySnap = await getDoc(doc(guestClient.db, 'tournaments', mqId));
+    const pubQs = pubTourneySnap.data().quizQuestions;
+    assert.equal(pubQs.length, 4);
+    assert.equal(pubQs[0].correctAnswerBool, undefined, 'TF secret must be stripped on public tournament');
+    assert.equal(pubQs[2].pairs, undefined, 'Match pairs must be stripped on public tournament');
+    assert.ok(Array.isArray(pubQs[2].leftItems) && Array.isArray(pubQs[2].rightOptions) && pubQs[2].rightOptions.length === 3);
+    assert.equal(pubQs[3].blanks, undefined, 'Blank answers must be stripped on public tournament');
+    assert.ok(!pubQs[3].question.includes('[20/twenty]'), 'Blank brackets stripped on public prompt');
+
+    await callRpc(rpcUrl, guestClient, 'startTournamentAttempt', { competitionId: mqId });
+    const multiSubmit = await callRpc(rpcUrl, guestClient, 'submitTournamentResult', {
+      competitionId: mqId,
+      submission: {
+        answers: [
+          { origIdx: 0, answer: true },
+          { origIdx: 1, answer: 'H2O' },
+          { origIdx: 2, answer: ['New Delhi', 'Tokyo', 'Paris'] },
+          { origIdx: 3, answer: ['twenty', '6'] }
+        ]
+      }
+    });
+    assert.equal(multiSubmit.score, 30, 'Authoritative server awards full 30 pts across tf + text + match + blank');
+
+    await callRpc(rpcUrl, studentClient, 'hostDeleteTournament', { tournamentId: mqId });
+
+    // Also verify all new types in Live Show Quiz (tf, match, blank) end-to-end
+    const multiLive = await callRpc(rpcUrl, studentClient, 'createLiveQuizSession', {
+      title: 'Multi-Format Live Show',
+      questions: [
+        { type: 'tf', question: 'Pacific is the largest ocean.', correctAnswerBool: true, points: 5 },
+        {
+          type: 'match',
+          question: 'Match capitals',
+          pairs: [{ left: 'India', right: 'New Delhi' }, { left: 'Japan', right: 'Tokyo' }],
+          points: 10
+        },
+        {
+          type: 'blank',
+          question: 'One century has [100/hundred] years.',
+          template: 'One century has [100/hundred] years.',
+          points: 5
+        }
+      ]
+    });
+    const mlId = multiLive.sessionId;
+    await callRpc(rpcUrl, guestClient, 'joinLiveQuizSession', { joinCode: multiLive.joinCode, name: 'Multi Guest' });
+    const mlStarted = await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: mlId, action: 'start_quiz' });
+    assert.equal(mlStarted.session.currentQuestion.correctAnswerBool, undefined);
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: mlId, action: 'timer_start' });
+    await callRpc(rpcUrl, guestClient, 'submitLiveQuizAnswer', { sessionId: mlId, questionIndex: 0, answer: true });
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: mlId, action: 'next_question' });
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: mlId, action: 'timer_start' });
+    await callRpc(rpcUrl, guestClient, 'submitLiveQuizAnswer', { sessionId: mlId, questionIndex: 1, answer: ['New Delhi', 'Tokyo'] });
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: mlId, action: 'next_question' });
+    await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: mlId, action: 'timer_start' });
+    await callRpc(rpcUrl, guestClient, 'submitLiveQuizAnswer', { sessionId: mlId, questionIndex: 2, answer: ['hundred'] });
+    const mlEnd = await callRpc(rpcUrl, studentClient, 'controlLiveQuizSession', { sessionId: mlId, action: 'end_quiz' });
+    assert.equal(mlEnd.session.leaderboard[0].score, 20, 'Live quiz awards full 20 pts across tf + match + blank');
+
+    await Promise.all([
+      adminDb.recursiveDelete(adminDb.collection('liveQuizSessions').doc(mlId)),
+      adminDb.collection('liveQuizSecrets').doc(mlId).delete().catch(() => {})
+    ]);
+
+    console.log('[PASS] 13. Multi-format quiz types (TF, Match, Blank, Multi-Text) secret stripping & scoring verified.');
+
     await signOut(anonClient.auth).catch(() => {});
-    console.log('\nALL EMULATOR SECURITY TESTS PASSED (12/12 SUITES).');
+    console.log('\nALL EMULATOR SECURITY TESTS PASSED (13/13 SUITES).');
   } finally {
     rpcServer.close();
     await Promise.all([

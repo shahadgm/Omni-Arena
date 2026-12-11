@@ -50,7 +50,10 @@ const LiveQuizCandidate = () => {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [selectedOption, setSelectedOption] = useState(null);
+  const [selectedBool, setSelectedBool] = useState(null);
   const [textAnswer, setTextAnswer] = useState('');
+  const [matchAnswers, setMatchAnswers] = useState([]);
+  const [blankAnswers, setBlankAnswers] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submittedByQ, setSubmittedByQ] = useState({});
@@ -128,7 +131,10 @@ const LiveQuizCandidate = () => {
   const currentQIndex = typeof session?.currentQuestionIndex === 'number' ? session.currentQuestionIndex : -1;
   useEffect(() => {
     setSelectedOption(null);
+    setSelectedBool(null);
     setTextAnswer('');
+    setMatchAnswers([]);
+    setBlankAnswers([]);
     setSubmitError('');
   }, [currentQIndex]);
 
@@ -204,12 +210,36 @@ const LiveQuizCandidate = () => {
     const curQ = session.currentQuestion;
     if (!curQ) return;
 
-    const payload = curQ.type === 'text' ? textAnswer.trim() : selectedOption;
-    if (curQ.type === 'text' && !payload) {
-      setSubmitError('Please type your answer before submitting.');
-      return;
-    }
-    if (curQ.type !== 'text' && typeof payload !== 'number') {
+    const qType = curQ.type || 'mcq';
+    let payload = selectedOption;
+
+    if (qType === 'text') {
+      payload = textAnswer.trim();
+      if (!payload) {
+        setSubmitError('Please type your answer before submitting.');
+        return;
+      }
+    } else if (qType === 'tf') {
+      payload = selectedBool;
+      if (typeof payload !== 'boolean') {
+        setSubmitError('Tap True or False first.');
+        return;
+      }
+    } else if (qType === 'match') {
+      const count = (curQ.leftItems || []).length;
+      payload = Array.from({ length: count }, (_, idx) => String(matchAnswers[idx] || '').trim());
+      if (count === 0 || payload.some((v) => !v)) {
+        setSubmitError('Please match every item before submitting.');
+        return;
+      }
+    } else if (qType === 'blank') {
+      const count = Number(curQ.blankCount) || 0;
+      payload = Array.from({ length: count }, (_, idx) => String(blankAnswers[idx] || '').trim());
+      if (count === 0 || payload.some((v) => !v)) {
+        setSubmitError('Please fill in every blank before submitting.');
+        return;
+      }
+    } else if (typeof payload !== 'number') {
       setSubmitError('Tap one of the choices first.');
       return;
     }
@@ -607,12 +637,189 @@ const LiveQuizCandidate = () => {
           <div style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--primary-text)', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
             {curQ.section || 'Round'} • {curQ.points} {curQ.points === 1 ? 'pt' : 'pts'}
           </div>
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.25rem', lineHeight: 1.4, margin: '0 0 1.1rem' }}>
-            {curQ.question}
-          </h2>
+          {curQ.type === 'blank' && Array.isArray(curQ.parts) ? (
+            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.15rem', lineHeight: 1.65, margin: '0 0 1.1rem' }}>
+              {curQ.parts.map((part, pIdx) => (
+                <React.Fragment key={pIdx}>
+                  <span>{part}</span>
+                  {pIdx < (curQ.blankCount || 0) && (
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        padding: '0.08rem 0.5rem',
+                        margin: '0 0.2rem',
+                        borderRadius: '6px',
+                        background: reveal?.blanks ? 'var(--success-bg)' : 'var(--primary-glow)',
+                        border: `1px solid ${reveal?.blanks ? 'var(--success)' : 'var(--primary)'}`,
+                        color: reveal?.blanks ? 'var(--success)' : 'var(--primary-text)',
+                        fontSize: '0.88em',
+                        fontWeight: 800
+                      }}
+                    >
+                      {reveal?.blanks?.[pIdx] ? reveal.blanks[pIdx] : `[#${pIdx + 1}]`}
+                    </span>
+                  )}
+                </React.Fragment>
+              ))}
+            </h2>
+          ) : (
+            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.25rem', lineHeight: 1.4, margin: '0 0 1.1rem' }}>
+              {curQ.question}
+            </h2>
+          )}
 
           {/* Answer Input Area */}
-          {curQ.type !== 'text' ? (
+          {curQ.type === 'text' ? (
+            <div style={{ marginBottom: '1rem' }}>
+              <Input
+                value={textAnswer}
+                onChange={(e) => setTextAnswer(e.target.value)}
+                disabled={!isQuestionOpen || !canSubmitAgain || submitting}
+                placeholder={isQuestionOpen ? 'Type your answer...' : 'Answering is closed'}
+                data-testid="candidate-text-answer-input"
+              />
+              {session.status === 'revealed' && reveal?.correctAnswer && (
+                <div style={{ marginTop: '0.75rem', padding: '0.8rem 0.95rem', borderRadius: '10px', background: 'var(--success-bg)', border: '1px solid var(--success)' }}>
+                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--success)', display: 'block' }}>
+                    ACCEPTED ANSWER{Array.isArray(reveal.acceptedAnswers) && reveal.acceptedAnswers.length > 1 ? 'S' : ''}
+                  </span>
+                  <strong>{reveal.correctAnswer}</strong>
+                </div>
+              )}
+            </div>
+          ) : curQ.type === 'tf' ? (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
+              {[
+                { label: 'True', val: true, keyLetter: 'T' },
+                { label: 'False', val: false, keyLetter: 'F' }
+              ].map((item) => {
+                const isPicked =
+                  selectedBool === item.val ||
+                  (selectedBool === null && localSubmission?.answer === item.val);
+                const isRevealedCorrect =
+                  session.status === 'revealed' && reveal?.correctAnswerBool === item.val;
+                const isRevealedWrongPick =
+                  session.status === 'revealed' &&
+                  reveal &&
+                  reveal.correctAnswerBool !== item.val &&
+                  localSubmission?.answer === item.val;
+
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    disabled={!isQuestionOpen || !canSubmitAgain || submitting}
+                    onClick={() => setSelectedBool(item.val)}
+                    data-testid={`candidate-tf-${item.label.toLowerCase()}`}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.6rem',
+                      minHeight: '64px',
+                      padding: '1rem',
+                      borderRadius: '12px',
+                      fontWeight: 800,
+                      fontSize: '1.1rem',
+                      cursor: isQuestionOpen && canSubmitAgain ? 'pointer' : 'default',
+                      border: isRevealedCorrect
+                        ? '2px solid var(--success)'
+                        : (isRevealedWrongPick
+                            ? '2px solid var(--danger)'
+                            : (isPicked ? '2px solid var(--primary)' : '1px solid var(--border)')),
+                      background: isRevealedCorrect
+                        ? 'var(--success-bg)'
+                        : (isRevealedWrongPick
+                            ? 'var(--danger-bg)'
+                            : (isPicked ? 'var(--primary-glow)' : 'var(--surface-2)')),
+                      color: 'var(--text-primary)',
+                      opacity: !isQuestionOpen && !isPicked && !isRevealedCorrect ? 0.65 : 1
+                    }}
+                  >
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : curQ.type === 'match' ? (
+            <div style={{ display: 'grid', gap: '0.65rem', marginBottom: '1rem' }}>
+              {(curQ.leftItems || []).map((leftLabel, pIdx) => {
+                const currentVal = Array.isArray(localSubmission?.answer) && !isQuestionOpen
+                  ? (localSubmission.answer[pIdx] || '')
+                  : (matchAnswers[pIdx] || '');
+                const expectedPair = reveal?.pairs?.[pIdx];
+                return (
+                  <div
+                    key={pIdx}
+                    style={{
+                      padding: '0.75rem 0.9rem',
+                      borderRadius: '12px',
+                      background: 'var(--surface-2)',
+                      border: expectedPair
+                        ? (String(currentVal).trim().toLowerCase() === String(expectedPair.right).trim().toLowerCase()
+                            ? '1.5px solid var(--success)'
+                            : '1.5px solid var(--danger)')
+                        : '1px solid var(--border)',
+                      display: 'grid',
+                      gap: '0.45rem'
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
+                      {pIdx + 1}. {leftLabel}
+                    </div>
+                    <select
+                      className="select-ui"
+                      disabled={!isQuestionOpen || !canSubmitAgain || submitting}
+                      aria-label={`Select match for ${leftLabel}`}
+                      value={currentVal}
+                      onChange={(e) => {
+                        const next = Array.from({ length: (curQ.leftItems || []).length }, (_, idx) => matchAnswers[idx] || '');
+                        next[pIdx] = e.target.value;
+                        setMatchAnswers(next);
+                      }}
+                      data-testid={`candidate-match-select-${pIdx}`}
+                    >
+                      <option value="">Choose matching item...</option>
+                      {(curQ.rightOptions || []).map((opt, rIdx) => (
+                        <option key={rIdx} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                    {expectedPair && (
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--success)' }}>
+                        Match: {expectedPair.right}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : curQ.type === 'blank' ? (
+            <div style={{ display: 'grid', gap: '0.65rem', marginBottom: '1rem' }}>
+              {Array.from({ length: Number(curQ.blankCount) || 0 }, (_, bIdx) => {
+                const currentVal = Array.isArray(localSubmission?.answer) && !isQuestionOpen
+                  ? (localSubmission.answer[bIdx] || '')
+                  : (blankAnswers[bIdx] || '');
+                return (
+                  <div key={bIdx}>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
+                      Blank #{bIdx + 1}
+                    </label>
+                    <Input
+                      disabled={!isQuestionOpen || !canSubmitAgain || submitting}
+                      value={currentVal}
+                      onChange={(e) => {
+                        const next = Array.from({ length: Number(curQ.blankCount) || 0 }, (_, idx) => blankAnswers[idx] || '');
+                        next[bIdx] = e.target.value;
+                        setBlankAnswers(next);
+                      }}
+                      placeholder={`Enter word for Blank #${bIdx + 1}...`}
+                      data-testid={`candidate-blank-input-${bIdx}`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
             <div style={{ display: 'grid', gap: '0.65rem', marginBottom: '1rem' }}>
               {(curQ.options || []).map((opt, idx) => {
                 const isPicked =
@@ -681,24 +888,6 @@ const LiveQuizCandidate = () => {
                 );
               })}
             </div>
-          ) : (
-            <div style={{ marginBottom: '1rem' }}>
-              <Input
-                value={textAnswer}
-                onChange={(e) => setTextAnswer(e.target.value)}
-                disabled={!isQuestionOpen || !canSubmitAgain || submitting}
-                placeholder={isQuestionOpen ? 'Type your answer...' : 'Answering is closed'}
-                data-testid="candidate-text-answer-input"
-              />
-              {session.status === 'revealed' && reveal?.correctAnswer && (
-                <div style={{ marginTop: '0.75rem', padding: '0.8rem 0.95rem', borderRadius: '10px', background: 'var(--success-bg)', border: '1px solid var(--success)' }}>
-                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--success)', display: 'block' }}>
-                    CORRECT ANSWER
-                  </span>
-                  <strong>{reveal.correctAnswer}</strong>
-                </div>
-              )}
-            </div>
           )}
 
           {submitError && (
@@ -725,7 +914,12 @@ const LiveQuizCandidate = () => {
             >
               <CheckCircle2 size={18} />
               <span>
-                Answer submitted{typeof localSubmission?.answer === 'number' ? ` (Choice ${OPTION_LETTERS[localSubmission.answer]})` : ''}!
+                Answer submitted
+                {typeof localSubmission?.answer === 'number'
+                  ? ` (Choice ${OPTION_LETTERS[localSubmission.answer]})`
+                  : (typeof localSubmission?.answer === 'boolean'
+                      ? ` (${localSubmission.answer ? 'True' : 'False'})`
+                      : '')}!
                 {session.status !== 'revealed' && ' Result stays hidden until the quiz master reveals it.'}
               </span>
             </div>

@@ -10,6 +10,11 @@ import TournamentFormatConfig from '../../components/admin/TournamentFormatConfi
 import { authService } from '../../services/db';
 import { liveQuizService } from '../../services/liveQuizService';
 import {
+  createDefaultQuizQuestion,
+  parseQuizImportText,
+  validateQuizQuestionsClient
+} from '../../../api/_lib/quizQuestions.js';
+import {
   Tv, Play, Clock, Users, CheckCircle2, AlertCircle, Monitor, ArrowRight, Sparkles
 } from 'lucide-react';
 
@@ -66,21 +71,29 @@ const LiveQuizCreate = () => {
   const handleAddQuizQuestion = () => {
     setQuizQuestions((prev) => [
       ...prev,
-      {
-        type: 'mcq',
+      createDefaultQuizQuestion('mcq', {
         section: prev[prev.length - 1]?.section || 'Round 1',
-        question: '',
-        options: ['', '', '', ''],
-        correctOptionIndex: 0,
-        correctAnswer: '',
         timeLimitSec: Number(defaultDurationSec) || 30,
         points: 10
-      }
+      })
     ]);
   };
 
   const handleUpdateQuizQuestion = (idx, field, val) => {
-    setQuizQuestions((prev) => prev.map((q, i) => (i === idx ? { ...q, [field]: val } : q)));
+    setQuizQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== idx) return q;
+        if (field === 'type') {
+          return createDefaultQuizQuestion(val, {
+            section: q.section || 'Round 1',
+            question: q.question || '',
+            timeLimitSec: q.timeLimitSec || Number(defaultDurationSec) || 30,
+            points: q.points || 10
+          });
+        }
+        return { ...q, [field]: val };
+      })
+    );
     setFieldErrors((prev) => ({ ...prev, quiz: '' }));
   };
 
@@ -103,76 +116,34 @@ const LiveQuizCreate = () => {
 
   const handleBulkImportQuiz = () => {
     if (!bulkText.trim()) return;
-    const lines = bulkText.split('\n').filter((l) => l.trim());
-    const parsed = [];
-    lines.forEach((line) => {
-      const cols = line.split('\t').map((c) => c.trim());
-      if (cols.length < 4) return;
-      const type = cols[0].toLowerCase() === 'text' ? 'text' : 'mcq';
-      const section = cols[1] || 'General';
-      const question = cols[2] || '';
-      if (!question) return;
-      if (type === 'text') {
-        parsed.push({
-          type: 'text',
-          section,
-          question,
-          options: ['', '', '', ''],
-          correctOptionIndex: 0,
-          correctAnswer: cols[3] || '',
-          timeLimitSec: parseInt(cols[4], 10) || Number(defaultDurationSec) || 30,
-          points: parseInt(cols[5], 10) || 10
-        });
-      } else {
-        const opts = [cols[3] || '', cols[4] || '', cols[5] || '', cols[6] || ''];
-        const correctIdx = Math.max(0, Math.min(3, (parseInt(cols[7], 10) || 1) - 1));
-        parsed.push({
-          type: 'mcq',
-          section,
-          question,
-          options: opts,
-          correctOptionIndex: correctIdx,
-          correctAnswer: '',
-          timeLimitSec: parseInt(cols[8], 10) || Number(defaultDurationSec) || 30,
-          points: parseInt(cols[9], 10) || 10
-        });
+    try {
+      const parsed = parseQuizImportText(bulkText, {
+        section: 'Round 1',
+        defaultDurationSec: Number(defaultDurationSec) || 30,
+        defaultPoints: 10
+      });
+      if (parsed.length === 0) {
+        toast.error('No valid quiz questions found in input.');
+        return;
       }
-    });
-
-    if (parsed.length === 0) {
-      toast.error('No valid TSV quiz rows matched the expected format.');
-      return;
+      setQuizQuestions((prev) => {
+        const hasOnlyBlankFirst = prev.length === 1 && !prev[0].question.trim();
+        return hasOnlyBlankFirst ? parsed : [...prev, ...parsed];
+      });
+      setBulkText('');
+      setFieldErrors((prev) => ({ ...prev, quiz: '' }));
+      toast.success(`Imported ${parsed.length} question${parsed.length === 1 ? '' : 's'}.`);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to parse quiz import text.');
     }
-
-    setQuizQuestions((prev) => {
-      const hasOnlyBlankFirst = prev.length === 1 && !prev[0].question.trim();
-      return hasOnlyBlankFirst ? parsed : [...prev, ...parsed];
-    });
-    setBulkText('');
-    setFieldErrors((prev) => ({ ...prev, quiz: '' }));
-    toast.success(`Imported ${parsed.length} question${parsed.length === 1 ? '' : 's'}.`);
   };
 
   const handleCreateLiveQuiz = async (e) => {
     e.preventDefault();
     const errs = {};
     if (!title.trim()) errs.title = 'Show title is required.';
-    for (let i = 0; i < quizQuestions.length; i++) {
-      const q = quizQuestions[i];
-      if (!q.question || !q.question.trim()) {
-        errs.quiz = `Question ${i + 1} needs a question prompt.`;
-        break;
-      }
-      if (q.type === 'text') {
-        if (!q.correctAnswer || !q.correctAnswer.trim()) {
-          errs.quiz = `Question ${i + 1} needs an expected exact answer.`;
-          break;
-        }
-      } else if ((q.options || []).some((o) => !String(o || '').trim())) {
-        errs.quiz = `Question ${i + 1} requires all 4 MCQ answer options.`;
-        break;
-      }
-    }
+    const quizErr = validateQuizQuestionsClient(quizQuestions);
+    if (quizErr) errs.quiz = quizErr;
 
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);

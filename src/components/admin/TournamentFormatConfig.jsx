@@ -2,6 +2,7 @@ import React from 'react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
+import { parseBlankTemplate, getAcceptedTextAnswers } from '../../../api/_lib/quizQuestions.js';
 import { Plus, Trash2, Globe, BookOpen, MapPin, AlertCircle, CheckCircle2, EyeOff, Printer, Lock } from 'lucide-react';
 
 const validateJsonGrid = (rawText) => {
@@ -397,132 +398,376 @@ const TournamentFormatConfig = ({
           </div>
         )}
 
-        {/* TSV Bulk Import */}
+        {/* Smart Block & TSV Bulk Import */}
         <div style={{ padding: '1rem', background: 'var(--surface-2)', border: '1px dashed var(--border)', borderRadius: '10px' }}>
-          <h3 style={{ fontSize: '0.94rem', fontWeight: '700', margin: '0 0 0.35rem 0' }}>Bulk Import (Excel / TSV)</h3>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '0.65rem', lineHeight: 1.5 }}>
-            Paste tab-separated rows: <code style={{ color: 'var(--text-primary)' }}>mcq &lt;tab&gt; Section &lt;tab&gt; Question &lt;tab&gt; Opt1..4 &lt;tab&gt; CorrectIndex(1-4) &lt;tab&gt; Secs &lt;tab&gt; Pts</code> or{' '}
-            <code style={{ color: 'var(--text-primary)' }}>text &lt;tab&gt; Section &lt;tab&gt; Question &lt;tab&gt; Answer &lt;tab&gt; Secs &lt;tab&gt; Pts</code>
-          </p>
+          <h3 style={{ fontSize: '0.94rem', fontWeight: '700', margin: '0 0 0.35rem 0' }}>
+            Bulk Import Questions (Text Blocks or TSV)
+          </h3>
+          <div style={{ color: 'var(--text-secondary)', fontSize: '0.79rem', marginBottom: '0.65rem', lineHeight: 1.55 }}>
+            <div>One question per block, separated by an empty line:</div>
+            <div style={{ fontFamily: 'var(--font-mono)', marginTop: '0.35rem', padding: '0.55rem 0.7rem', borderRadius: '8px', background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>
+{`Q: Multiple choice prompt  → * right option, - wrong options
+Q: Typed answer prompt     → = accepted answer (one per line)
+TRUE: / FALSE: statement   → true or false (one line)
+MATCH: instruction         → pairs one per line: India = New Delhi
+BLANK: sentence with [word] or [100/hundred] → fill in the blank`}
+            </div>
+          </div>
           <textarea
             className="textarea-ui"
-            rows={3}
+            rows={4}
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}
-            placeholder="Paste tab-separated quiz rows here..."
+            placeholder={`Q: Capital of France?\n* Paris\n- London\n\nTRUE: The Earth orbits the Sun.\n\nBLANK: The capital of [France] is [Paris].\n\nMATCH: Country and capital\nIndia = New Delhi\nJapan = Tokyo`}
             style={{ marginBottom: '0.65rem', fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
           />
           <Button type="button" variant="secondary" size="sm" onClick={onBulkImportQuiz} disabled={!bulkText.trim()}>
-            Import Rows
+            Import Questions
           </Button>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
-          {quizQuestions.map((q, idx) => (
-            <div key={idx} style={{ padding: '1.15rem', background: 'var(--surface-2)', borderRadius: '10px', border: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
-                <h3 style={{ fontSize: '0.96rem', fontWeight: '700', margin: 0 }}>Question {idx + 1}</h3>
-                {quizQuestions.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => onRemoveQuizQuestion(idx)}
-                    aria-label={`Remove question ${idx + 1}`}
-                    style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'inline-flex', padding: '0.2rem' }}
-                  >
-                    <Trash2 size={17} />
-                  </button>
-                )}
-              </div>
+          {quizQuestions.map((q, idx) => {
+            const qType = q.type || 'mcq';
+            const acceptedList = getAcceptedTextAnswers(q);
+            const displayAccepted = acceptedList.length > 0 ? acceptedList : [''];
+            const pairsList = Array.isArray(q.pairs) && q.pairs.length > 0
+              ? q.pairs
+              : [{ left: '', right: '' }, { left: '', right: '' }];
+            const blankPreview = qType === 'blank' ? parseBlankTemplate(q.template || q.question || '') : null;
 
-              <div className="responsive-2col" style={{ marginBottom: '0.85rem' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                  <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Question Type</label>
-                  <select
-                    className="select-ui"
-                    value={q.type || 'mcq'}
-                    onChange={(e) => onUpdateQuizQuestion(idx, 'type', e.target.value)}
-                  >
-                    <option value="mcq">Multiple Choice (4 Options)</option>
-                    <option value="text">Single Answer (Text Input)</option>
-                  </select>
+            return (
+              <div key={idx} style={{ padding: '1.15rem', background: 'var(--surface-2)', borderRadius: '10px', border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+                  <h3 style={{ fontSize: '0.96rem', fontWeight: '700', margin: 0 }}>Question {idx + 1}</h3>
+                  {quizQuestions.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveQuizQuestion(idx)}
+                      aria-label={`Remove question ${idx + 1}`}
+                      style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'inline-flex', padding: '0.2rem' }}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  )}
                 </div>
-                <Input
-                  label="Section / Category"
-                  placeholder="e.g. General, Math, History"
-                  value={q.section || 'General'}
-                  onChange={(e) => onUpdateQuizQuestion(idx, 'section', e.target.value)}
-                />
-              </div>
 
-              <Input
-                label="Question Text"
-                placeholder="Enter the question prompt..."
-                value={q.question}
-                onChange={(e) => onUpdateQuizQuestion(idx, 'question', e.target.value)}
-                required
-                style={{ marginBottom: '0.85rem' }}
-              />
-
-              {q.type === 'mcq' ? (
-                <div style={{ marginBottom: '0.85rem' }}>
-                  <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.45rem' }}>
-                    Answer Options (select radio button for correct option) <span style={{ color: 'var(--danger)' }}>*</span>
-                  </label>
-                  <div className="responsive-2col">
-                    {q.options.map((opt, optIdx) => (
-                      <div key={optIdx} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <input
-                          type="radio"
-                          name={`correct-${idx}`}
-                          aria-label={`Mark option ${optIdx + 1} as correct for question ${idx + 1}`}
-                          checked={q.correctOptionIndex === optIdx}
-                          onChange={() => onUpdateQuizQuestion(idx, 'correctOptionIndex', optIdx)}
-                          style={{ cursor: 'pointer', accentColor: 'var(--success)', width: '16px', height: '16px', flexShrink: 0 }}
-                        />
-                        <Input
-                          placeholder={`Option ${optIdx + 1}`}
-                          value={opt}
-                          onChange={(e) => onUpdateQuizOption(idx, optIdx, e.target.value)}
-                          required
-                          style={{ borderColor: q.correctOptionIndex === optIdx ? 'var(--success)' : undefined }}
-                        />
-                      </div>
-                    ))}
+                <div className="responsive-2col" style={{ marginBottom: '0.85rem' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Question Type</label>
+                    <select
+                      className="select-ui"
+                      value={qType}
+                      onChange={(e) => onUpdateQuizQuestion(idx, 'type', e.target.value)}
+                      data-testid={`quiz-type-select-${idx}`}
+                    >
+                      <option value="mcq">Multiple Choice (MCQ)</option>
+                      <option value="text">Typed Answer</option>
+                      <option value="tf">True / False</option>
+                      <option value="match">Match the Pairs</option>
+                      <option value="blank">Fill in the Blank</option>
+                    </select>
                   </div>
-                </div>
-              ) : (
-                <div style={{ marginBottom: '0.85rem' }}>
                   <Input
-                    label="Expected Exact Answer"
-                    placeholder="Enter case-insensitive exact answer..."
-                    value={q.correctAnswer}
-                    onChange={(e) => onUpdateQuizQuestion(idx, 'correctAnswer', e.target.value)}
-                    required
-                    style={{ borderColor: 'var(--success)' }}
+                    label="Section / Category"
+                    placeholder="e.g. General, Math, History"
+                    value={q.section || 'General'}
+                    onChange={(e) => onUpdateQuizQuestion(idx, 'section', e.target.value)}
                   />
                 </div>
-              )}
 
-              <div className="responsive-2col" style={{ maxWidth: '460px' }}>
                 <Input
-                  type="number"
-                  min="5"
-                  label="Time Limit (Seconds)"
-                  value={q.timeLimitSec}
-                  onChange={(e) => onUpdateQuizQuestion(idx, 'timeLimitSec', parseInt(e.target.value, 10) || 30)}
+                  label={
+                    qType === 'tf'
+                      ? 'Statement (True or False)'
+                      : (qType === 'match'
+                          ? 'Matching Instruction'
+                          : (qType === 'blank'
+                              ? 'Sentence with [brackets] around blanks (use / for alternatives like [100/hundred])'
+                              : 'Question Text'))
+                  }
+                  placeholder={
+                    qType === 'tf'
+                      ? 'e.g. Water boils at 100 degrees Celsius at sea level.'
+                      : (qType === 'match'
+                          ? 'e.g. Match each country to its capital city'
+                          : (qType === 'blank'
+                              ? 'e.g. The capital of [France] is [Paris]'
+                              : 'Enter the question prompt...'))
+                  }
+                  value={qType === 'blank' ? (q.template ?? q.question ?? '') : (q.question ?? '')}
+                  onChange={(e) => {
+                    onUpdateQuizQuestion(idx, 'question', e.target.value);
+                    if (qType === 'blank') {
+                      onUpdateQuizQuestion(idx, 'template', e.target.value);
+                    }
+                  }}
                   required
+                  style={{ marginBottom: '0.85rem' }}
                 />
-                <Input
-                  type="number"
-                  min="1"
-                  label="Points"
-                  value={q.points}
-                  onChange={(e) => onUpdateQuizQuestion(idx, 'points', parseInt(e.target.value, 10) || 1)}
-                  required
-                />
+
+                {qType === 'mcq' && (
+                  <div style={{ marginBottom: '0.85rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                        Answer Options (select radio button for correct option) <span style={{ color: 'var(--danger)' }}>*</span>
+                      </label>
+                      {(q.options || []).length < 6 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onUpdateQuizQuestion(idx, 'options', [...(q.options || []), ''])}
+                        >
+                          <Plus size={14} /> Add Option
+                        </Button>
+                      )}
+                    </div>
+                    <div className="responsive-2col">
+                      {(q.options || ['', '', '', '']).map((opt, optIdx) => (
+                        <div key={optIdx} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <input
+                            type="radio"
+                            name={`correct-${idx}`}
+                            aria-label={`Mark option ${optIdx + 1} as correct for question ${idx + 1}`}
+                            checked={(q.correctOptionIndex ?? 0) === optIdx}
+                            onChange={() => onUpdateQuizQuestion(idx, 'correctOptionIndex', optIdx)}
+                            style={{ cursor: 'pointer', accentColor: 'var(--success)', width: '16px', height: '16px', flexShrink: 0 }}
+                          />
+                          <Input
+                            placeholder={`Option ${optIdx + 1}`}
+                            value={opt}
+                            onChange={(e) => onUpdateQuizOption(idx, optIdx, e.target.value)}
+                            required
+                            style={{ borderColor: (q.correctOptionIndex ?? 0) === optIdx ? 'var(--success)' : undefined }}
+                          />
+                          {(q.options || []).length > 2 && (
+                            <button
+                              type="button"
+                              aria-label={`Remove option ${optIdx + 1}`}
+                              onClick={() => {
+                                const next = q.options.filter((_, i) => i !== optIdx);
+                                onUpdateQuizQuestion(idx, 'options', next);
+                                if ((q.correctOptionIndex ?? 0) >= next.length) {
+                                  onUpdateQuizQuestion(idx, 'correctOptionIndex', 0);
+                                }
+                              }}
+                              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.2rem' }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {qType === 'text' && (
+                  <div style={{ marginBottom: '0.85rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                        Accepted Answers (case-insensitive) <span style={{ color: 'var(--danger)' }}>*</span>
+                      </label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          const next = [...displayAccepted, ''];
+                          onUpdateQuizQuestion(idx, 'acceptedAnswers', next);
+                        }}
+                      >
+                        <Plus size={14} /> Add Accepted Answer
+                      </Button>
+                    </div>
+                    <div style={{ display: 'grid', gap: '0.5rem' }}>
+                      {displayAccepted.map((ansVal, aIdx) => (
+                        <div key={aIdx} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <Input
+                            placeholder={`Accepted answer ${aIdx + 1}...`}
+                            value={ansVal}
+                            onChange={(e) => {
+                              const next = [...displayAccepted];
+                              next[aIdx] = e.target.value;
+                              onUpdateQuizQuestion(idx, 'acceptedAnswers', next);
+                              if (aIdx === 0) onUpdateQuizQuestion(idx, 'correctAnswer', e.target.value);
+                            }}
+                            required={aIdx === 0}
+                            style={{ borderColor: 'var(--success)' }}
+                          />
+                          {displayAccepted.length > 1 && (
+                            <button
+                              type="button"
+                              aria-label="Remove accepted answer"
+                              onClick={() => {
+                                const next = displayAccepted.filter((_, i) => i !== aIdx);
+                                onUpdateQuizQuestion(idx, 'acceptedAnswers', next);
+                                onUpdateQuizQuestion(idx, 'correctAnswer', next[0] || '');
+                              }}
+                              style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '0.25rem' }}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {qType === 'tf' && (
+                  <div style={{ marginBottom: '0.85rem' }}>
+                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.45rem' }}>
+                      Correct Statement Value <span style={{ color: 'var(--danger)' }}>*</span>
+                    </label>
+                    <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      {[
+                        { label: 'TRUE', val: true },
+                        { label: 'FALSE', val: false }
+                      ].map((opt) => {
+                        const active = (typeof q.correctAnswerBool === 'boolean' ? q.correctAnswerBool : (q.correctOptionIndex !== 1)) === opt.val;
+                        return (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            onClick={() => {
+                              onUpdateQuizQuestion(idx, 'correctAnswerBool', opt.val);
+                              onUpdateQuizQuestion(idx, 'correctOptionIndex', opt.val ? 0 : 1);
+                            }}
+                            style={{
+                              padding: '0.55rem 1.2rem',
+                              borderRadius: '10px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                              border: `1.5px solid ${active ? 'var(--success)' : 'var(--border)'}`,
+                              background: active ? 'var(--success-bg)' : 'var(--surface)',
+                              color: active ? 'var(--success)' : 'var(--text-secondary)'
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {qType === 'match' && (
+                  <div style={{ marginBottom: '0.85rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                        Matching Pairs (right side is automatically mixed up for contestants) <span style={{ color: 'var(--danger)' }}>*</span>
+                      </label>
+                      {pairsList.length < 8 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onUpdateQuizQuestion(idx, 'pairs', [...pairsList, { left: '', right: '' }])}
+                        >
+                          <Plus size={14} /> Add Pair
+                        </Button>
+                      )}
+                    </div>
+                    <div style={{ display: 'grid', gap: '0.55rem' }}>
+                      {pairsList.map((pair, pIdx) => (
+                        <div key={pIdx} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <Input
+                            placeholder={`Left item ${pIdx + 1} (e.g. India)`}
+                            value={pair.left || ''}
+                            onChange={(e) => {
+                              const next = pairsList.map((p, i) => (i === pIdx ? { ...p, left: e.target.value } : p));
+                              onUpdateQuizQuestion(idx, 'pairs', next);
+                            }}
+                            style={{ flex: '1 1 180px' }}
+                            required
+                          />
+                          <span style={{ fontWeight: 800, color: 'var(--text-muted)' }}>=</span>
+                          <Input
+                            placeholder={`Match ${pIdx + 1} (e.g. New Delhi)`}
+                            value={pair.right || ''}
+                            onChange={(e) => {
+                              const next = pairsList.map((p, i) => (i === pIdx ? { ...p, right: e.target.value } : p));
+                              onUpdateQuizQuestion(idx, 'pairs', next);
+                            }}
+                            style={{ flex: '1 1 180px', borderColor: 'var(--success)' }}
+                            required
+                          />
+                          {pairsList.length > 2 && (
+                            <button
+                              type="button"
+                              aria-label={`Remove pair ${pIdx + 1}`}
+                              onClick={() => onUpdateQuizQuestion(idx, 'pairs', pairsList.filter((_, i) => i !== pIdx))}
+                              style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '0.2rem' }}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {qType === 'blank' && (
+                  <div style={{ marginBottom: '0.85rem', padding: '0.75rem 0.9rem', borderRadius: '8px', background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                      Preview Shown to Contestants:
+                    </div>
+                    <div style={{ fontSize: '0.92rem', marginBottom: '0.5rem' }}>
+                      {blankPreview?.displayPrompt || 'Write a sentence with [bracketed] answers above.'}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      {(blankPreview?.blanks || []).length === 0 ? (
+                        <span style={{ fontSize: '0.78rem', color: 'var(--danger)' }}>
+                          No blanks detected yet. Wrap target words in [brackets].
+                        </span>
+                      ) : (
+                        blankPreview.blanks.map((entry, bIdx) => {
+                          const alts = Array.isArray(entry) ? entry : (entry?.accepted || []);
+                          return (
+                            <span
+                              key={bIdx}
+                              style={{
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                padding: '0.18rem 0.55rem',
+                                borderRadius: '999px',
+                                background: 'var(--success-bg)',
+                                color: 'var(--success)'
+                              }}
+                            >
+                              Blank {bIdx + 1}: {alts.join(' / ')}
+                            </span>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="responsive-2col" style={{ maxWidth: '460px' }}>
+                  <Input
+                    type="number"
+                    min="5"
+                    label="Time Limit (Seconds)"
+                    value={q.timeLimitSec}
+                    onChange={(e) => onUpdateQuizQuestion(idx, 'timeLimitSec', parseInt(e.target.value, 10) || 30)}
+                    required
+                  />
+                  <Input
+                    type="number"
+                    min="1"
+                    label="Points"
+                    value={q.points}
+                    onChange={(e) => onUpdateQuizQuestion(idx, 'points', parseInt(e.target.value, 10) || 1)}
+                    required
+                  />
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
 
           <Button type="button" variant="secondary" size="sm" onClick={onAddQuizQuestion} style={{ alignSelf: 'flex-start' }}>
             <Plus size={15} /> Add Question

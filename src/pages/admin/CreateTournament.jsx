@@ -21,6 +21,11 @@ import {
 } from '../../components/admin/TournamentWizardSteps';
 import { dbService, authService } from '../../services/db';
 import {
+  createDefaultQuizQuestion,
+  parseQuizImportText,
+  validateQuizQuestionsClient
+} from '../../../api/_lib/quizQuestions.js';
+import {
   Trash2, Globe, Lock, Key, RefreshCw, AlertCircle,
   ArrowLeft, ArrowRight, Clock, Calendar, UserCheck, Send, CheckCircle2
 } from 'lucide-react';
@@ -417,12 +422,22 @@ const CreateTournament = () => {
   // Quiz Handlers
   const handleAddQuizQuestion = () => {
     const lastSection = quizQuestions.length > 0 ? quizQuestions[quizQuestions.length - 1].section || 'General' : 'General';
-    setQuizQuestions([...quizQuestions, { type: 'mcq', section: lastSection, question: '', options: ['', '', '', ''], correctOptionIndex: 0, correctAnswer: '', timeLimitSec: 30, points: 1 }]);
+    setQuizQuestions([...quizQuestions, createDefaultQuizQuestion('mcq', { section: lastSection })]);
   };
 
   const handleUpdateQuizQuestion = (idx, field, value) => {
     const updated = [...quizQuestions];
-    updated[idx] = { ...updated[idx], [field]: value };
+    if (field === 'type') {
+      const prev = updated[idx] || {};
+      updated[idx] = createDefaultQuizQuestion(value, {
+        section: prev.section || 'General',
+        question: prev.question || '',
+        timeLimitSec: prev.timeLimitSec || 30,
+        points: prev.points || 1
+      });
+    } else {
+      updated[idx] = { ...updated[idx], [field]: value };
+    }
     setQuizQuestions(updated);
   };
 
@@ -441,55 +456,16 @@ const CreateTournament = () => {
   const handleBulkImportQuiz = () => {
     if (!bulkText.trim()) return;
     try {
-      const lines = bulkText.split('\n').filter(l => l.trim());
-      const newQs = lines.map(line => {
-        const parts = line.split('\t').map(p => p.trim());
-        const qType = (parts[0] || '').toLowerCase();
-        if (qType === 'mcq') {
-          let _t, sec, q, o1, o2, o3, o4, correct, time, pts;
-          if (parts.length >= 10) {
-            [_t, sec, q, o1, o2, o3, o4, correct, time, pts] = parts;
-          } else {
-            sec = 'General';
-            [_t, q, o1, o2, o3, o4, correct, time, pts] = parts;
-          }
-          return {
-            type: 'mcq',
-            section: sec || 'General',
-            question: q || '',
-            options: [o1 || '', o2 || '', o3 || '', o4 || ''],
-            correctOptionIndex: Math.max(0, (parseInt(correct, 10) || 1) - 1),
-            correctAnswer: '',
-            timeLimitSec: parseInt(time, 10) || 30,
-            points: parseInt(pts, 10) || 1
-          };
-        }
-        if (qType === 'text') {
-          let _t, sec, q, ans, time, pts;
-          if (parts.length >= 6) {
-            [_t, sec, q, ans, time, pts] = parts;
-          } else {
-            sec = 'General';
-            [_t, q, ans, time, pts] = parts;
-          }
-          return {
-            type: 'text',
-            section: sec || 'General',
-            question: q || '',
-            options: ['', '', '', ''],
-            correctOptionIndex: 0,
-            correctAnswer: ans || '',
-            timeLimitSec: parseInt(time, 10) || 30,
-            points: parseInt(pts, 10) || 1
-          };
-        }
-        throw new Error(`Unknown question type: "${qType}"`);
-      });
-      setQuizQuestions([...quizQuestions, ...newQs]);
+      const newQs = parseQuizImportText(bulkText, { defaultDurationSec: 30, defaultPoints: 1 });
+      if (newQs.length === 0) {
+        throw new Error('No valid quiz questions found in input.');
+      }
+      const hasOnlyBlankFirst = quizQuestions.length === 1 && !quizQuestions[0].question.trim();
+      setQuizQuestions(hasOnlyBlankFirst ? newQs : [...quizQuestions, ...newQs]);
       setBulkText('');
-      toast.success(`Imported ${newQs.length} quiz questions.`);
+      toast.success(`Imported ${newQs.length} quiz question${newQs.length === 1 ? '' : 's'}.`);
     } catch (err) {
-      showAlert(`Error importing TSV rows: ${err.message}`, 'Import Error', 'danger');
+      showAlert(`Error importing quiz questions: ${err.message}`, 'Import Error', 'danger');
     }
   };
 
@@ -595,14 +571,9 @@ const CreateTournament = () => {
           errs.customText = 'Fill in every custom text section or disable "Use Custom Text".';
         }
       } else if (gameType === 'quiz') {
-        const isInvalid = quizQuestions.length === 0 || quizQuestions.some(q => {
-          if (!q.question.trim()) return true;
-          if ((q.type || 'mcq') === 'mcq' && q.options.some(o => !o.trim())) return true;
-          if (q.type === 'text' && !q.correctAnswer.trim()) return true;
-          return false;
-        });
-        if (isInvalid) {
-          errs.quiz = 'Complete every quiz question prompt and all required options/answers.';
+        const quizErr = validateQuizQuestionsClient(quizQuestions);
+        if (quizErr) {
+          errs.quiz = quizErr;
         }
       } else if (gameType === 'logic-puzzle') {
         if (puzzles.length === 0) {

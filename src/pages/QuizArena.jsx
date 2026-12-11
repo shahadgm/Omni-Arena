@@ -6,6 +6,11 @@ import { SkeletonRows } from '../components/ui/Skeleton';
 import { dbService, authService } from '../services/db';
 import { Trophy, Clock, Target, Lock, CheckCircle2, XCircle } from 'lucide-react';
 import { useAntiCheat } from '../hooks/useAntiCheat';
+import {
+  evaluateQuizQuestionAnswer,
+  parseBlankTemplate,
+  shuffleMatchRights
+} from '../../api/_lib/quizQuestions.js';
 
 const QuizArena = () => {
   const { id } = useParams();
@@ -61,7 +66,25 @@ const QuizArena = () => {
             { question: 'What is the speed of light in vacuum (approx)?', options: ['300,000 km/s', '150,000 km/s', '30,000 km/s', '1,000,000 km/s'], correctOptionIndex: 0, timeLimitSec: 30 },
             { question: 'Which HTTP status code indicates Not Found?', options: ['401', '403', '404', '500'], correctOptionIndex: 2, timeLimitSec: 30 },
             { question: 'Which organelle is known as the powerhouse of the cell?', options: ['Ribosome', 'Nucleus', 'Mitochondrion', 'Golgi apparatus'], correctOptionIndex: 2, timeLimitSec: 30 },
-            { question: 'How many bits make one byte?', options: ['4', '8', '16', '32'], correctOptionIndex: 1, timeLimitSec: 30 }
+            { question: 'How many bits make one byte?', options: ['4', '8', '16', '32'], correctOptionIndex: 1, timeLimitSec: 30 },
+            { type: 'tf', question: 'HTTP is a stateless application-layer protocol.', correctAnswerBool: true, timeLimitSec: 25 },
+            { type: 'text', question: 'Name the programming language created by Guido van Rossum.', correctAnswer: 'Python', acceptedAnswers: ['Python'], timeLimitSec: 30 },
+            {
+              type: 'match',
+              question: 'Match each technology to its primary role',
+              pairs: [
+                { left: 'HTML', right: 'Structure' },
+                { left: 'CSS', right: 'Styling' },
+                { left: 'SQL', right: 'Database Queries' }
+              ],
+              timeLimitSec: 40
+            },
+            {
+              type: 'blank',
+              question: 'One kilobyte contains [1024/1000] bytes in computing, and binary uses base [2/two].',
+              template: 'One kilobyte contains [1024/1000] bytes in computing, and binary uses base [2/two].',
+              timeLimitSec: 35
+            }
           ]
         };
       } else {
@@ -70,7 +93,21 @@ const QuizArena = () => {
 
       if (t && t.quizQuestions && t.quizQuestions.length > 0) {
         // Attach original index before shuffling within sections so server answer key grading stays exact
-        const indexedQuestions = t.quizQuestions.map((q, origIdx) => ({ ...q, origIdx }));
+        const indexedQuestions = t.quizQuestions.map((q, origIdx) => {
+          const base = { ...q, origIdx, type: q.type || 'mcq' };
+          if (base.type === 'match' && (!Array.isArray(base.leftItems) || !Array.isArray(base.rightOptions))) {
+            const pairs = Array.isArray(base.pairs) ? base.pairs : [];
+            base.leftItems = pairs.map((p) => p.left);
+            base.rightOptions = shuffleMatchRights(pairs.map((p) => p.right));
+          }
+          if (base.type === 'blank' && (!Array.isArray(base.parts) || typeof base.blankCount !== 'number')) {
+            const parsed = parseBlankTemplate(base.template || base.question || '');
+            base.parts = parsed.parts;
+            base.blankCount = parsed.blankCount;
+            base.displayPrompt = parsed.displayPrompt;
+          }
+          return base;
+        });
         const sectionsMap = {};
         indexedQuestions.forEach(q => {
           const sec = q.section || 'General';
@@ -121,25 +158,33 @@ const QuizArena = () => {
     return () => clearTimeout(timer);
   }, [completed, timeLeft, tournament]);
 
-  // Keyboard navigation for MCQ: 1-4 or A-D to select, Enter to advance
+  // Keyboard navigation for MCQ & True/False
   useEffect(() => {
     if (!tournament || completed) return;
     const currentQ = tournament.quizQuestions?.[currentQuestionIdx];
-    if (!currentQ || currentQ.type === 'text') return;
+    const qType = currentQ?.type || 'mcq';
+    if (!currentQ || !['mcq', 'tf'].includes(qType)) return;
 
     const handleKeyDown = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
 
       const key = e.key.toUpperCase();
+      if (key === 'ENTER') {
+        handleNext();
+        return;
+      }
+
+      if (qType === 'tf') {
+        if (key === '1' || key === 'T' || key === 'A') handleSelectOption(true);
+        else if (key === '2' || key === 'F' || key === 'B') handleSelectOption(false);
+        return;
+      }
+
       let selectedIdx = -1;
       if (key === '1' || key === 'A') selectedIdx = 0;
       else if (key === '2' || key === 'B') selectedIdx = 1;
       else if (key === '3' || key === 'C') selectedIdx = 2;
       else if (key === '4' || key === 'D') selectedIdx = 3;
-      else if (key === 'ENTER') {
-        handleNext();
-        return;
-      }
 
       if (selectedIdx >= 0 && selectedIdx < (currentQ.options?.length || 0)) {
         handleSelectOption(selectedIdx);
@@ -150,20 +195,21 @@ const QuizArena = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [tournament, completed, currentQuestionIdx, answers]);
 
-  const handleSelectOption = (optIdx) => {
+  const handleSelectOption = (val) => {
     const currentQ = tournament?.quizQuestions?.[currentQuestionIdx];
+    const qType = currentQ?.type || 'mcq';
     const hasKeyVisible = Boolean(
       currentQ &&
-      currentQ.type !== 'text' &&
+      (qType === 'mcq' || qType === 'tf') &&
       (id.startsWith('practice-') || tournament?.showQuizAnswers) &&
-      typeof currentQ.correctOptionIndex === 'number'
+      (typeof currentQ.correctOptionIndex === 'number' || typeof currentQ.correctAnswerBool === 'boolean')
     );
     // Once instant feedback reveals the right answer in practice/revealed mode, lock the selection for that question
     if (hasKeyVisible && answers[currentQuestionIdx] !== null && answers[currentQuestionIdx] !== undefined) {
       return;
     }
     const newAnswers = [...answers];
-    newAnswers[currentQuestionIdx] = optIdx;
+    newAnswers[currentQuestionIdx] = val;
     setAnswers(newAnswers);
   };
 
@@ -194,33 +240,10 @@ const QuizArena = () => {
     const sectionScores = {};
 
     tournament.quizQuestions.forEach((q, idx) => {
-      let isCorrect = false;
       const pts = q.points || 1;
-      let userAnswerDisplay = '';
-      let correctAnswerDisplay = '';
+      const evalRes = evaluateQuizQuestionAnswer(q, answers[idx]);
+      const isCorrect = Boolean(evalRes.isCorrect);
 
-      if (q.type === 'text') {
-        const userAnswer = (answers[idx] || '').toString().trim().toLowerCase();
-        const actualAnswer = (q.correctAnswer || '').toString().trim().toLowerCase();
-        userAnswerDisplay = answers[idx] || '';
-        correctAnswerDisplay = q.correctAnswer || '';
-        
-        if (userAnswer === actualAnswer && actualAnswer !== '') {
-          isCorrect = true;
-        }
-      } else {
-        // mcq
-        const chosenIdx = answers[idx];
-        userAnswerDisplay = (chosenIdx !== null && chosenIdx !== undefined && q.options[chosenIdx] !== undefined)
-          ? String(q.options[chosenIdx])
-          : 'No Answer';
-        correctAnswerDisplay = q.options[q.correctOptionIndex] !== undefined ? String(q.options[q.correctOptionIndex]) : '';
-        
-        if (chosenIdx === q.correctOptionIndex) {
-          isCorrect = true;
-        }
-      }
-      
       const sec = q.section || 'General';
       if (!sectionScores[sec]) sectionScores[sec] = { score: 0, max: 0 };
       sectionScores[sec].max += pts;
@@ -230,12 +253,13 @@ const QuizArena = () => {
         totalScore += pts;
         sectionScores[sec].score += pts;
       }
-      
+
       details.push({
-        question: q.question,
+        type: q.type || 'mcq',
+        question: q.displayPrompt || q.question,
         section: sec,
-        userAnswer: userAnswerDisplay,
-        correctAnswer: correctAnswerDisplay,
+        userAnswer: evalRes.userAnswerDisplay,
+        correctAnswer: evalRes.correctAnswerDisplay,
         isCorrect,
         pointsAwarded: isCorrect ? pts : 0,
         maxPoints: pts
@@ -423,12 +447,12 @@ const QuizArena = () => {
 
       <Card style={{ padding: '1.15rem', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
         <h2 style={{ fontSize: 'clamp(1.08rem, 2vw, 1.32rem)', margin: 0, lineHeight: '1.38' }}>
-          {currentQ.question}
+          {currentQ.type === 'blank' ? 'Fill in the blanks:' : currentQ.question}
         </h2>
 
         <div style={{
-          display: currentQ.type === 'text' ? 'block' : 'grid',
-          gridTemplateColumns: currentQ.type === 'text' ? '1fr' : 'repeat(auto-fit, minmax(240px, 1fr))',
+          display: (currentQ.type === 'mcq' || currentQ.type === 'tf') ? 'grid' : 'block',
+          gridTemplateColumns: (currentQ.type === 'mcq' || currentQ.type === 'tf') ? 'repeat(auto-fit, minmax(240px, 1fr))' : '1fr',
           gap: '0.65rem',
           flex: 1,
           minHeight: 0,
@@ -453,6 +477,168 @@ const QuizArena = () => {
                 style={{ padding: '0.85rem', fontSize: '1rem' }}
                 autoFocus
               />
+            </div>
+          ) : currentQ.type === 'tf' ? (
+            [
+              { label: 'True', val: true, letter: 'T' },
+              { label: 'False', val: false, letter: 'F' }
+            ].map((item) => {
+              const chosen = answers[currentQuestionIdx];
+              const hasAnswered = chosen === true || chosen === false;
+              const isSelected = chosen === item.val;
+              const expectedBool = typeof currentQ.correctAnswerBool === 'boolean'
+                ? currentQ.correctAnswerBool
+                : (currentQ.correctOptionIndex !== 1);
+              const canShowInstantKey = Boolean(
+                (id.startsWith('practice-') || tournament?.showQuizAnswers) &&
+                (typeof currentQ.correctAnswerBool === 'boolean' || typeof currentQ.correctOptionIndex === 'number')
+              );
+              const isCorrectOption = canShowInstantKey && item.val === expectedBool;
+              const isWrongSelected = canShowInstantKey && hasAnswered && isSelected && !isCorrectOption;
+              const showRightHighlight = hasAnswered && isCorrectOption;
+
+              const bg = showRightHighlight
+                ? 'rgba(16, 185, 129, 0.14)'
+                : isWrongSelected
+                  ? 'rgba(244, 63, 94, 0.14)'
+                  : isSelected
+                    ? 'var(--primary-glow)'
+                    : 'var(--surface-2)';
+              const borderCol = showRightHighlight
+                ? 'var(--success)'
+                : isWrongSelected
+                  ? 'var(--danger)'
+                  : isSelected
+                    ? 'var(--primary)'
+                    : 'var(--border)';
+              const badgeBg = showRightHighlight
+                ? 'var(--success)'
+                : isWrongSelected
+                  ? 'var(--danger)'
+                  : isSelected
+                    ? 'var(--primary-solid)'
+                    : 'var(--surface)';
+
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectOption(item.val)}
+                  style={{
+                    padding: '0.95rem 1.1rem',
+                    borderRadius: '10px',
+                    background: bg,
+                    border: `1.5px solid ${borderCol}`,
+                    cursor: (canShowInstantKey && hasAnswered) ? 'default' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    fontSize: '1.05rem',
+                    textAlign: 'left',
+                    width: '100%'
+                  }}
+                >
+                  <div style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '6px',
+                    background: badgeBg,
+                    color: (isSelected || showRightHighlight || isWrongSelected) ? '#ffffff' : 'var(--text-secondary)',
+                    border: `1px solid ${(isSelected || showRightHighlight || isWrongSelected) ? borderCol : 'var(--border)'}`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '0.8rem',
+                    fontWeight: '800',
+                    flexShrink: 0
+                  }}>
+                    {item.letter}
+                  </div>
+                  <span style={{ fontWeight: '700', color: 'var(--text-primary)', flex: 1 }}>{item.label}</span>
+                  {showRightHighlight && <CheckCircle2 size={18} color="var(--success)" />}
+                  {isWrongSelected && <XCircle size={18} color="var(--danger)" />}
+                </button>
+              );
+            })
+          ) : currentQ.type === 'match' ? (
+            <div style={{ display: 'grid', gap: '0.65rem' }}>
+              {(currentQ.leftItems || []).map((leftLabel, pIdx) => {
+                const currentArr = Array.isArray(answers[currentQuestionIdx])
+                  ? answers[currentQuestionIdx]
+                  : Array((currentQ.leftItems || []).length).fill('');
+                return (
+                  <div
+                    key={pIdx}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(120px, 1fr) auto minmax(150px, 1.1fr)',
+                      alignItems: 'center',
+                      gap: '0.65rem',
+                      padding: '0.7rem 0.9rem',
+                      borderRadius: '10px',
+                      background: 'var(--surface-2)',
+                      border: '1px solid var(--border)'
+                    }}
+                  >
+                    <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>{leftLabel}</span>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>=</span>
+                    <select
+                      className="select-ui"
+                      aria-label={`Select match for ${leftLabel}`}
+                      value={currentArr[pIdx] || ''}
+                      onChange={(e) => {
+                        const nextArr = [...currentArr];
+                        nextArr[pIdx] = e.target.value;
+                        handleSelectOption(nextArr);
+                      }}
+                    >
+                      <option value="">Choose match...</option>
+                      {(currentQ.rightOptions || []).map((opt, rIdx) => (
+                        <option key={rIdx} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          ) : currentQ.type === 'blank' ? (
+            <div style={{ display: 'grid', gap: '0.85rem' }}>
+              <div style={{ fontSize: '1.08rem', lineHeight: 2.1, padding: '0.85rem 1rem', borderRadius: '10px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                {(currentQ.parts || []).map((part, pIdx) => {
+                  const currentBlanks = Array.isArray(answers[currentQuestionIdx])
+                    ? answers[currentQuestionIdx]
+                    : Array(currentQ.blankCount || 0).fill('');
+                  return (
+                    <React.Fragment key={pIdx}>
+                      <span>{part}</span>
+                      {pIdx < (currentQ.blankCount || 0) && (
+                        <input
+                          type="text"
+                          aria-label={`Blank ${pIdx + 1}`}
+                          placeholder={`Blank ${pIdx + 1}`}
+                          value={currentBlanks[pIdx] || ''}
+                          onChange={(e) => {
+                            const nextBlanks = [...currentBlanks];
+                            nextBlanks[pIdx] = e.target.value;
+                            handleSelectOption(nextBlanks);
+                          }}
+                          className="input-ui"
+                          style={{
+                            display: 'inline-block',
+                            width: '150px',
+                            margin: '0 0.35rem',
+                            padding: '0.32rem 0.6rem',
+                            fontSize: '0.95rem',
+                            verticalAlign: 'baseline'
+                          }}
+                          autoFocus={pIdx === 0}
+                        />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             </div>
           ) : (
             currentQ.options.map((opt, idx) => {

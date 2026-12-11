@@ -426,15 +426,48 @@ const LiveQuizPresent = () => {
               padding: 'clamp(1.75rem, 3.5vw, 3rem)',
               boxShadow: 'var(--shadow-lg)'
             }}>
-              <h2 style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 'clamp(1.65rem, 3.3vw, 2.65rem)',
-                fontWeight: '800',
-                lineHeight: 1.3,
-                margin: 0
-              }}>
-                {curQ.question}
-              </h2>
+              {curQ.type === 'blank' && Array.isArray(curQ.parts) ? (
+                <h2 style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 'clamp(1.55rem, 3vw, 2.45rem)',
+                  fontWeight: '800',
+                  lineHeight: 1.5,
+                  margin: 0
+                }}>
+                  {curQ.parts.map((part, pIdx) => (
+                    <React.Fragment key={pIdx}>
+                      <span>{part}</span>
+                      {pIdx < (curQ.blankCount || 0) && (
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '0.12rem 0.75rem',
+                            margin: '0 0.35rem',
+                            borderRadius: '10px',
+                            border: `2px solid ${reveal?.blanks ? 'var(--success)' : 'var(--primary)'}`,
+                            background: reveal?.blanks ? 'rgba(16, 185, 129, 0.18)' : 'var(--primary-subtle)',
+                            color: reveal?.blanks ? 'var(--success)' : 'var(--primary-text)',
+                            fontSize: '0.9em',
+                            verticalAlign: 'baseline'
+                          }}
+                        >
+                          {reveal?.blanks?.[pIdx] ? reveal.blanks[pIdx] : `Blank ${pIdx + 1}`}
+                        </span>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </h2>
+              ) : (
+                <h2 style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 'clamp(1.65rem, 3.3vw, 2.65rem)',
+                  fontWeight: '800',
+                  lineHeight: 1.3,
+                  margin: 0
+                }}>
+                  {curQ.question}
+                </h2>
+              )}
 
               {session.status === 'locked' && (
                 <div style={{
@@ -473,7 +506,7 @@ const LiveQuizPresent = () => {
               )}
             </div>
 
-            {/* Answer Tiles (MCQ 2x2) OR Revealed Text Answer */}
+            {/* Stage Options by Question Type */}
             {curQ.type === 'text' ? (
               <div style={{
                 background: reveal ? 'rgba(16, 185, 129, 0.14)' : 'var(--surface)',
@@ -485,7 +518,7 @@ const LiveQuizPresent = () => {
                 {reveal ? (
                   <>
                     <div style={{ fontSize: '0.9rem', fontWeight: '800', color: 'var(--success)', letterSpacing: '0.06em', marginBottom: '0.4rem' }}>
-                      CORRECT ANSWER
+                      ACCEPTED ANSWER{Array.isArray(reveal.acceptedAnswers) && reveal.acceptedAnswers.length > 1 ? 'S' : ''}
                     </div>
                     <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(1.6rem, 3vw, 2.4rem)', fontWeight: '800' }}>
                       {reveal.correctAnswer}
@@ -497,6 +530,72 @@ const LiveQuizPresent = () => {
                 ) : (
                   <div style={{ fontSize: '1.2rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
                     Contestants are typing their answers on their mobile devices...
+                  </div>
+                )}
+              </div>
+            ) : curQ.type === 'match' ? (
+              reveal?.pairs ? (
+                <div style={{
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  border: '2px solid var(--success)',
+                  borderRadius: '18px',
+                  padding: '1.5rem 2rem',
+                  display: 'grid',
+                  gap: '0.75rem'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.9rem', fontWeight: '800', color: 'var(--success)', letterSpacing: '0.06em' }}>
+                      CORRECT MATCHES
+                    </span>
+                    <span style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      {reveal.stats?.correctCount || 0} of {reveal.stats?.totalSubmitted || 0} solved all pairs
+                    </span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '0.8rem' }}>
+                    {reveal.pairs.map((p, idx) => (
+                      <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '1rem 1.25rem', borderRadius: '12px', background: 'var(--surface)', border: '1px solid var(--success)', fontSize: '1.2rem', fontWeight: 700 }}>
+                        <span>{p.left}</span>
+                        <span style={{ color: 'var(--success)' }}>→</span>
+                        <span style={{ color: 'var(--success)' }}>{p.right}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
+                  <div style={{ display: 'grid', gap: '0.75rem' }}>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.06em' }}>ITEMS</div>
+                    {(curQ.leftItems || []).map((item, idx) => (
+                      <div key={idx} style={{ padding: '1.15rem 1.35rem', borderRadius: '14px', background: 'var(--surface)', border: '1px solid var(--border)', fontSize: '1.3rem', fontWeight: 700 }}>
+                        {idx + 1}. {item}
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ display: 'grid', gap: '0.75rem' }}>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.06em' }}>MIXED-UP MATCHES</div>
+                    {(curQ.rightOptions || []).map((opt, idx) => (
+                      <div key={idx} style={{ padding: '1.15rem 1.35rem', borderRadius: '14px', background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: '1.3rem', fontWeight: 700 }}>
+                        {OPTION_LETTERS[idx] || idx + 1}. {opt}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )
+            ) : curQ.type === 'blank' ? (
+              <div style={{
+                background: reveal ? 'rgba(16, 185, 129, 0.14)' : 'var(--surface)',
+                border: `2px solid ${reveal ? 'var(--success)' : 'var(--border)'}`,
+                borderRadius: '18px',
+                padding: '1.5rem 2rem',
+                textAlign: 'center'
+              }}>
+                {reveal ? (
+                  <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--success)' }}>
+                    {reveal.stats?.correctCount || 0} of {reveal.stats?.totalSubmitted || 0} contestants filled all blanks accurately!
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '1.2rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
+                    Contestants are filling in {curQ.blankCount || 1} blank{(curQ.blankCount || 1) === 1 ? '' : 's'} on their mobile devices...
                   </div>
                 )}
               </div>

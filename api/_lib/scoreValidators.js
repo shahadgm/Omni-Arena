@@ -5,6 +5,8 @@
 
 export const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
+import { evaluateQuizQuestionAnswer } from './quizQuestions.js';
+
 export function sanitizeText(str, maxLen = 500) {
   if (typeof str !== 'string') return '';
   return str.slice(0, maxLen);
@@ -162,32 +164,10 @@ export function scoreQuizSubmission(tournament, secretDoc, submission, serverEla
     if (!sectionScores[sec]) sectionScores[sec] = { score: 0, max: 0 };
     sectionScores[sec].max += pts;
 
-    let isCorrect = false;
-    let userAnswerDisplay = '';
-    let correctAnswerDisplay = '';
-
-    if (q.type === 'text') {
-      const userAnswer = (ans ?? '').toString().trim().toLowerCase();
-      const actualAnswer = (q.correctAnswer ?? '').toString().trim().toLowerCase();
-      userAnswerDisplay = sanitizeText((ans ?? '').toString(), 200);
-      correctAnswerDisplay = sanitizeText((q.correctAnswer ?? '').toString(), 200);
-      if (actualAnswer !== '' && userAnswer === actualAnswer) {
-        isCorrect = true;
-      }
-    } else {
-      const chosenIdx = typeof ans === 'number' && Number.isInteger(ans) ? ans : null;
-      const opts = Array.isArray(q.options) ? q.options : [];
-      userAnswerDisplay = (chosenIdx !== null && opts[chosenIdx] !== undefined)
-        ? sanitizeText(String(opts[chosenIdx]), 200)
-        : 'No Answer';
-      correctAnswerDisplay = opts[q.correctOptionIndex] !== undefined
-        ? sanitizeText(String(opts[q.correctOptionIndex]), 200)
-        : '';
-
-      if (chosenIdx !== null && chosenIdx === q.correctOptionIndex) {
-        isCorrect = true;
-      }
-    }
+    const evalRes = evaluateQuizQuestionAnswer(q, ans);
+    const isCorrect = Boolean(evalRes.isCorrect);
+    const userAnswerDisplay = evalRes.userAnswerDisplay;
+    const correctAnswerDisplay = evalRes.correctAnswerDisplay;
 
     if (isCorrect) {
       correctCount++;
@@ -196,13 +176,16 @@ export function scoreQuizSubmission(tournament, secretDoc, submission, serverEla
     }
 
     details.push({
-      question: sanitizeText(q.question || '', 500),
+      type: q.type || 'mcq',
+      question: sanitizeText(q.displayPrompt || q.question || '', 500),
       section: sec,
       userAnswer: userAnswerDisplay,
       correctAnswer: correctAnswerDisplay,
       isCorrect,
       pointsAwarded: isCorrect ? pts : 0,
-      maxPoints: pts
+      maxPoints: pts,
+      ...(evalRes.pairResults ? { pairResults: evalRes.pairResults } : {}),
+      ...(evalRes.blankResults ? { blankResults: evalRes.blankResults } : {})
     });
   });
 

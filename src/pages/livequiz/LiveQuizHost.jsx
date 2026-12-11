@@ -726,10 +726,80 @@ const LiveQuizHost = () => {
             ) : (
               <div>
                 <h3 style={{ margin: '0 0 1rem', fontSize: '1.15rem', lineHeight: 1.45, color: 'var(--text-primary)' }}>
-                  {fullCurQ.question}
+                  {fullCurQ.type === 'blank' ? (fullCurQ.displayPrompt || fullCurQ.question) : fullCurQ.question}
                 </h3>
 
-                {fullCurQ.type !== 'text' ? (
+                {fullCurQ.type === 'text' ? (
+                  <div style={{ padding: '0.85rem 1rem', borderRadius: '10px', background: 'var(--success-bg)', border: '1px solid var(--success)' }}>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--success)', display: 'block', marginBottom: '0.2rem' }}>
+                      HOST ANSWER KEY (ACCEPTED)
+                    </span>
+                    <strong style={{ fontSize: '1.05rem' }}>
+                      {Array.isArray(fullCurQ.acceptedAnswers) && fullCurQ.acceptedAnswers.length > 0
+                        ? fullCurQ.acceptedAnswers.join(' / ')
+                        : fullCurQ.correctAnswer}
+                    </strong>
+                  </div>
+                ) : fullCurQ.type === 'tf' ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+                    {[
+                      { label: 'True', val: true },
+                      { label: 'False', val: false }
+                    ].map((item) => {
+                      const expectedBool = typeof fullCurQ.correctAnswerBool === 'boolean'
+                        ? fullCurQ.correctAnswerBool
+                        : (fullCurQ.correctOptionIndex !== 1);
+                      const isCorrect = expectedBool === item.val;
+                      const pickedCount = currentAnswers.filter((a) => a.answer === item.val).length;
+                      return (
+                        <div
+                          key={item.label}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '0.75rem 0.9rem',
+                            borderRadius: '10px',
+                            background: isCorrect ? 'var(--success-bg)' : 'var(--surface-2)',
+                            border: isCorrect ? '1px solid var(--success)' : '1px solid var(--border)'
+                          }}
+                        >
+                          <strong style={{ color: isCorrect ? 'var(--success)' : 'var(--text-primary)' }}>{item.label}</strong>
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', fontWeight: 800 }}>{pickedCount}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : fullCurQ.type === 'match' ? (
+                  <div style={{ padding: '0.85rem 1rem', borderRadius: '10px', background: 'var(--success-bg)', border: '1px solid var(--success)', display: 'grid', gap: '0.45rem' }}>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--success)' }}>
+                      HOST PAIR KEY (SHOWN MIXED UP ON TV & PHONES)
+                    </span>
+                    {(fullCurQ.pairs || []).map((p, pIdx) => (
+                      <div key={pIdx} style={{ display: 'flex', gap: '0.5rem', fontSize: '0.94rem', fontWeight: 600 }}>
+                        <span>{p.left}</span>
+                        <span style={{ color: 'var(--text-muted)' }}>→</span>
+                        <strong>{p.right}</strong>
+                      </div>
+                    ))}
+                  </div>
+                ) : fullCurQ.type === 'blank' ? (
+                  <div style={{ padding: '0.85rem 1rem', borderRadius: '10px', background: 'var(--success-bg)', border: '1px solid var(--success)', display: 'grid', gap: '0.4rem' }}>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--success)' }}>
+                      HOST BLANK ANSWER KEY
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                      {(fullCurQ.blanks || []).map((entry, bIdx) => {
+                        const alts = Array.isArray(entry) ? entry : (entry?.accepted || [entry]);
+                        return (
+                          <span key={bIdx} style={{ padding: '0.25rem 0.6rem', borderRadius: '999px', background: 'var(--surface)', border: '1px solid var(--success)', fontSize: '0.86rem', fontWeight: 700 }}>
+                            Blank {bIdx + 1}: {alts.filter(Boolean).join(' / ')}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.65rem' }}>
                     {(fullCurQ.options || []).map((opt, idx) => {
                       const isCorrect = idx === fullCurQ.correctOptionIndex;
@@ -760,13 +830,6 @@ const LiveQuizHost = () => {
                         </div>
                       );
                     })}
-                  </div>
-                ) : (
-                  <div style={{ padding: '0.85rem 1rem', borderRadius: '10px', background: 'var(--success-bg)', border: '1px solid var(--success)' }}>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--success)', display: 'block', marginBottom: '0.2rem' }}>
-                      HOST ANSWER KEY
-                    </span>
-                    <strong style={{ fontSize: '1.05rem' }}>{fullCurQ.correctAnswer}</strong>
                   </div>
                 )}
               </div>

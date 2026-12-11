@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import { enforceRateLimits } from './rateLimiter.js';
 import { clamp, sanitizeText } from './scoreValidators.js';
+import {
+  normalizeQuizQuestion,
+  sanitizePublicQuizQuestion,
+  buildLiveQuizRevealPayload,
+  evaluateQuizQuestionAnswer
+} from './quizQuestions.js';
 
 const JOIN_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -10,20 +16,6 @@ function generateJoinCode(len = 6) {
     out += JOIN_CODE_CHARS.charAt(crypto.randomInt(JOIN_CODE_CHARS.length));
   }
   return out;
-}
-
-function sanitizePublicQuestion(q, index) {
-  return {
-    index,
-    type: q.type === 'text' ? 'text' : 'mcq',
-    section: sanitizeText(q.section || 'General', 60) || 'General',
-    question: sanitizeText(q.question || '', 600),
-    options: q.type === 'text'
-      ? []
-      : (Array.isArray(q.options) ? q.options.map((opt) => sanitizeText(String(opt || ''), 240)) : []),
-    points: clamp(Math.round(Number(q.points) || 1), 1, 1000),
-    timeLimitSec: clamp(Math.round(Number(q.timeLimitSec) || 30), 5, 600)
-  };
 }
 
 function buildRankedLeaderboard(participantsList) {
@@ -62,58 +54,6 @@ function buildRankedLeaderboard(participantsList) {
   });
 }
 
-function buildRevealPayload(question, currentAnswers) {
-  const stats = {
-    totalSubmitted: currentAnswers.length,
-    correctCount: currentAnswers.filter((a) => a.isCorrect === true).length
-  };
-  if (question.type !== 'text') {
-    const counts = (question.options || []).map(() => 0);
-    currentAnswers.forEach((a) => {
-      if (typeof a.answer === 'number' && a.answer >= 0 && a.answer < counts.length) {
-        counts[a.answer]++;
-      }
-    });
-    stats.optionCounts = counts;
-    return {
-      type: 'mcq',
-      correctOptionIndex: question.correctOptionIndex,
-      stats
-    };
-  }
-  return {
-    type: 'text',
-    correctAnswer: question.correctAnswer || '',
-    stats
-  };
-}
-
-function evaluateQuizQuestionAnswer(question, rawAnswer) {
-  const pts = clamp(Math.round(Number(question.points) || 1), 1, 1000);
-  if (question.type === 'text') {
-    const submitted = sanitizeText(String(rawAnswer ?? ''), 300).trim();
-    const expected = String(question.correctAnswer ?? '').trim().toLowerCase();
-    const isCorrect = expected !== '' && submitted.toLowerCase() === expected;
-    return {
-      answer: submitted,
-      isCorrect,
-      pointsAwarded: isCorrect ? pts : 0
-    };
-  }
-
-  const chosenIdx = typeof rawAnswer === 'number' && Number.isInteger(rawAnswer) ? rawAnswer : null;
-  const opts = Array.isArray(question.options) ? question.options : [];
-  if (chosenIdx === null || chosenIdx < 0 || chosenIdx >= opts.length) {
-    return { invalid: true };
-  }
-  const isCorrect = chosenIdx === question.correctOptionIndex;
-  return {
-    answer: chosenIdx,
-    isCorrect,
-    pointsAwarded: isCorrect ? pts : 0
-  };
-}
-
 export function createLiveQuizHandlers({
   getOrInitAdmin,
   ApiError,
@@ -144,36 +84,14 @@ export function createLiveQuizHandlers({
         throw new ApiError('invalid-argument', 'Provide between 1 and 100 questions.', 400);
       }
 
-      const normalizedQuestions = rawQuestions.map((q, idx) => {
-        const qType = q?.type === 'text' ? 'text' : 'mcq';
-        const qText = sanitizeText(String(q?.question || '').trim(), 600);
-        if (!qText) {
-          throw new ApiError('invalid-argument', `Question ${idx + 1} prompt cannot be empty.`, 400);
-        }
-        const section = sanitizeText(String(q?.section || 'General').trim(), 60) || 'General';
-        const timeLimitSec = clamp(Math.round(Number(q?.timeLimitSec) || defaultDurationSec), 5, 600);
-        const points = clamp(Math.round(Number(q?.points) || 1), 1, 1000);
-
-        if (qType === 'text') {
-          const correctAnswer = sanitizeText(String(q?.correctAnswer || '').trim(), 240);
-          if (!correctAnswer) {
-            throw new ApiError('invalid-argument', `Question ${idx + 1} requires an exact text answer.`, 400);
-          }
-          return { type: 'text', section, question: qText, options: [], correctAnswer, timeLimitSec, points };
-        }
-
-        const options = (Array.isArray(q?.options) ? q.options : [])
-          .map((o) => sanitizeText(String(o || '').trim(), 240))
-          .filter(Boolean);
-        if (options.length < 2 || options.length > 6) {
-          throw new ApiError('invalid-argument', `Question ${idx + 1} needs 2–6 non-empty MCQ options.`, 400);
-        }
-        const correctOptionIndex = Number.isInteger(q?.correctOptionIndex) ? q.correctOptionIndex : 0;
-        if (correctOptionIndex < 0 || correctOptionIndex >= options.length) {
-          throw new ApiError('invalid-argument', `Question ${idx + 1} has an invalid correct option index.`, 400);
-        }
-        return { type: 'mcq', section, question: qText, options, correctOptionIndex, timeLimitSec, points };
-      });
+      let normalizedQuestions;
+      try {
+        normalizedQuestions = rawQuestions.map((q, idx) =>
+          normalizeQuizQuestion(q, idx, { defaultDurationSec, defaultPoints: 1 })
+        );
+      } catch (err) {
+        throw new ApiError('invalid-argument', err.message || 'Invalid quiz question definition.', 400);
+      }
 
       // Ensure unique 6-character join code across non-ended live quiz sessions
       let joinCode = '';
@@ -704,7 +622,7 @@ export function createLiveQuizHandlers({
           nextSession.registrationStatus = 'closed';
           nextSession.status = 'question';
           nextSession.currentQuestionIndex = 0;
-          nextSession.currentQuestion = sanitizePublicQuestion(q0, 0);
+          nextSession.currentQuestion = sanitizePublicQuizQuestion(q0, 0);
           nextSession.revealedAnswer = null;
           nextSession.answerCountForCurrentQ = 0;
           nextSession.timer = {
@@ -828,7 +746,7 @@ export function createLiveQuizHandlers({
             endsAtMs: null,
             updatedAtMs: nowMs
           };
-          nextSession.revealedAnswer = buildRevealPayload(curQ, currentAnswersForQ);
+          nextSession.revealedAnswer = buildLiveQuizRevealPayload(curQ, currentAnswersForQ);
         } else if (action === 'toggle_leaderboard') {
           const show = Boolean(data?.show);
           nextSession.showLeaderboard = show;
@@ -845,7 +763,7 @@ export function createLiveQuizHandlers({
           const dur = clamp(Number(nextQ.timeLimitSec) || session.defaultDurationSec || 30, 5, 600);
           nextSession.status = 'question';
           nextSession.currentQuestionIndex = nextIdx;
-          nextSession.currentQuestion = sanitizePublicQuestion(nextQ, nextIdx);
+          nextSession.currentQuestion = sanitizePublicQuizQuestion(nextQ, nextIdx);
           nextSession.revealedAnswer = null;
           nextSession.answerCountForCurrentQ = 0;
           nextSession.timer = {
@@ -870,7 +788,7 @@ export function createLiveQuizHandlers({
             updatedAtMs: nowMs
           };
           if (session.currentQuestionIndex >= 0 && questions[session.currentQuestionIndex] && !nextSession.revealedAnswer) {
-            nextSession.revealedAnswer = buildRevealPayload(questions[session.currentQuestionIndex], currentAnswersForQ);
+            nextSession.revealedAnswer = buildLiveQuizRevealPayload(questions[session.currentQuestionIndex], currentAnswersForQ);
           }
         } else {
           throw new ApiError('invalid-argument', `Unknown control action: ${action}`, 400);
@@ -976,8 +894,16 @@ export function createLiveQuizHandlers({
         }
 
         const graded = evaluateQuizQuestionAnswer(question, data?.answer);
-        if (graded.invalid) {
-          throw new ApiError('invalid-argument', 'Please select a valid answer option.', 400);
+        const qType = question.type || 'mcq';
+        const isEmptyLiveAnswer =
+          graded.invalid ||
+          (qType === 'mcq' && typeof graded.answer !== 'number') ||
+          (qType === 'tf' && typeof graded.answer !== 'boolean') ||
+          (qType === 'text' && !String(graded.answer || '').trim()) ||
+          ((qType === 'match' || qType === 'blank') &&
+            (!Array.isArray(graded.answer) || graded.answer.some((v) => !String(v || '').trim())));
+        if (isEmptyLiveAnswer) {
+          throw new ApiError('invalid-argument', 'Please complete your answer before submitting.', 400);
         }
 
         const prevAns = aSnap.exists ? aSnap.data() : null;

@@ -26,6 +26,7 @@ import {
 } from './blindTypingScorer.js';
 import { createStrategyHandlers } from './strategyHandlers.js';
 import { createLiveQuizHandlers } from './liveQuizHandlers.js';
+import { normalizeQuizQuestion, sanitizePublicQuizQuestion } from './quizQuestions.js';
 
 export class ApiError extends Error {
   constructor(code, message, statusCode) {
@@ -235,8 +236,18 @@ async function performCreateTournament(db, raw, verifiedAuth) {
     }
   }
 
+  let normalizedQuizQuestions = raw.quizQuestions;
+  if (gameType === 'quiz' && Array.isArray(raw.quizQuestions)) {
+    try {
+      normalizedQuizQuestions = raw.quizQuestions.map((q, idx) => normalizeQuizQuestion(q, idx));
+    } catch (err) {
+      throw new ApiError('invalid-argument', err.message || 'Invalid quiz question configuration.', 400);
+    }
+  }
+
   const payload = {
     ...raw,
+    ...(gameType === 'quiz' && Array.isArray(normalizedQuizQuestions) ? { quizQuestions: normalizedQuizQuestions } : {}),
     name,
     gameType,
     ...(gameType === 'typing' ? { typingMode: isBlindTyping ? 'blind' : 'standard' } : {}),
@@ -314,6 +325,14 @@ async function performUpdateTournament(db, tournamentId, updates, ownerCheckUid 
       safeUpdates.blindPassage = nextPassage;
     } else if (!existingSecret.blindPassage) {
       throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
+    }
+  }
+
+  if (Array.isArray(safeUpdates.quizQuestions)) {
+    try {
+      safeUpdates.quizQuestions = safeUpdates.quizQuestions.map((q, idx) => normalizeQuizQuestion(q, idx));
+    } catch (err) {
+      throw new ApiError('invalid-argument', err.message || 'Invalid quiz question configuration.', 400);
     }
   }
 
@@ -427,14 +446,7 @@ function sanitizeTournamentForPublic(tournamentData, { stripQuizAnswers = true }
   }
 
   if (stripQuizAnswers && !publicFields.showQuizAnswers && Array.isArray(publicFields.quizQuestions)) {
-    publicFields.quizQuestions = publicFields.quizQuestions.map((q) => ({
-      question: q.question || '',
-      type: q.type || 'mcq',
-      options: Array.isArray(q.options) ? q.options : [],
-      section: q.section || 'General',
-      timeLimitSec: Number(q.timeLimitSec) || 30,
-      points: Number(q.points) || 1
-    }));
+    publicFields.quizQuestions = publicFields.quizQuestions.map((q, idx) => sanitizePublicQuizQuestion(q, idx));
   }
 
   if (publicFields.crosswordLayout && Array.isArray(publicFields.crosswordLayout.table)) {
