@@ -128,9 +128,9 @@ function main() {
       fs.writeFileSync(templatePath, outHtml, 'utf8');
     } else {
       const slug = routePath.replace(/^\/+/, '');
-      const routeDir = path.join(DIST_DIR, slug);
-      fs.mkdirSync(routeDir, { recursive: true });
-      fs.writeFileSync(path.join(routeDir, 'index.html'), outHtml, 'utf8');
+      const seoDir = path.join(DIST_DIR, 'seo');
+      fs.mkdirSync(seoDir, { recursive: true });
+      fs.writeFileSync(path.join(seoDir, `${slug}.html`), outHtml, 'utf8');
     }
     generatedCount++;
   }

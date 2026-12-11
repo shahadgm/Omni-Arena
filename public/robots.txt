@@ -12,6 +12,7 @@ Disallow: /live-quiz/create
 Disallow: /live-quiz/*/host
 Disallow: /live-quiz/*/present
 Disallow: /history
+Disallow: /seo/
 
 # Search Engine Indexers
 User-agent: Googlebot

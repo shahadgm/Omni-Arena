@@ -1,6 +1,4 @@
 {
-  "cleanUrls": true,
-  "trailingSlash": false,
   "functions": {
     "api/rpc.js": {
       "includeFiles": "api/_lib/**"
@@ -56,6 +54,18 @@
       "source": "/__/auth/:path*",
       "destination": "https://mr-typist.firebaseapp.com/__/auth/:path*"
     },
+    { "source": "/live-quiz", "destination": "/seo/live-quiz.html" },
+    { "source": "/typing", "destination": "/seo/typing.html" },
+    { "source": "/geography", "destination": "/seo/geography.html" },
+    { "source": "/puzzles", "destination": "/seo/puzzles.html" },
+    { "source": "/strategy", "destination": "/seo/strategy.html" },
+    { "source": "/compare", "destination": "/seo/compare.html" },
+    { "source": "/guides", "destination": "/seo/guides.html" },
+    { "source": "/leaderboard", "destination": "/seo/leaderboard.html" },
+    { "source": "/about", "destination": "/seo/about.html" },
+    { "source": "/contact", "destination": "/seo/contact.html" },
+    { "source": "/privacy", "destination": "/seo/privacy.html" },
+    { "source": "/feedback", "destination": "/seo/feedback.html" },
     {
       "source": "/((?!api/|__/auth/).*)",
       "destination": "/index.html"
