@@ -97,7 +97,26 @@ assert.equal(tsvImported[0].correctOptionIndex, 0);
 assert.equal(tsvImported[1].type, 'text');
 assert.deepEqual(tsvImported[1].acceptedAnswers, ['Tokyo']);
 
-// Malformed block rejection check
+// Image attachment checks (IMG: syntax, HTTPS/quizimg preservation, XSS URL rejection)
+const imgBlocks = parseQuizImportText(`
+Q: Identify this landmark
+IMG: https://example.com/taj.jpg
+* Taj Mahal
+- Red Fort
+
+TRUE: This diagram shows a solar eclipse.
+IMG: quizimg://imgDoc12345
+`);
+assert.equal(imgBlocks.length, 2);
+assert.equal(imgBlocks[0].imageUrl, 'https://example.com/taj.jpg');
+assert.equal(imgBlocks[1].type, 'tf');
+assert.equal(imgBlocks[1].imageUrl, 'quizimg://imgDoc12345');
+assert.equal(sanitizePublicQuizQuestion(imgBlocks[0], 0).imageUrl, 'https://example.com/taj.jpg');
+assert.equal(sanitizePublicQuizQuestion(imgBlocks[1], 1).imageUrl, 'quizimg://imgDoc12345');
+
+// Malformed block & unsafe URL rejection check
+assert.throws(() => parseQuizImportText('Q: Bad img\nIMG: javascript:alert(1)\n* Yes\n- No'), /Image URL must be/);
+assert.throws(() => normalizeQuizQuestion({ type: 'mcq', question: 'SVG XSS', imageUrl: 'data:image/svg+xml;base64,PHN2Zz4=', options: ['A', 'B'], correctOptionIndex: 0 }), /Image URL must be/);
 assert.throws(() => parseQuizImportText('Q: Missing star\n- Only wrong\n- Also wrong'), /Mark exactly 1 right option/);
 assert.throws(() => parseQuizImportText('BLANK: Missing brackets here'), /Mark missing words inside \[brackets\]/);
 assert.throws(() => normalizeQuizQuestion({ type: 'match', question: 'Only 1', pairs: [{ left: 'A', right: 'B' }] }), /2 to 8/);

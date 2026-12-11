@@ -5,6 +5,7 @@ import Button from '../../components/ui/Button';
 import { ConfirmModal } from '../../components/ui/Modal';
 import { SkeletonCardGrid } from '../../components/ui/Skeleton';
 import { toast } from '../../components/ui/Toast';
+import QuizQuestionImage from '../../components/quiz/QuizQuestionImage';
 import {
   liveQuizService,
   computeLiveRemainingMs,
@@ -728,6 +729,11 @@ const LiveQuizHost = () => {
                 <h3 style={{ margin: '0 0 1rem', fontSize: '1.15rem', lineHeight: 1.45, color: 'var(--text-primary)' }}>
                   {fullCurQ.type === 'blank' ? (fullCurQ.displayPrompt || fullCurQ.question) : fullCurQ.question}
                 </h3>
+                {fullCurQ.imageUrl && (
+                  <div style={{ marginBottom: '0.9rem' }}>
+                    <QuizQuestionImage imageUrl={fullCurQ.imageUrl} maxHeight="160px" />
+                  </div>
+                )}
 
                 {fullCurQ.type === 'text' ? (
                   <div style={{ padding: '0.85rem 1rem', borderRadius: '10px', background: 'var(--success-bg)', border: '1px solid var(--success)' }}>

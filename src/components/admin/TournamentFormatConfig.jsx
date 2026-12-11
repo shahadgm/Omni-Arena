@@ -1,9 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
+import { toast } from '../ui/Toast';
+import { dbService } from '../../services/db';
+import QuizQuestionImage, { compressImageFileToDataUrl } from '../quiz/QuizQuestionImage';
 import { parseBlankTemplate, getAcceptedTextAnswers } from '../../../api/_lib/quizQuestions.js';
-import { Plus, Trash2, Globe, BookOpen, MapPin, AlertCircle, CheckCircle2, EyeOff, Printer, Lock } from 'lucide-react';
+import { Plus, Trash2, Globe, BookOpen, MapPin, AlertCircle, CheckCircle2, EyeOff, Printer, Lock, Image as ImageIcon, Upload, X } from 'lucide-react';
 
 const validateJsonGrid = (rawText) => {
   if (!rawText || !rawText.trim()) return { valid: true, empty: true };
@@ -89,6 +92,8 @@ const TournamentFormatConfig = ({
   turnTimeSec = 180,
   setTurnTimeSec
 }) => {
+  const [uploadingImgIdx, setUploadingImgIdx] = useState(null);
+
   if (gameType === 'typing') {
     const normBlind = String(blindPassage || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const blindChars = Array.from(normBlind).length;
@@ -410,7 +415,8 @@ const TournamentFormatConfig = ({
 Q: Typed answer prompt     → = accepted answer (one per line)
 TRUE: / FALSE: statement   → true or false (one line)
 MATCH: instruction         → pairs one per line: India = New Delhi
-BLANK: sentence with [word] or [100/hundred] → fill in the blank`}
+BLANK: sentence with [word] or [100/hundred] → fill in the blank
+IMG: https://...           → optional image line inside any question block`}
             </div>
           </div>
           <textarea
@@ -505,6 +511,89 @@ BLANK: sentence with [word] or [100/hundred] → fill in the blank`}
                   required
                   style={{ marginBottom: '0.85rem' }}
                 />
+
+                {/* Optional Reference Image (URL or Compressed Upload) */}
+                <div style={{ marginBottom: '0.9rem', padding: '0.75rem 0.9rem', borderRadius: '10px', background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                      <ImageIcon size={14} /> Question Image (Optional)
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <label
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          padding: '0.35rem 0.7rem',
+                          borderRadius: '8px',
+                          background: 'var(--surface-2)',
+                          border: '1px solid var(--border)',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: uploadingImgIdx === idx ? 'wait' : 'pointer',
+                          color: 'var(--primary-text)'
+                        }}
+                      >
+                        <Upload size={13} />
+                        {uploadingImgIdx === idx ? 'Uploading...' : 'Upload Image'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          disabled={uploadingImgIdx === idx}
+                          style={{ display: 'none' }}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            setUploadingImgIdx(idx);
+                            try {
+                              const compressed = await compressImageFileToDataUrl(file);
+                              const uploaded = await dbService.uploadQuizImage(compressed);
+                              onUpdateQuizQuestion(idx, 'imageUrl', uploaded.imageUrl);
+                              toast.success('Image compressed & attached cleanly.');
+                            } catch (err) {
+                              toast.error(err?.message || 'Unable to upload question image.');
+                            } finally {
+                              setUploadingImgIdx(null);
+                            }
+                          }}
+                        />
+                      </label>
+                      {q.imageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => onUpdateQuizQuestion(idx, 'imageUrl', '')}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                            padding: '0.35rem 0.6rem',
+                            borderRadius: '8px',
+                            background: 'var(--danger-bg)',
+                            border: '1px solid var(--danger)',
+                            color: 'var(--danger)',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <X size={13} /> Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <Input
+                    placeholder="Paste https:// image URL (or use Upload Image above — uploads strip filenames)"
+                    value={q.imageUrl || ''}
+                    onChange={(e) => onUpdateQuizQuestion(idx, 'imageUrl', e.target.value)}
+                    data-testid={`quiz-image-url-${idx}`}
+                  />
+                  {q.imageUrl && (
+                    <div style={{ marginTop: '0.6rem' }}>
+                      <QuizQuestionImage imageUrl={q.imageUrl} maxHeight="130px" allowZoom={false} />
+                    </div>
+                  )}
+                </div>
 
                 {qType === 'mcq' && (
                   <div style={{ marginBottom: '0.85rem' }}>

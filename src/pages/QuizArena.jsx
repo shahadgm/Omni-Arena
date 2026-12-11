@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { SkeletonRows } from '../components/ui/Skeleton';
+import QuizQuestionImage from '../components/quiz/QuizQuestionImage';
 import { dbService, authService } from '../services/db';
 import { Trophy, Clock, Target, Lock, CheckCircle2, XCircle } from 'lucide-react';
 import { useAntiCheat } from '../hooks/useAntiCheat';
@@ -449,6 +450,11 @@ const QuizArena = () => {
         <h2 style={{ fontSize: 'clamp(1.08rem, 2vw, 1.32rem)', margin: 0, lineHeight: '1.38' }}>
           {currentQ.type === 'blank' ? 'Fill in the blanks:' : currentQ.question}
         </h2>
+        {currentQ.imageUrl && (
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <QuizQuestionImage imageUrl={currentQ.imageUrl} maxHeight="220px" />
+          </div>
+        )}
 
         <div style={{
           display: (currentQ.type === 'mcq' || currentQ.type === 'tf') ? 'grid' : 'block',

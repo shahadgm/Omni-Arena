@@ -164,6 +164,15 @@ rules_version = '2';
 // Fields:
 //   - uid: string, questionIndex: int
 //
+// Collection: quizImages
+// Document ID: {imageId} (random unguessable 20-char ID)
+// Access: Public read (Practice Arenas & TV Presentation Screens); Admin SDK (/api/rpc uploadQuizImage) only write
+// Fields:
+//   - dataUrl: string (compressed WebP/JPEG data URL <= 250KB, no SVG)
+//   - contentType: string
+//   - uploaderUid: string
+//   - createdAtMs: number
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -361,6 +370,12 @@ service cloud.firestore {
         resource.data.get('hostUid', '') == request.auth.uid
       );
       allow write: if false;
+    }
+
+    // 10d. Uploaded compressed raster quiz question images (Public read for Practice Arenas & TV Presentation Screens; Admin SDK /api/rpc uploadQuizImage write only)
+    match /quizImages/{imageId} {
+      allow read: if true;
+      allow create, update, delete: if false;
     }
 
     // 11. Default deny catch-all

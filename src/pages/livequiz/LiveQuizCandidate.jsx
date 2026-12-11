@@ -5,6 +5,7 @@ import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import { SkeletonCardGrid } from '../../components/ui/Skeleton';
 import { toast } from '../../components/ui/Toast';
+import QuizQuestionImage from '../../components/quiz/QuizQuestionImage';
 import { authService } from '../../services/db';
 import { getSafeAuth, auth as defaultAuth } from '../../services/firebase';
 import { sessionService } from '../../services/session';
@@ -666,6 +667,12 @@ const LiveQuizCandidate = () => {
             <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.25rem', lineHeight: 1.4, margin: '0 0 1.1rem' }}>
               {curQ.question}
             </h2>
+          )}
+
+          {curQ.imageUrl && (
+            <div style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'center' }}>
+              <QuizQuestionImage imageUrl={curQ.imageUrl} maxHeight="200px" />
+            </div>
           )}
 
           {/* Answer Input Area */}

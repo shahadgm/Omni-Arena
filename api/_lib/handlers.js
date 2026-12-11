@@ -2158,6 +2158,46 @@ export const handlers = {
     return { reviews };
   },
 
+  async uploadQuizImage({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    const verifiedAuth = await assertHostAccess(db, auth);
+    await enforceRateLimits(
+      db,
+      [{ bucket: 'quiz_img_upload_uid', key: verifiedAuth.uid, max: 40, windowMs: 10 * 60 * 1000 }],
+      ApiError
+    );
+
+    const dataUrl = String(data?.dataUrl || '').trim();
+    const mimeMatch = dataUrl.match(/^data:(image\/(?:webp|jpeg|jpg|png|gif));base64,([A-Za-z0-9+/=]+)$/);
+    if (!mimeMatch) {
+      throw new ApiError(
+        'invalid-argument',
+        'Image must be a compressed WebP, JPEG, PNG, or GIF upload.',
+        400
+      );
+    }
+    if (dataUrl.length > 260000) {
+      throw new ApiError(
+        'invalid-argument',
+        'Compressed image exceeds 250 KB limit. Please choose a smaller image.',
+        400
+      );
+    }
+
+    const docRef = db.collection('quizImages').doc();
+    await docRef.set({
+      dataUrl,
+      contentType: mimeMatch[1] === 'image/jpg' ? 'image/jpeg' : mimeMatch[1],
+      uploaderUid: verifiedAuth.uid,
+      createdAtMs: Date.now()
+    });
+
+    return {
+      imageId: docRef.id,
+      imageUrl: `quizimg://${docRef.id}`
+    };
+  },
+
   ...createStrategyHandlers({
     getOrInitAdmin,
     ApiError,

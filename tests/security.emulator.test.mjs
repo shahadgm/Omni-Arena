@@ -1632,7 +1632,33 @@ async function runTests() {
       adminDb.collection('liveQuizSecrets').doc(mlId).delete().catch(() => {})
     ]);
 
-    console.log('[PASS] 13. Multi-format quiz types (TF, Match, Blank, Multi-Text) secret stripping & scoring verified.');
+    // Image upload security & XSS validation checks (Spark-compatible quizImages collection)
+    await assert.rejects(
+      callRpc(rpcUrl, guestClient, 'uploadQuizImage', { dataUrl: 'data:image/png;base64,AAAA' }),
+      (err) => err?.statusCode === 403,
+      'Guests cannot upload quiz images (403)'
+    );
+    await assert.rejects(
+      callRpc(rpcUrl, studentClient, 'uploadQuizImage', { dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' }),
+      (err) => err?.statusCode === 400,
+      'SVG image uploads must be rejected to prevent stored XSS (400)'
+    );
+    const tinyPngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const uploadedImg = await callRpc(rpcUrl, studentClient, 'uploadQuizImage', { dataUrl: tinyPngBase64 });
+    assert.ok(uploadedImg.imageId && uploadedImg.imageUrl === `quizimg://${uploadedImg.imageId}`);
+    const publicImgSnap = await getDoc(doc(anonClient.db, 'quizImages', uploadedImg.imageId));
+    assert.equal(publicImgSnap.data().dataUrl, tinyPngBase64);
+    await expectPermissionDenied(
+      setDoc(doc(guestClient.db, 'quizImages', 'hacked_img'), { dataUrl: tinyPngBase64 }),
+      'Direct client write to quizImages denied'
+    );
+    await expectPermissionDenied(
+      deleteDoc(doc(student2Client.db, 'quizImages', uploadedImg.imageId)),
+      'Direct client delete on quizImages denied'
+    );
+    await adminDb.collection('quizImages').doc(uploadedImg.imageId).delete().catch(() => {});
+
+    console.log('[PASS] 13. Multi-format quiz types (TF, Match, Blank, Multi-Text) & Spark quiz image security verified.');
 
     await signOut(anonClient.auth).catch(() => {});
     console.log('\nALL EMULATOR SECURITY TESTS PASSED (13/13 SUITES).');

@@ -29,6 +29,29 @@ function clampNum(val, min, max, fallback) {
   return Math.max(min, Math.min(max, Math.round(num)));
 }
 
+export function validateSafeImageUrl(rawUrl, allowThrow = true) {
+  const clean = safeTrimStr(rawUrl, 1200);
+  if (!clean) return '';
+  if (/^quizimg:\/\/[A-Za-z0-9_-]{4,80}$/.test(clean)) {
+    return clean;
+  }
+  try {
+    const parsed = new URL(clean);
+    if (
+      parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname))
+    ) {
+      return parsed.href;
+    }
+  } catch (_e) {
+    // Invalid URL syntax handled below
+  }
+  if (allowThrow) {
+    throw new Error('Image URL must be a valid https:// URL or an uploaded question image.');
+  }
+  return '';
+}
+
 export function getBlankAccepted(entry) {
   if (Array.isArray(entry)) return entry.map((s) => safeTrimStr(s, 180)).filter(Boolean);
   if (Array.isArray(entry?.accepted)) return entry.accepted.map((s) => safeTrimStr(s, 180)).filter(Boolean);
@@ -107,6 +130,7 @@ export function createDefaultQuizQuestion(type = 'mcq', overrides = {}) {
       { left: '', right: '' }
     ],
     rightOptions: [],
+    imageUrl: '',
     timeLimitSec: clampNum(overrides.timeLimitSec, 5, 600, 30),
     points: clampNum(overrides.points, 1, 1000, 1)
   };
@@ -137,6 +161,8 @@ export function normalizeQuizQuestion(raw, idx = 0, defaults = {}) {
   const defaultDur = clampNum(defaults.defaultDurationSec, 5, 600, 30);
   const timeLimitSec = clampNum(raw?.timeLimitSec, 5, 600, defaultDur);
   const points = clampNum(raw?.points, 1, 1000, clampNum(defaults.defaultPoints, 1, 1000, 1));
+  const imageUrl = validateSafeImageUrl(raw?.imageUrl, true);
+  const imageProp = imageUrl ? { imageUrl } : {};
 
   if (type === 'tf') {
     const question = safeTrimStr(raw?.question, 600);
@@ -154,6 +180,7 @@ export function normalizeQuizQuestion(raw, idx = 0, defaults = {}) {
       type: 'tf',
       section,
       question,
+      ...imageProp,
       options: ['True', 'False'],
       correctOptionIndex: boolVal ? 0 : 1,
       correctAnswerBool: boolVal,
@@ -173,6 +200,7 @@ export function normalizeQuizQuestion(raw, idx = 0, defaults = {}) {
       type: 'text',
       section,
       question,
+      ...imageProp,
       options: [],
       correctAnswer: acceptedAnswers[0],
       acceptedAnswers,
@@ -207,6 +235,7 @@ export function normalizeQuizQuestion(raw, idx = 0, defaults = {}) {
       type: 'match',
       section,
       question,
+      ...imageProp,
       pairs,
       leftItems: pairs.map((p) => p.left),
       rightOptions: hasValidExistingMix ? existingRightOpts : shuffleMatchRights(expectedRights),
@@ -231,6 +260,7 @@ export function normalizeQuizQuestion(raw, idx = 0, defaults = {}) {
       question: parsed.template,
       template: parsed.template,
       displayPrompt: parsed.displayPrompt,
+      ...imageProp,
       parts: parsed.parts,
       blanks: parsed.blanks,
       blankCount: parsed.blankCount,
@@ -257,6 +287,7 @@ export function normalizeQuizQuestion(raw, idx = 0, defaults = {}) {
     type: 'mcq',
     section,
     question,
+    ...imageProp,
     options,
     correctOptionIndex,
     timeLimitSec,
@@ -274,6 +305,8 @@ export function sanitizePublicQuizQuestion(q, index = 0) {
   const section = safeTrimStr(q?.section || 'General', 60) || 'General';
   const points = clampNum(q?.points, 1, 1000, 1);
   const timeLimitSec = clampNum(q?.timeLimitSec, 5, 600, 30);
+  const imageUrl = validateSafeImageUrl(q?.imageUrl, false);
+  const imageProp = imageUrl ? { imageUrl } : {};
 
   if (type === 'tf') {
     return {
@@ -281,6 +314,7 @@ export function sanitizePublicQuizQuestion(q, index = 0) {
       type: 'tf',
       section,
       question: safeTrimStr(q?.question, 600),
+      ...imageProp,
       options: ['True', 'False'],
       timeLimitSec,
       points
@@ -293,6 +327,7 @@ export function sanitizePublicQuizQuestion(q, index = 0) {
       type: 'text',
       section,
       question: safeTrimStr(q?.question, 600),
+      ...imageProp,
       options: [],
       timeLimitSec,
       points
@@ -317,6 +352,7 @@ export function sanitizePublicQuizQuestion(q, index = 0) {
       type: 'match',
       section,
       question: safeTrimStr(q?.question || 'Match the pairs', 600),
+      ...imageProp,
       leftItems,
       rightOptions,
       pairCount: leftItems.length,
@@ -341,6 +377,7 @@ export function sanitizePublicQuizQuestion(q, index = 0) {
       type: 'blank',
       section,
       question: parsed.displayPrompt,
+      ...imageProp,
       parts: parsed.parts,
       blankCount: parsed.blankCount,
       options: [],
@@ -354,6 +391,7 @@ export function sanitizePublicQuizQuestion(q, index = 0) {
     type: 'mcq',
     section,
     question: safeTrimStr(q?.question, 600),
+    ...imageProp,
     options: Array.isArray(q?.options) ? q.options.map((o) => safeTrimStr(o, 240)) : [],
     timeLimitSec,
     points
@@ -684,16 +722,27 @@ export function parseQuizImportText(rawText, defaults = {}) {
     }
 
     const first = lines[0];
+    let blockImageUrl = '';
+    const nonImgSubLines = [];
+    lines.slice(1).forEach((ln) => {
+      const imgMatch = ln.match(/^IMG\s*:\s*(.+)$/i);
+      if (imgMatch) {
+        blockImageUrl = imgMatch[1].trim();
+      } else {
+        nonImgSubLines.push(ln);
+      }
+    });
 
     // 1. TRUE: / FALSE:
     const tfMatch = first.match(/^(TRUE|FALSE)\s*:\s*(.*)$/i);
     if (tfMatch) {
-      const rest = [tfMatch[2], ...lines.slice(1)].filter(Boolean).join(' ').trim();
+      const rest = [tfMatch[2], ...nonImgSubLines].filter(Boolean).join(' ').trim();
       if (!rest) throw new Error(`${blockLabel}: Missing statement after ${tfMatch[1].toUpperCase()}:.`);
       results.push(normalizeQuizQuestion({
         type: 'tf',
         section: sectionDefault,
         question: rest,
+        imageUrl: blockImageUrl,
         correctAnswerBool: tfMatch[1].toUpperCase() === 'TRUE',
         timeLimitSec: defaultDur,
         points: defaultPts
@@ -705,7 +754,7 @@ export function parseQuizImportText(rawText, defaults = {}) {
     const matchHeader = first.match(/^MATCH\s*:\s*(.*)$/i);
     if (matchHeader) {
       const instruction = matchHeader[1].trim() || 'Match the following pairs';
-      const pairLines = lines.slice(1);
+      const pairLines = nonImgSubLines;
       if (pairLines.length < 2) {
         throw new Error(`${blockLabel} (MATCH): Provide at least 2 "Left = Right" pair lines.`);
       }
@@ -725,6 +774,7 @@ export function parseQuizImportText(rawText, defaults = {}) {
         type: 'match',
         section: sectionDefault,
         question: instruction,
+        imageUrl: blockImageUrl,
         pairs,
         rightOptions: shuffleMatchRights(pairs.map((p) => p.right)),
         timeLimitSec: defaultDur,
@@ -736,7 +786,7 @@ export function parseQuizImportText(rawText, defaults = {}) {
     // 3. BLANK:
     const blankHeader = first.match(/^BLANK\s*:\s*(.*)$/i);
     if (blankHeader) {
-      const sentence = [blankHeader[1], ...lines.slice(1)].filter(Boolean).join(' ').trim();
+      const sentence = [blankHeader[1], ...nonImgSubLines].filter(Boolean).join(' ').trim();
       if (!sentence) throw new Error(`${blockLabel} (BLANK): Missing sentence.`);
       const parsedBlank = parseBlankTemplate(sentence);
       if (parsedBlank.blankCount === 0 || parsedBlank.blanks.some((b) => getBlankAccepted(b).length === 0)) {
@@ -748,6 +798,7 @@ export function parseQuizImportText(rawText, defaults = {}) {
         question: sentence,
         template: sentence,
         displayPrompt: parsedBlank.displayPrompt,
+        imageUrl: blockImageUrl,
         parts: parsedBlank.parts,
         blanks: parsedBlank.blanks,
         blankCount: parsedBlank.blankCount,
@@ -761,7 +812,7 @@ export function parseQuizImportText(rawText, defaults = {}) {
     const qHeader = first.match(/^Q\s*:\s*(.+)$/i);
     if (qHeader) {
       const qPrompt = qHeader[1].trim();
-      const bodyLines = lines.slice(1);
+      const bodyLines = nonImgSubLines;
       if (bodyLines.length === 0) {
         throw new Error(`${blockLabel} (Q): Add options (* right, - wrong) or accepted answers (= answer).`);
       }
@@ -798,6 +849,7 @@ export function parseQuizImportText(rawText, defaults = {}) {
           type: 'mcq',
           section: sectionDefault,
           question: qPrompt,
+          imageUrl: blockImageUrl,
           options,
           correctOptionIndex: correctIdx,
           timeLimitSec: defaultDur,
@@ -819,6 +871,7 @@ export function parseQuizImportText(rawText, defaults = {}) {
           type: 'text',
           section: sectionDefault,
           question: qPrompt,
+          imageUrl: blockImageUrl,
           correctAnswer: acceptedAnswers[0],
           acceptedAnswers,
           timeLimitSec: defaultDur,

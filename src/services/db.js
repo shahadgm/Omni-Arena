@@ -569,6 +569,10 @@ export const dbService = {
   },
 
   // Authoritative PATHLOCK & CROWNLOCK Multiplayer / Bot RPCs
+  async uploadQuizImage(dataUrl) {
+    return callFn('uploadQuizImage', { dataUrl });
+  },
+
   async createStrategyMatch(options = {}) {
     return callFn('createStrategyMatch', options);
   },

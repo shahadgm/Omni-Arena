@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { SkeletonCardGrid } from '../../components/ui/Skeleton';
+import QuizQuestionImage from '../../components/quiz/QuizQuestionImage';
 import { liveQuizService, computeLiveRemainingMs, formatCountdownSec } from '../../services/liveQuizService';
 import {
   Tv, Users, Clock, Trophy, Crown, Award, Maximize2, Minimize2,
@@ -467,6 +468,12 @@ const LiveQuizPresent = () => {
                 }}>
                   {curQ.question}
                 </h2>
+              )}
+
+              {curQ.imageUrl && (
+                <div style={{ marginTop: '1.25rem', display: 'flex', justifyContent: 'center' }}>
+                  <QuizQuestionImage imageUrl={curQ.imageUrl} maxHeight="36vh" allowZoom={false} />
+                </div>
               )}
 
               {session.status === 'locked' && (
