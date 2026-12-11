@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -465,6 +465,40 @@ const LiveQuizCandidate = () => {
             </Button>
           </form>
         </Card>
+
+        {!sessionId && (
+          <section style={{ width: '100%', maxWidth: '780px', marginTop: '2.25rem' }} aria-label="Reality Show Live Quiz Architecture">
+            <Card style={{ padding: '1.5rem' }}>
+              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.35rem', fontWeight: '800', marginBottom: '0.5rem' }}>
+                Three-Screen Reality Show Quiz Engine
+              </h2>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.65, marginBottom: '1rem' }}>
+                Designed for stage quizzes, classrooms, and auditorium events where the quiz master controls every beat:
+                questions never auto-advance without clicking <strong>NEXT</strong>, registration opens or locks on demand,
+                and mobile buzzers lock automatically when the synchronized timer hits zero.
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem', marginBottom: '1.1rem' }}>
+                <div style={{ padding: '0.85rem', borderRadius: '10px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontWeight: '700', fontSize: '0.92rem', marginBottom: '0.25rem' }}>1. Organizer Control Desk</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>Start/pause/adjust timer, approve or remove candidates, reveal answers, toggle standings, and advance questions.</div>
+                </div>
+                <div style={{ padding: '0.85rem', borderRadius: '10px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontWeight: '700', fontSize: '0.92rem', marginBottom: '0.25rem' }}>2. Projector Stage Screen</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>High-contrast TV typography displaying questions, images, live countdowns, revealed answers, and podium standings.</div>
+                </div>
+                <div style={{ padding: '0.85rem', borderRadius: '10px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontWeight: '700', fontSize: '0.92rem', marginBottom: '0.25rem' }}>3. Mobile Buzzer View</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>Supports MCQ, Typed Answer, True/False, Match Pairs, Fill-in-the-Blank, and Image Questions in your phone browser.</div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <Link to="/live-quiz/create" className="btn-ui btn-ui-primary" style={{ textDecoration: 'none' }}>Host a Live Quiz Show</Link>
+                <Link to="/guides#live-quiz" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none' }}>Read Host Playbook</Link>
+                <Link to="/compare" className="btn-ui btn-ui-ghost" style={{ textDecoration: 'none', border: '1px solid var(--border)' }}>Compare vs Kahoot &amp; Slido</Link>
+              </div>
+            </Card>
+          </section>
+        )}
       </div>
     );
   }

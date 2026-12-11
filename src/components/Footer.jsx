@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Keyboard, MapPin, Grid, Trophy, MessageSquare, Shield, Heart, Compass } from 'lucide-react';
+import { Keyboard, MapPin, Grid, Trophy, MessageSquare, Shield, Heart, Compass, Radio } from 'lucide-react';
 
 const Footer = () => {
   return (
@@ -128,6 +128,16 @@ const Footer = () => {
               </li>
               <li>
                 <Link 
+                  to="/live-quiz" 
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
+                  onMouseOver={e => e.currentTarget.style.color = 'var(--disc-quiz)'}
+                  onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
+                >
+                  <Radio size={15} color="var(--disc-quiz)" /> Reality Show Live Quiz
+                </Link>
+              </li>
+              <li>
+                <Link 
                   to="/strategy" 
                   style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--disc-strategy)'}
@@ -189,6 +199,26 @@ const Footer = () => {
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
                   My Player History &amp; Records
+                </Link>
+              </li>
+              <li>
+                <Link 
+                  to="/guides" 
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', transition: 'color 0.15s ease' }}
+                  onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'}
+                  onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
+                >
+                  Platform Guides &amp; Playbooks
+                </Link>
+              </li>
+              <li>
+                <Link 
+                  to="/compare" 
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', transition: 'color 0.15s ease' }}
+                  onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'}
+                  onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
+                >
+                  Omni Arena vs Alternatives
                 </Link>
               </li>
               <li>

@@ -386,30 +386,38 @@ const GeographyLanding = () => {
         <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', maxWidth: '580px', margin: '0 auto 1.5rem auto' }}>
           Launch an unlabeled vector map quiz now in Find on Map or Name the Place mode.
         </p>
-        <Button
-          variant="primary"
-          onClick={() => startPlaying('/arena/practice-map')}
-          style={{
-            padding: '0.85rem 1.75rem',
-            fontSize: '1rem',
-            fontWeight: '700',
-            backgroundColor: 'var(--disc-map-solid)',
-            borderColor: 'var(--disc-map-solid)',
-            color: '#FFFFFF'
-          }}
-        >
-          Play Free Map Quiz Now <Zap size={18} />
-        </Button>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <Button
+            variant="primary"
+            onClick={() => startPlaying('/arena/practice-map')}
+            style={{
+              padding: '0.85rem 1.75rem',
+              fontSize: '1rem',
+              fontWeight: '700',
+              backgroundColor: 'var(--disc-map-solid)',
+              borderColor: 'var(--disc-map-solid)',
+              color: '#FFFFFF'
+            }}
+          >
+            Play Free Map Quiz Now <Zap size={18} />
+          </Button>
+          <Link to="/guides#geography" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none' }}>
+            Map Quiz Guide
+          </Link>
+          <Link to="/compare" className="btn-ui btn-ui-ghost" style={{ textDecoration: 'none', border: '1px solid var(--border)' }}>
+            Compare vs Seterra &amp; GeoGuessr
+          </Link>
+        </div>
       </div>
 
       {/* Schema.org Structured Data */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{
         __html: JSON.stringify({
           "@context": "https://schema.org",
-          "@type": "EducationalApplication",
+          "@type": "WebApplication",
           "name": "Omni Arena Geography Map Quiz",
           "url": "https://omni-arena.vercel.app/geography",
-          "applicationCategory": "EducationalApplication",
+          "applicationCategory": "EducationalApplication, GameApplication",
           "operatingSystem": "All modern web browsers",
           "offers": {
             "@type": "Offer",

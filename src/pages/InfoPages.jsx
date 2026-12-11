@@ -23,10 +23,11 @@ export const AboutPage = () => (
           <Award size={20} color="var(--gold)" /> Built for Fair Competition &amp; Skill Mastery
         </h2>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.94rem', lineHeight: 1.7, margin: 0 }}>
-          Omni Arena brings together 7 competitive formats under one roof: multilingual speed typing
-          (English, Arabic, and Urdu Nastaliq), organizer-monitored Blind Typing exams, timed knowledge
-          quizzes, interactive geography map spotting, intersecting crosswords, deduction logic puzzles
-          (Nonogram, Shikaku, Sudoku), and strategic barricade games (PATHLOCK &amp; CROWNLOCK).
+          Omni Arena (OmniArena) brings together 8 competitive formats under one roof: Reality Show Live Quiz stages
+          with projector presentation and phone buzzers, multilingual speed typing (English, Arabic, and Urdu Nastaliq),
+          organizer-monitored Blind Typing exams, timed multi-format knowledge quizzes (MCQ, Typed Answer, True/False,
+          Match Pairs, Fill-in-the-Blank, and Image Questions), interactive geography map spotting, intersecting crosswords,
+          deduction logic puzzles (Nonogram, Shikaku, Sudoku), and strategic barricade games (PATHLOCK &amp; CROWNLOCK).
         </p>
       </Card>
 
@@ -157,7 +158,9 @@ export const PrivacyPage = () => (
           Guest sessions store only a display label and anonymous Firebase authentication token locally in browser storage so
           you can join matches immediately. Registered Google and Member accounts store profile usernames, display names,
           hosted tournaments, and competitive match results in Firebase Firestore so scores and history persist across devices.
-          Private tournament codes and quiz answer keys stay server-side.
+          Private tournament codes, Blind Typing printed passages, and quiz answer keys stay server-side. When Google Analytics 4
+          (<code>G-KCRK1N14F3</code>) is loaded for aggregate traffic measurement, IP anonymization is enabled and browsers
+          sending a <code>Do Not Track</code> signal are automatically opted out.
         </p>
       </Card>
     </div>

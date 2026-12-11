@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/prerender-seo.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "test:security": "firebase emulators:exec --only auth,firestore --project demo-omni-arena \"node tests/security.emulator.test.mjs\""

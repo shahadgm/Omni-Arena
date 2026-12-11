@@ -35,19 +35,28 @@ const DISCIPLINES = [
   {
     to: '/typing',
     badgeClass: 'badge-disc-typing',
-    badgeText: 'Speed Typing',
+    badgeText: 'Speed & Blind Typing',
     icon: <Keyboard size={22} color="var(--disc-typing)" />,
-    title: 'Typing Sprint Arena',
-    desc: 'English, Arabic, and Nastaliq Urdu speed drills (1m–30m or custom text) with live Net WPM and accuracy telemetry.',
+    title: 'Typing Sprint & Blind Typing Exams',
+    desc: 'English, Arabic, and Nastaliq Urdu typing sprints plus secure organizer-only Blind Typing printed-passage examinations.',
     cta: 'Explore Typing Arena'
+  },
+  {
+    to: '/live-quiz',
+    badgeClass: 'badge-disc-quiz',
+    badgeText: 'Reality Show Live',
+    icon: <Radio size={22} color="var(--disc-quiz)" />,
+    title: 'Reality Show Live Quiz Mode',
+    desc: 'Host TV-stage trivia with a projector presentation view, phone buzzers, manual NEXT control, live timer adjustments, and registration gates.',
+    cta: 'Open Live Quiz Hub'
   },
   {
     to: '/arena/practice-quiz-gk',
     badgeClass: 'badge-disc-quiz',
-    badgeText: 'Live Quiz',
+    badgeText: 'Multi-Format Quiz',
     icon: <HelpCircle size={22} color="var(--disc-quiz)" />,
     title: 'Knowledge Quiz Arena',
-    desc: 'High-speed timed MCQs and written trivia rounds with instant scoring and organizer mark review.',
+    desc: 'High-speed timed MCQs, Typed Answers, True/False, Match Pairs, Fill-in-the-Blank, and Image Questions with organizer review.',
     cta: 'Launch Practice Quiz'
   },
   {
@@ -272,7 +281,7 @@ const LandingPage = () => {
         <header style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', gap: '1.15rem' }}>
           <div className="eyebrow-pill">
             <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'var(--success)' }} aria-hidden="true"></span>
-            Omni Arena · Competitive Skill Platform
+            Omni Arena (OmniArena) · Competitive Skill Platform
           </div>
 
           <h1
@@ -290,24 +299,28 @@ const LandingPage = () => {
           </h1>
 
           <p style={{ fontSize: '1.05rem', color: 'var(--text-secondary)', maxWidth: '540px', margin: 0, lineHeight: 1.6 }}>
-            Challenge your mind, sharpen your speed and accuracy, and compete across live school tournaments—featuring multilingual typing, vector geography maps, quizzes, crosswords, and logic grids.
+            Omni Arena (OmniArena) is a free multi-discipline skill competition platform built for schools, quiz masters, and self-learners—featuring TV-style Live Quiz shows, multilingual and Blind Typing exams, interactive geography maps, puzzles, and board strategy.
           </p>
 
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
-            <Link to="/typing" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none' }}>
-              <Keyboard size={16} color="var(--disc-typing)" /> Try Practice Drills
+            <Link to="/live-quiz" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none' }}>
+              <Radio size={16} color="var(--disc-quiz)" /> Reality Show Live Quiz
             </Link>
-            <Link to="/leaderboard" className="btn-ui btn-ui-ghost" style={{ textDecoration: 'none', border: '1px solid var(--border)' }}>
-              <Trophy size={16} color="var(--gold)" /> Standings Directory
+            <Link to="/typing" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none' }}>
+              <Keyboard size={16} color="var(--disc-typing)" /> Typing Drills
+            </Link>
+            <Link to="/guides" className="btn-ui btn-ui-ghost" style={{ textDecoration: 'none', border: '1px solid var(--border)' }}>
+              <Trophy size={16} color="var(--gold)" /> Playbooks &amp; Compare
             </Link>
           </div>
 
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', paddingTop: '0.25rem' }}>
-            <span className="badge-disc badge-disc-typing"><Keyboard size={12} /> Typing</span>
-            <span className="badge-disc badge-disc-quiz"><HelpCircle size={12} /> Quiz</span>
+            <span className="badge-disc badge-disc-typing"><Keyboard size={12} /> Speed &amp; Blind Typing</span>
+            <span className="badge-disc badge-disc-quiz"><Radio size={12} /> Live Show Quiz</span>
             <span className="badge-disc badge-disc-map"><MapPin size={12} /> Maps</span>
             <span className="badge-disc badge-disc-crossword"><Sparkles size={12} /> Crossword</span>
             <span className="badge-disc badge-disc-puzzle"><Grid size={12} /> Logic Grids</span>
+            <span className="badge-disc badge-disc-strategy"><Compass size={12} /> Pathlock &amp; Crownlock</span>
           </div>
         </header>
 
@@ -693,14 +706,14 @@ const LandingPage = () => {
         )}
       </section>
 
-      {/* 5 Disciplines Showcase Section */}
+      {/* Disciplines Showcase Section */}
       <section style={{ marginTop: '4rem', width: '100%' }}>
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
           <h2 style={{ fontSize: '1.75rem', fontWeight: '800', fontFamily: 'var(--font-display)', marginBottom: '0.4rem' }}>
-            Explore All Game Categories
+            Explore All Arena Disciplines
           </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-            Choose a discipline to start practicing immediately or train for live competitions.
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '0.75rem' }}>
+            Choose a discipline to start practicing immediately or explore <Link to="/guides" style={{ color: 'var(--primary-text)', fontWeight: '600', textDecoration: 'none' }}>competition guides</Link> and <Link to="/compare" style={{ color: 'var(--primary-text)', fontWeight: '600', textDecoration: 'none' }}>platform comparisons</Link>.
           </p>
         </div>
 

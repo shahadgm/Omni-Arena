@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
-    
+
     <!-- Google Search Console Site Verification -->
     <meta name="google-site-verification" content="dbc60962ab6eb0f8" />
     <meta name="google-site-verification" content="pYTba53xkoTRrKRV6PJWSwuITae9baokocbxTjqiD_w" />
 
-    <!-- Primary Page Metadata Optimized for Brand "Omni Arena" -->
-    <title>Omni Arena | Official Website — Free Online Typing, Map Quiz &amp; Puzzles</title>
-    <meta name="title" content="Omni Arena | Official Website — Free Online Typing, Map Quiz &amp; Puzzles" />
-    <meta name="description" content="Welcome to the official Omni Arena website. Compete in live multiplayer speed typing sprints, interactive geography map quizzes, crossword puzzles, and logic games free online." />
+    <!-- Primary Page Metadata Optimized for "Omni Arena" & "OmniArena" -->
+    <title>Omni Arena (OmniArena) — Live Quiz, Speed Typing &amp; Map Arena</title>
+    <meta name="title" content="Omni Arena (OmniArena) — Live Quiz, Speed Typing &amp; Map Arena" />
+    <meta name="description" content="Official Omni Arena (OmniArena) platform. Host live TV-style quizzes, English/Arabic/Urdu typing &amp; blind typing exams, India map trivia, puzzles &amp; strategy." />
     <meta name="author" content="Omni Arena Team" />
     <link rel="canonical" href="https://omni-arena.vercel.app/" />
 
@@ -24,23 +24,23 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Omni Arena" />
     <meta property="og:url" content="https://omni-arena.vercel.app/" />
-    <meta property="og:title" content="Omni Arena | Official Website — Free Online Typing, Map Quiz &amp; Puzzles" />
-    <meta property="og:description" content="Welcome to the official Omni Arena website. Compete in live multiplayer speed typing sprints, interactive geography map quizzes, crossword puzzles, and logic games free online." />
+    <meta property="og:title" content="Omni Arena (OmniArena) — Live Quiz, Speed Typing &amp; Map Arena" />
+    <meta property="og:description" content="Official Omni Arena (OmniArena) platform. Host live TV-style quizzes, English/Arabic/Urdu typing &amp; blind typing exams, India map trivia, puzzles &amp; strategy." />
     <meta property="og:image" content="https://omni-arena.vercel.app/og-image.png" />
     <meta property="og:image:secure_url" content="https://omni-arena.vercel.app/og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Omni Arena Official Platform — Free Online Speed Typing, Geography Map Quiz and Logic Puzzle Arena" />
+    <meta property="og:image:alt" content="Omni Arena (OmniArena) Platform — Reality Show Live Quiz, Speed Typing, Vector Geography Maps, Logic Puzzles &amp; Strategy" />
     <meta property="og:locale" content="en_US" />
 
     <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://omni-arena.vercel.app/" />
-    <meta name="twitter:title" content="Omni Arena | Official Website — Free Online Typing, Map Quiz &amp; Puzzles" />
-    <meta name="twitter:description" content="Welcome to the official Omni Arena website. Compete in live multiplayer speed typing sprints, interactive geography map quizzes, crossword puzzles, and logic games free online." />
+    <meta name="twitter:title" content="Omni Arena (OmniArena) — Live Quiz, Speed Typing &amp; Map Arena" />
+    <meta name="twitter:description" content="Official Omni Arena (OmniArena) platform. Host live TV-style quizzes, English/Arabic/Urdu typing &amp; blind typing exams, India map trivia, puzzles &amp; strategy." />
     <meta name="twitter:image" content="https://omni-arena.vercel.app/og-image.png" />
-    <meta name="twitter:image:alt" content="Omni Arena Official Platform — Free Online Speed Typing, Geography Map Quiz and Logic Puzzle Arena" />
+    <meta name="twitter:image:alt" content="Omni Arena (OmniArena) Platform — Reality Show Live Quiz, Speed Typing, Vector Geography Maps, Logic Puzzles &amp; Strategy" />
 
     <!-- Mobile, PWA & Appearance -->
     <meta name="theme-color" content="#4f46e5" />
@@ -62,8 +62,22 @@
     </noscript>
     <link rel="dns-prefetch" href="https://firestore.googleapis.com" />
 
-    <!-- Comprehensive Structured Data (JSON-LD): WebSite, Organization, SoftwareApplication, FAQPage, BreadcrumbList -->
-    <script type="application/ld+json">
+    <!-- Google Analytics 4 (Non-blocking; SPA page_view synced in RouteSEO.jsx; honors DNT) -->
+    <script>
+      if (navigator.doNotTrack !== '1' && window.doNotTrack !== '1' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function(){ dataLayer.push(arguments); };
+        window.gtag('js', new Date());
+        window.gtag('config', 'G-KCRK1N14F3', { send_page_view: false, anonymize_ip: true });
+        var gaScript = document.createElement('script');
+        gaScript.async = true;
+        gaScript.src = 'https://www.googletagmanager.com/gtag/js?id=G-KCRK1N14F3';
+        document.head.appendChild(gaScript);
+      }
+    </script>
+
+    <!-- Structured Data (JSON-LD) synced per route during prerender & SPA navigation -->
+    <script id="omni-route-jsonld" type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@graph": [
@@ -72,188 +86,56 @@
           "@id": "https://omni-arena.vercel.app/#website",
           "url": "https://omni-arena.vercel.app/",
           "name": "Omni Arena",
-          "alternateName": ["OmniArena", "Omni Arena Official", "Omni Arena Platform", "Omni Arena Online", "Omni Arena Application"],
-          "description": "The official Omni Arena online platform. Free multi-discipline esports and educational arena featuring live speed typing contests, interactive geography map trivia, crosswords, and logic puzzles.",
+          "alternateName": ["OmniArena", "Omni Arena Platform", "Omni Arena Online"],
+          "description": "Official Omni Arena (OmniArena) web platform for Reality Show Live Quizzes, English/Arabic/Urdu Typing & Blind Typing exams, India & World Map Trivia, Crosswords, Logic Grids, and PATHLOCK/CROWNLOCK Strategy.",
           "inLanguage": "en-US",
-          "publisher": {
-            "@id": "https://omni-arena.vercel.app/#organization"
-          }
+          "publisher": { "@id": "https://omni-arena.vercel.app/#organization" }
         },
         {
           "@type": "Organization",
           "@id": "https://omni-arena.vercel.app/#organization",
           "name": "Omni Arena",
-          "alternateName": "OmniArena",
-          "legalName": "Omni Arena",
+          "alternateName": ["OmniArena", "Omni Arena Official"],
           "url": "https://omni-arena.vercel.app/",
           "logo": {
             "@type": "ImageObject",
             "url": "https://omni-arena.vercel.app/icon-512.png",
-            "width": "512",
-            "height": "512"
+            "width": 512,
+            "height": 512
           },
-          "sameAs": [
-            "https://github.com/shahadgm/Omni-Arena"
-          ]
-        },
-        {
-          "@type": "SoftwareApplication",
-          "@id": "https://omni-arena.vercel.app/#webapp",
-          "name": "Omni Arena",
-          "alternateName": ["OmniArena", "Omni Arena Platform", "Omni Arena Online"],
-          "url": "https://omni-arena.vercel.app/",
-          "applicationCategory": "GameApplication, EducationalApplication",
-          "operatingSystem": "All modern web browsers (Chrome, Firefox, Safari, Edge)",
-          "browserRequirements": "Requires JavaScript and HTML5 Canvas/SVG support",
-          "offers": {
-            "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "USD",
-            "availability": "https://schema.org/InStock"
-          },
-          "featureList": [
-            "Online Speed Typing Sprints in English, Arabic, and Nastaliq Urdu with live WPM & accuracy telemetry",
-            "Interactive Geography Map Quiz: India States, 60+ Major Cities, 60+ Famous Tourist Monuments, and World Countries & Capitals",
-            "Daily Interactive Crosswords & Clue Solving Grids",
-            "Brain-Teasing Spatial Logic Puzzles: 9x9 Sudoku and Nonograms",
-            "Hostable Private Tournaments with PIN Access and Anti-Cheat Telemetry",
-            "Real-Time Leaderboards and Instant Olympic Podiums"
-          ],
-          "screenshot": "https://omni-arena.vercel.app/og-image.png"
-        },
-        {
-          "@type": "FAQPage",
-          "@id": "https://omni-arena.vercel.app/#faq",
-          "mainEntity": [
-            {
-              "@type": "Question",
-              "name": "What is Omni Arena?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Omni Arena is a free online multi-format educational and esports competition platform. It combines live speed typing sprints, interactive geography map quizzes, daily crosswords, trivia quizzes, and spatial logic puzzles in a unified arena with real-time leaderboards and anti-cheat telemetry."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "Where can I find the official Omni Arena website?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "The official Omni Arena website and online application is hosted at https://omni-arena.vercel.app/. You can access all practice arenas, daily challenges, and live tournaments directly in your web browser with no download or installation required."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "What features and disciplines are available on the Omni Arena platform?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Omni Arena features 5 core disciplines: 1) Speed Typing Sprints with WPM tracking in English, Arabic, and Urdu; 2) Interactive Geography Map Quizzes covering India states, cities, tourist monuments, and world countries; 3) Daily Crosswords; 4) Spatial Logic Puzzles like Sudoku and Nonograms; and 5) Knowledge Quiz Arenas with live host grading."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "Is Omni Arena free to play online?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Yes, Omni Arena is 100% free to access and play online. Contestants can jump straight into practice arenas as a guest or create a free profile to track personal best WPM records, accuracy scores, and tournament history."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "How do I access and play tournaments on Omni Arena?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Contestants can enter any live tournament on Omni Arena by visiting the official website, selecting 'Join Room', and typing in their 6-character tournament code. Educators and organizers can host new tournaments with custom time limits and question sets via Host New Tournament."
-              }
-            }
-          ]
-        },
-        {
-          "@type": "BreadcrumbList",
-          "@id": "https://omni-arena.vercel.app/#breadcrumbs",
-          "itemListElement": [
-            {
-              "@type": "ListItem",
-              "position": 1,
-              "name": "Home",
-              "item": "https://omni-arena.vercel.app/"
-            },
-            {
-              "@type": "ListItem",
-              "position": 2,
-              "name": "Geography Map Quiz",
-              "item": "https://omni-arena.vercel.app/geography"
-            },
-            {
-              "@type": "ListItem",
-              "position": 3,
-              "name": "Speed Typing Competition",
-              "item": "https://omni-arena.vercel.app/typing"
-            },
-            {
-              "@type": "ListItem",
-              "position": 4,
-              "name": "Crosswords & Logic Puzzles",
-              "item": "https://omni-arena.vercel.app/puzzles"
-            },
-            {
-              "@type": "ListItem",
-              "position": 5,
-              "name": "Dashboard",
-              "item": "https://omni-arena.vercel.app/dashboard"
-            }
-          ]
+          "sameAs": ["https://github.com/shahadgm/Omni-Arena"]
         }
       ]
     }
     </script>
   </head>
   <body>
-    <!-- Semantic Static HTML for Search Engine Crawlers & Non-JS Fallback -->
+    <!-- Semantic Static HTML for Search Crawlers, AI Retrieval & Non-JS Fallback (replaced cleanly per route in dist/) -->
+    <!--ROOT_PRERENDER_START-->
     <div id="root">
       <header style="padding: 2rem 1.5rem; text-align: center; max-width: 900px; margin: 0 auto;">
-        <h1 style="font-size: 2.25rem; font-weight: 800; margin: 0 0 0.75rem 0;">Omni Arena — Official Online Competition Platform</h1>
-        <p style="font-size: 1.15rem; color: #94a3b8; max-width: 720px; margin: 0 auto; line-height: 1.6;">
-          Welcome to the official <strong>Omni Arena</strong> website. Compete in live multiplayer speed typing sprints, interactive India and world geography map quizzes, daily crosswords, and spatial logic puzzles in one unified esports and educational platform.
+        <h1 style="font-size: 2.15rem; font-weight: 800; margin: 0 0 0.75rem 0;">Omni Arena (OmniArena) — Free Online Typing, Live Quiz, Maps &amp; Strategy Platform</h1>
+        <p style="font-size: 1.08rem; color: #94a3b8; max-width: 740px; margin: 0 auto; line-height: 1.6;">
+          Compete in Reality Show Live Quizzes, English/Arabic/Nastaliq Urdu speed typing &amp; Blind Typing exams, India &amp; World vector geography maps, crosswords, Sudoku, Nonograms, Shikaku, and PATHLOCK/CROWNLOCK strategy boards.
         </p>
       </header>
-
       <main style="max-width: 900px; margin: 0 auto; padding: 1rem;">
-        <section style="margin-bottom: 2rem;">
-          <h2 style="font-size: 1.5rem; font-weight: 700;">Omni Arena Platform Disciplines &amp; Features</h2>
-          <ul style="line-height: 1.8; color: #cbd5e1;">
-            <li><strong><a href="/geography" style="color: #10B981;">Geography Map Arena on Omni Arena:</a></strong> Interactive vector map trivia covering Indian states, 60+ major cities, 60+ tourist heritage landmarks, and world countries &amp; capitals.</li>
-            <li><strong><a href="/typing" style="color: #06B6D4;">Speed Typing Contests on Omni Arena:</a></strong> Real-time speed typing sprints in English, Arabic, and Nastaliq Urdu with millisecond accuracy and live WPM tracking.</li>
-            <li><strong><a href="/puzzles" style="color: #F43F5E;">Crosswords &amp; Logic Puzzles on Omni Arena:</a></strong> Daily intersecting word grids, 9x9 Sudoku challenges, and Nonograms.</li>
-            <li><strong><a href="/dashboard" style="color: #6366F1;">Knowledge Quiz Arena:</a></strong> Timed trivia questions with automated host grading and live Olympic podiums.</li>
-          </ul>
-        </section>
-
-        <section style="margin-bottom: 2rem;">
-          <h2 style="font-size: 1.5rem; font-weight: 700;">Frequently Asked Questions About Omni Arena</h2>
-          <article style="margin-bottom: 1rem;">
-            <h3 style="font-size: 1.1rem; color: #f8fafc; margin-bottom: 0.25rem;">What is Omni Arena?</h3>
-            <p style="color: #94a3b8; margin: 0;">Omni Arena is a free online multi-format educational and esports competition platform featuring live speed typing sprints, interactive geography map quizzes, daily crosswords, and logic puzzles.</p>
-          </article>
-          <article style="margin-bottom: 1rem;">
-            <h3 style="font-size: 1.1rem; color: #f8fafc; margin-bottom: 0.25rem;">Where can I find the official Omni Arena website?</h3>
-            <p style="color: #94a3b8; margin: 0;">The official Omni Arena website is hosted at https://omni-arena.vercel.app/. You can play online immediately with zero downloads.</p>
-          </article>
-          <article style="margin-bottom: 1rem;">
-            <h3 style="font-size: 1.1rem; color: #f8fafc; margin-bottom: 0.25rem;">Is Omni Arena free to play online?</h3>
-            <p style="color: #94a3b8; margin: 0;">Yes, Omni Arena is 100% free for all students, educators, and contestants worldwide.</p>
-          </article>
-        </section>
+        <ul>
+          <li><a href="/live-quiz">Reality Show Live Quiz Mode</a></li>
+          <li><a href="/typing">English, Arabic &amp; Nastaliq Urdu Speed Typing + Blind Typing</a></li>
+          <li><a href="/geography">India &amp; World Geography Map Arena</a></li>
+          <li><a href="/puzzles">Crosswords, Sudoku, Nonograms &amp; Shikaku</a></li>
+          <li><a href="/strategy">PATHLOCK &amp; CROWNLOCK Strategy Boards</a></li>
+          <li><a href="/compare">Platform Comparisons</a></li>
+          <li><a href="/guides">Host &amp; Player Guides</a></li>
+        </ul>
       </main>
-
-      <footer style="text-align: center; padding: 2rem 1rem; color: #64748b; border-top: 1px solid #1e293b;">
-        <p>© 2026 Omni Arena (OmniArena). Official Website: <a href="https://omni-arena.vercel.app/" style="color: #6366f1;">https://omni-arena.vercel.app/</a></p>
-      </footer>
     </div>
+    <!--ROOT_PRERENDER_END-->
 
-    <!-- Noscript Warning -->
     <noscript>
       <div style="padding: 1.5rem; text-align: center; background: #1e1b4b; color: #ffffff;">
-        <p>Omni Arena requires JavaScript to deliver real-time interactive tournaments and vector maps. Please enable JavaScript in your browser settings to play.</p>
+        <p>Omni Arena requires JavaScript for live interactive matches, projector controls, and vector maps. Please enable JavaScript in your browser.</p>
       </div>
     </noscript>
 

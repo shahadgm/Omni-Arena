@@ -38,6 +38,8 @@ const GeographyLanding = lazyWithRetry(() => import('./pages/GeographyLanding'))
 const TypingLanding = lazyWithRetry(() => import('./pages/TypingLanding'));
 const PuzzlesLanding = lazyWithRetry(() => import('./pages/PuzzlesLanding'));
 const StrategyLanding = lazyWithRetry(() => import('./pages/StrategyLanding'));
+const ComparePage = lazyWithRetry(() => import('./pages/ComparePage'));
+const GuidesPage = lazyWithRetry(() => import('./pages/GuidesPage'));
 const LiveQuizCreate = lazyWithRetry(() => import('./pages/livequiz/LiveQuizCreate'));
 const LiveQuizHost = lazyWithRetry(() => import('./pages/livequiz/LiveQuizHost'));
 const LiveQuizPresent = lazyWithRetry(() => import('./pages/livequiz/LiveQuizPresent'));
@@ -101,6 +103,8 @@ const AppContent = ({ theme, toggleTheme }) => {
                 <Route path="/leaderboard" element={<LeaderboardPage />} />
                 <Route path="/leaderboard/:id" element={<LeaderboardPage />} />
                 <Route path="/history" element={<StudentHistory />} />
+                <Route path="/compare" element={<ComparePage />} />
+                <Route path="/guides" element={<GuidesPage />} />
                 <Route path="/feedback" element={<FeedbackPage />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/contact" element={<ContactPage />} />

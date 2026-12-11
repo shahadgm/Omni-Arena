@@ -5,8 +5,12 @@ User-agent: *
 Allow: /
 Disallow: /admin/
 Disallow: /admin
+Disallow: /dashboard
 Disallow: /tournament/create
 Disallow: /tournament/edit/
+Disallow: /live-quiz/create
+Disallow: /live-quiz/*/host
+Disallow: /live-quiz/*/present
 Disallow: /history
 
 # Search Engine Indexers

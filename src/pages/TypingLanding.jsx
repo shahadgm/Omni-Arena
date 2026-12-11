@@ -368,6 +368,12 @@ const TypingLanding = () => {
           <Link to="/leaderboard/practice-english" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none' }}>
             <Trophy size={16} color="var(--gold)" /> Practice Standings
           </Link>
+          <Link to="/guides#typing-blind" className="btn-ui btn-ui-secondary" style={{ textDecoration: 'none' }}>
+            Blind Typing Exam Guide
+          </Link>
+          <Link to="/compare" className="btn-ui btn-ui-ghost" style={{ textDecoration: 'none', border: '1px solid var(--border)' }}>
+            Compare vs Monkeytype
+          </Link>
         </div>
       </div>
 
@@ -387,6 +393,7 @@ const TypingLanding = () => {
           },
           "featureList": [
             "Live speed typing sprints",
+            "Blind Typing Exams with printed passage secrecy and server alignment scoring",
             "Multilingual typing in English, Arabic, and Nastaliq Urdu",
             "Standardized Net WPM and accuracy metrics calculation",
             "Anti-cheat telemetry with tab-switch guard",
