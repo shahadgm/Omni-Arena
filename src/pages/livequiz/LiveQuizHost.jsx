@@ -952,6 +952,21 @@ const LiveQuizHost = () => {
                               <CheckCircle2 size={12} /> {ans.isCorrect ? `+${ans.pointsAwarded}` : 'Answered'}
                             </span>
                           )}
+                          {((Number(p.tabSwitchCount) || 0) > 0 || (Number(p.clipboardBlockedCount) || 0) > 0) && (
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                fontWeight: 800,
+                                padding: '0.12rem 0.45rem',
+                                borderRadius: '999px',
+                                background: 'var(--danger-bg)',
+                                color: 'var(--danger)'
+                              }}
+                              title="Proctoring flags during active live quiz questions"
+                            >
+                              {(Number(p.tabSwitchCount) || 0) > 0 ? `${p.tabSwitchCount} tab switch` : `${p.clipboardBlockedCount} copy block`}
+                            </span>
+                          )}
                         </div>
                       </div>
 

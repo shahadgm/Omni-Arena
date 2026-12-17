@@ -58,6 +58,7 @@ const LiveQuizCandidate = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submittedByQ, setSubmittedByQ] = useState({});
+  const [proctorWarning, setProctorWarning] = useState('');
 
   // Track Firebase auth uid
   useEffect(() => {
@@ -137,7 +138,47 @@ const LiveQuizCandidate = () => {
     setMatchAnswers([]);
     setBlankAnswers([]);
     setSubmitError('');
+    setProctorWarning('');
   }, [currentQIndex]);
+
+  // Live Quiz candidate proctoring during open questions (logs app/tab switches & blocks clipboard leakage)
+  const isCandidateQuestionProctored = Boolean(
+    sessionId &&
+    participant?.status === 'approved' &&
+    session?.status === 'question' &&
+    !(submittedByQ[currentQIndex] && !session?.allowMultipleSubmissions)
+  );
+
+  useEffect(() => {
+    if (!isCandidateQuestionProctored) return undefined;
+    const activeSid = session?.sessionId || sessionId;
+    let lastSwitchMs = 0;
+
+    const handleVisChange = () => {
+      if (document.hidden && Date.now() - lastSwitchMs > 2500) {
+        lastSwitchMs = Date.now();
+        setProctorWarning('Tab or app switch detected! Keep this quiz screen open while the question is live.');
+        liveQuizService.reportProctorEvent(activeSid, 'tab_switch').catch(() => {});
+      }
+    };
+
+    const blockClipboard = (e) => {
+      e.preventDefault();
+      setProctorWarning('Copy/paste is disabled during active Live Quiz questions.');
+      liveQuizService.reportProctorEvent(activeSid, 'clipboard_blocked').catch(() => {});
+    };
+
+    document.addEventListener('visibilitychange', handleVisChange);
+    document.addEventListener('copy', blockClipboard, true);
+    document.addEventListener('cut', blockClipboard, true);
+    document.addEventListener('paste', blockClipboard, true);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisChange);
+      document.removeEventListener('copy', blockClipboard, true);
+      document.removeEventListener('cut', blockClipboard, true);
+      document.removeEventListener('paste', blockClipboard, true);
+    };
+  }, [isCandidateQuestionProctored, session?.sessionId, sessionId]);
 
   const handleJoinSubmit = async (e) => {
     e.preventDefault();
@@ -672,6 +713,11 @@ const LiveQuizCandidate = () => {
           <div style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--primary-text)', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
             {curQ.section || 'Round'} • {curQ.points} {curQ.points === 1 ? 'pt' : 'pts'}
           </div>
+          {proctorWarning && (
+            <div role="alert" style={{ padding: '0.55rem 0.75rem', marginBottom: '0.75rem', borderRadius: '8px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', color: 'var(--warning)', fontSize: '0.8rem', fontWeight: 700 }}>
+              {proctorWarning}
+            </div>
+          )}
           {curQ.type === 'blank' && Array.isArray(curQ.parts) ? (
             <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.15rem', lineHeight: 1.65, margin: '0 0 1.1rem' }}>
               {curQ.parts.map((part, pIdx) => (

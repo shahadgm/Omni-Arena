@@ -1102,6 +1102,23 @@ const LeaderboardPage = () => {
                                         YOU
                                       </span>
                                     )}
+                                    {isManager && (entry.antiCheatVoided || (Number(entry.antiCheatFlags) || 0) > 0) && (
+                                      <span
+                                        style={{
+                                          fontSize: '0.65rem',
+                                          padding: '0.1rem 0.45rem',
+                                          borderRadius: '4px',
+                                          background: entry.antiCheatVoided ? 'rgba(239, 68, 68, 0.14)' : 'rgba(245, 158, 11, 0.15)',
+                                          color: entry.antiCheatVoided ? 'var(--danger)' : 'var(--gold)',
+                                          border: '1px solid currentColor',
+                                          fontWeight: '700',
+                                          flexShrink: 0
+                                        }}
+                                        title="Proctoring telemetry flags recorded during live tournament"
+                                      >
+                                        {entry.antiCheatVoided ? 'VOIDED' : `${entry.antiCheatFlags} FLAG${entry.antiCheatFlags === 1 ? '' : 'S'}`}
+                                      </span>
+                                    )}
                                     {canExpand && (
                                       <span style={{ color: 'var(--text-tertiary)', display: 'inline-flex', alignItems: 'center', marginLeft: '0.2rem' }}>
                                         {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}

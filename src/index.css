@@ -1949,3 +1949,18 @@ h1, h2, h3, h4, h5, h6 {
     display: none !important;
   }
 }
+
+/* Proctored Competition Mode: prevent drag-selection of questions/passages while keeping text inputs editable */
+.arena-proctored,
+.arena-proctored * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.arena-proctored input,
+.arena-proctored textarea,
+.arena-proctored [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}

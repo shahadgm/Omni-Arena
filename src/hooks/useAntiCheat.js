@@ -1,4 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
+import { dbService } from '../services/db';
+import { toast } from '../components/ui/Toast';
 
 // In-built themed alertdialog overlay for anti-cheat warnings
 const showThemedAntiCheatAlert = ({ title, message, isFinal, onAcknowledge }) => {
@@ -111,9 +113,25 @@ const showThemedAntiCheatAlert = ({ title, message, isFinal, onAcknowledge }) =>
   btn.focus();
 };
 
-export const useAntiCheat = (onViolation, isPractice) => {
+const dispatchServerTelemetry = (eventType, optionsRef) => {
+  try {
+    optionsRef?.current?.onEvent?.(eventType);
+  } catch (_e) {}
+
+  try {
+    const raw = sessionStorage.getItem('omni_active_attempt');
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed?.competitionId && parsed?.attemptId) {
+      dbService.logTournamentEvent(parsed.competitionId, parsed.attemptId, eventType).catch(() => {});
+    }
+  } catch (_e) {}
+};
+
+export const useAntiCheat = (onViolation, isPractice, options = {}) => {
   const [strikes, setStrikes] = useState(0);
   const callbackRef = useRef(onViolation);
+  const optionsRef = useRef(options);
   const hasAutoSubmittedRef = useRef(false);
 
   useEffect(() => {
@@ -121,35 +139,93 @@ export const useAntiCheat = (onViolation, isPractice) => {
   }, [onViolation]);
 
   useEffect(() => {
-    if (isPractice) return undefined;
+    optionsRef.current = options;
+  }, [options]);
+
+  useEffect(() => {
+    if (isPractice || optionsRef.current?.active === false) return undefined;
 
     let isProcessingViolation = false;
     let lastViolationTime = 0;
+    let lastClipboardToastMs = 0;
+
+    const notifyBlocked = (msg, eventType) => {
+      dispatchServerTelemetry(eventType, optionsRef);
+      const now = Date.now();
+      if (now - lastClipboardToastMs > 2500) {
+        lastClipboardToastMs = now;
+        toast.warning(msg);
+      }
+    };
 
     const handleBlur = () => {
       if (isProcessingViolation) return;
       if (Date.now() - lastViolationTime < 2500) return;
-      handleViolation('You clicked outside the tournament window.');
+      handleViolation('You clicked outside the tournament window.', 'tab_blur');
     };
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        handleViolation('You left the tab or minimized the window.');
+        handleViolation('You left the tab or minimized the window.', 'tab_hidden');
       }
     };
 
-    const handleViolation = (reason) => {
+    const handleCopy = (e) => {
+      e.preventDefault();
+      notifyBlocked('Copying is disabled during live tournaments.', 'copy_blocked');
+    };
+
+    const handleCut = (e) => {
+      e.preventDefault();
+      notifyBlocked('Cutting text is disabled during live tournaments.', 'cut_blocked');
+    };
+
+    const handlePaste = (e) => {
+      e.preventDefault();
+      notifyBlocked('Pasting is disabled during live tournaments.', 'paste_blocked');
+    };
+
+    const handleDrop = (e) => {
+      if (e.dataTransfer && e.dataTransfer.types && e.dataTransfer.types.includes('text/plain')) {
+        e.preventDefault();
+        notifyBlocked('Dropping external text is disabled during live tournaments.', 'paste_blocked');
+      }
+    };
+
+    const handleContextMenu = (e) => {
+      e.preventDefault();
+      notifyBlocked('Right-click context menu is disabled during live tournaments.', 'contextmenu_blocked');
+    };
+
+    const handleKeyDown = (e) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = String(e.key || '').toLowerCase();
+      const isDevTools =
+        e.key === 'F12' ||
+        (mod && e.shiftKey && ['i', 'j', 'c'].includes(key));
+      const isBlockedShortcut =
+        mod && !e.shiftKey && ['c', 'v', 'x', 'u', 'p', 's'].includes(key);
+
+      if (isDevTools || isBlockedShortcut) {
+        e.preventDefault();
+        notifyBlocked('That keyboard shortcut is restricted during live tournaments.', 'shortcut_blocked');
+      }
+    };
+
+    const handleViolation = (reason, eventType = 'tab_blur') => {
       const now = Date.now();
       if (isProcessingViolation || now - lastViolationTime < 2500) return;
 
       isProcessingViolation = true;
       lastViolationTime = now;
+      dispatchServerTelemetry(eventType, optionsRef);
 
       setStrikes(prev => {
         const newStrikes = prev + 1;
         window.removeEventListener('blur', handleBlur);
 
         if (newStrikes >= 3) {
+          dispatchServerTelemetry('auto_submitted_anticheat', optionsRef);
           // Immediately trigger auto-submit so closing/modifying the modal cannot dodge Strike 3
           if (!hasAutoSubmittedRef.current) {
             hasAutoSubmittedRef.current = true;
@@ -183,12 +259,24 @@ export const useAntiCheat = (onViolation, isPractice) => {
     const isMobile = typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('copy', handleCopy, true);
+    document.addEventListener('cut', handleCut, true);
+    document.addEventListener('paste', handlePaste, true);
+    document.addEventListener('drop', handleDrop, true);
+    document.addEventListener('contextmenu', handleContextMenu, true);
+    document.addEventListener('keydown', handleKeyDown, true);
     if (!isMobile) {
       window.addEventListener('blur', handleBlur);
     }
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('copy', handleCopy, true);
+      document.removeEventListener('cut', handleCut, true);
+      document.removeEventListener('paste', handlePaste, true);
+      document.removeEventListener('drop', handleDrop, true);
+      document.removeEventListener('contextmenu', handleContextMenu, true);
+      document.removeEventListener('keydown', handleKeyDown, true);
       if (!isMobile) {
         window.removeEventListener('blur', handleBlur);
       }

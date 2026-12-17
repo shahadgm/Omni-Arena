@@ -308,6 +308,10 @@ export const dbService = {
     return callFn('logBlindTypingEvent', { competitionId, attemptId, eventType });
   },
 
+  async logTournamentEvent(competitionId, attemptId, eventType) {
+    return callFn('logTournamentEvent', { competitionId, attemptId, eventType });
+  },
+
   async adminGetBlindTypingResults(competitionId) {
     return callFn('adminGetBlindTypingResults', { competitionId });
   },

@@ -71,6 +71,10 @@ export const liveQuizService = {
     return callFn('submitLiveQuizAnswer', { sessionId, questionIndex, answer });
   },
 
+  async reportProctorEvent(sessionId, eventType) {
+    return callFn('reportLiveQuizProctorEvent', { sessionId, eventType });
+  },
+
   subscribeSession(sessionId, onUpdate, onError) {
     if (!sessionId) return () => {};
     return onSnapshot(

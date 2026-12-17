@@ -598,6 +598,8 @@ export function buildPublicLeaderboardProjection(competitionId, resultData) {
     sectionDetails: Array.isArray(resultData.sectionDetails) ? resultData.sectionDetails : null,
     won: typeof resultData.won === 'boolean' ? resultData.won : null,
     abandoned: Boolean(resultData.abandoned),
+    antiCheatFlags: Number(resultData.antiCheatFlags) || 0,
+    antiCheatVoided: Boolean(resultData.antiCheatVoided),
     date: resultData.date
   };
 }

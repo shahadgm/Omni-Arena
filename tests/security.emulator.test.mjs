@@ -1764,7 +1764,37 @@ async function runTests() {
     });
     assert.equal(fbResolved.status, 'resolved');
 
-    console.log('[PASS] 14. Room code uniqueness/strength, server map grading, Crownlock resign save, and feedback resolution verified.');
+    // Anti-cheat tournament telemetry logging & summary on submit
+    const antiCheatTourney = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+      tournament: {
+        name: 'Proctored Telemetry Check',
+        gameType: 'quiz',
+        quizQuestions: [
+          { type: 'tf', question: 'Water boils at 100C at 1 atm.', correctAnswerBool: true, timeLimitSec: 30, points: 1 }
+        ],
+        startTime: new Date(Date.now() - 60000).toISOString(),
+        endTime: new Date(Date.now() + 3600000).toISOString()
+      }
+    });
+    const acAttempt = await callRpc(rpcUrl, studentClient, 'startTournamentAttempt', { competitionId: antiCheatTourney.id });
+    await callRpc(rpcUrl, studentClient, 'logTournamentEvent', {
+      competitionId: antiCheatTourney.id,
+      attemptId: acAttempt.attemptId,
+      eventType: 'tab_blur'
+    });
+    await callRpc(rpcUrl, studentClient, 'logTournamentEvent', {
+      competitionId: antiCheatTourney.id,
+      attemptId: acAttempt.attemptId,
+      eventType: 'paste_blocked'
+    });
+    const acResult = await callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
+      competitionId: antiCheatTourney.id,
+      submission: { answers: [true] }
+    });
+    assert.equal(acResult.antiCheat.strikes, 1);
+    assert.equal(acResult.antiCheat.violationCount, 2);
+
+    console.log('[PASS] 14. Room code uniqueness/strength, server map grading, Crownlock resign save, feedback resolution, and anti-cheat telemetry verified.');
 
     await signOut(anonClient.auth).catch(() => {});
     console.log('\nALL EMULATOR SECURITY TESTS PASSED (14/14 SUITES).');

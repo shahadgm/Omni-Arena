@@ -444,7 +444,9 @@ export function createLiveQuizHandlers({
           lastDelta: 0,
           lastSubmittedQ: -1,
           joinedAtMs: nowMs,
-          lastSeenAtMs: nowMs
+          lastSeenAtMs: nowMs,
+          tabSwitchCount: 0,
+          clipboardBlockedCount: 0
         };
 
         const nextParts = [...allParts, participantDoc];
@@ -1002,6 +1004,51 @@ export function createLiveQuizHandlers({
       });
 
       return res;
+    },
+
+    async reportLiveQuizProctorEvent({ auth, data }) {
+      const { db } = getOrInitAdmin();
+      if (!auth) throw new ApiError('unauthenticated', 'Authentication required.', 401);
+
+      const sessionId = String(data?.sessionId || '').trim();
+      const eventType = String(data?.eventType || '').trim();
+      const allowedEvents = new Set(['tab_switch', 'clipboard_blocked']);
+      if (!sessionId || !allowedEvents.has(eventType)) {
+        throw new ApiError('invalid-argument', 'Valid sessionId and eventType are required.', 400);
+      }
+
+      await enforceRateLimits(
+        db,
+        [{ bucket: 'lq_proctor_uid', key: `${sessionId}_${auth.uid}`, max: 30, windowMs: 5 * 60 * 1000 }],
+        ApiError
+      );
+
+      const sessionRef = db.collection('liveQuizSessions').doc(sessionId);
+      const partRef = sessionRef.collection('participants').doc(auth.uid);
+
+      await db.runTransaction(async (tx) => {
+        const [sSnap, pSnap] = await Promise.all([tx.get(sessionRef), tx.get(partRef)]);
+        if (!sSnap.exists || !pSnap.exists) return;
+        const session = sSnap.data();
+        const participant = pSnap.data();
+        if (session.status !== 'question' || participant.status !== 'approved') return;
+
+        const nowMs = Date.now();
+        const nextTabCount = eventType === 'tab_switch'
+          ? (Number(participant.tabSwitchCount) || 0) + 1
+          : (Number(participant.tabSwitchCount) || 0);
+        const nextClipCount = eventType === 'clipboard_blocked'
+          ? (Number(participant.clipboardBlockedCount) || 0) + 1
+          : (Number(participant.clipboardBlockedCount) || 0);
+
+        tx.update(partRef, {
+          tabSwitchCount: nextTabCount,
+          clipboardBlockedCount: nextClipCount,
+          lastProctorEvent: { type: eventType, atMs: nowMs }
+        });
+      });
+
+      return { ok: true };
     }
   };
 }

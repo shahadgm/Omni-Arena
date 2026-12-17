@@ -2002,6 +2002,33 @@ export const handlers = {
       }
 
       const serverElapsedSec = Math.max(1, Math.floor((now - (Number(attempt.startedAtMs) || now)) / 1000));
+      const violationEventTypes = new Set([
+        'paste_blocked',
+        'copy_blocked',
+        'cut_blocked',
+        'contextmenu_blocked',
+        'shortcut_blocked',
+        'tab_blur',
+        'tab_hidden',
+        'fullscreen_exit',
+        'auto_submitted_anticheat'
+      ]);
+      const attemptEvents = Array.isArray(attempt.events) ? attempt.events : [];
+      const recordedViolations = attemptEvents.filter((ev) => ev && violationEventTypes.has(ev.type));
+      const strikeCount = recordedViolations.filter((ev) =>
+        ['tab_blur', 'tab_hidden', 'fullscreen_exit'].includes(ev.type)
+      ).length;
+      const antiCheatVoided = Boolean(
+        submission.abandoned === true ||
+        submission.antiCheatVoided === true ||
+        attemptEvents.some((ev) => ev && ev.type === 'auto_submitted_anticheat')
+      );
+      const antiCheatSummary = {
+        violationCount: recordedViolations.length,
+        strikes: strikeCount,
+        voidedByAntiCheat: antiCheatVoided,
+        eventTypes: [...new Set(recordedViolations.map((ev) => ev.type))].slice(0, 10)
+      };
 
       let validatedMetrics;
 
@@ -2048,6 +2075,9 @@ export const handlers = {
         competitionId,
         gameType: gType,
         ...validatedMetrics,
+        antiCheat: antiCheatSummary,
+        antiCheatFlags: antiCheatSummary.violationCount,
+        antiCheatVoided: antiCheatSummary.voidedByAntiCheat,
         date: nowIso
       };
 
@@ -2106,20 +2136,34 @@ export const handlers = {
   },
 
   async logBlindTypingEvent({ auth, data }) {
+    return handlers.logTournamentEvent({ auth, data });
+  },
+
+  async logTournamentEvent({ auth, data }) {
     const { db } = getOrInitAdmin();
     if (!auth) throw new ApiError('unauthenticated', 'Authentication required.', 401);
 
     const competitionId = String(data?.competitionId || '').trim();
     const attemptId = String(data?.attemptId || '').trim();
     const eventType = String(data?.eventType || '').trim();
-    const allowed = new Set(['paste_blocked', 'contextmenu_blocked', 'tab_blur', 'fullscreen_exit']);
+    const allowed = new Set([
+      'paste_blocked',
+      'copy_blocked',
+      'cut_blocked',
+      'contextmenu_blocked',
+      'shortcut_blocked',
+      'tab_blur',
+      'tab_hidden',
+      'fullscreen_exit',
+      'auto_submitted_anticheat'
+    ]);
     if (!competitionId || !attemptId || !allowed.has(eventType)) {
       throw new ApiError('invalid-argument', 'Valid competitionId, attemptId, and eventType are required.', 400);
     }
 
     await enforceRateLimits(
       db,
-      [{ bucket: 'blind_event_uid', key: auth.uid, max: 30, windowMs: 5 * 60 * 1000 }],
+      [{ bucket: 'tourney_event_uid', key: auth.uid, max: 50, windowMs: 5 * 60 * 1000 }],
       ApiError
     );
 
@@ -2131,7 +2175,7 @@ export const handlers = {
       if (attempt.uid !== auth.uid || attempt.status !== 'started') return;
       if (attempt.attemptId && attempt.attemptId !== attemptId) return;
       const prev = Array.isArray(attempt.events) ? attempt.events : [];
-      if (prev.length >= 25) return;
+      if (prev.length >= 35) return;
       tx.update(attemptRef, {
         events: [...prev, { type: eventType, atMs: Date.now() }]
       });
