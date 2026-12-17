@@ -281,7 +281,7 @@ const CompetitionArena = ({ attemptInfo = null }) => {
       setNowTick(now);
       if (totalTimeSecs && totalTimeSecs > 0) {
         const remaining = Math.max(0, totalTimeSecs - Math.floor((now - startTime) / 1000));
-        setTimeLeft(remaining);
+        setTimeLeft((prev) => (prev === null ? remaining : Math.min(prev, remaining)));
         if (remaining === 0) {
           clearInterval(interval);
           handleFinish(inputsRef.current);

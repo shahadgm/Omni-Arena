@@ -1660,8 +1660,114 @@ async function runTests() {
 
     console.log('[PASS] 13. Multi-format quiz types (TF, Match, Blank, Multi-Text) & Spark quiz image security verified.');
 
+    // ---------------------------------------------------------
+    // 14. ROOM CODE SECURITY, MAP SERVER GRADING, & RESIGN/FEEDBACK REGRESSIONS
+    // ---------------------------------------------------------
+    for (const badCode of ['631', 'SAMAD', '123456', 'EEEEEE']) {
+      await assert.rejects(
+        callRpc(rpcUrl, studentClient, 'hostCreateTournament', {
+          tournament: {
+            name: `Bad Code ${badCode}`,
+            gameType: 'typing',
+            isPrivate: true,
+            accessCode: badCode,
+            startTime: new Date(Date.now() - 60000).toISOString(),
+            endTime: new Date(Date.now() + 3600000).toISOString()
+          }
+        }),
+        (err) => err?.statusCode === 400,
+        `Weak or short room code "${badCode}" must be rejected (400)`
+      );
+    }
+
+    const firstUnique = await callRpc(rpcUrl, studentClient, 'hostCreateTournament', {
+      tournament: {
+        name: 'First Unique Room',
+        gameType: 'typing',
+        isPrivate: true,
+        accessCode: 'UNIQ77',
+        startTime: new Date(Date.now() - 60000).toISOString(),
+        endTime: new Date(Date.now() + 3600000).toISOString()
+      }
+    });
+    assert.ok(firstUnique.id);
+    await assert.rejects(
+      callRpc(rpcUrl, studentClient, 'hostCreateTournament', {
+        tournament: {
+          name: 'Second Duplicate Room',
+          gameType: 'crossword',
+          isPrivate: true,
+          accessCode: 'UNIQ77',
+          startTime: new Date(Date.now() - 60000).toISOString(),
+          endTime: new Date(Date.now() + 3600000).toISOString()
+        }
+      }),
+      (err) => err?.statusCode === 409,
+      'Duplicate room code "UNIQ77" must be rejected (409)'
+    );
+
+    // Authoritative Map verification rejects forged ok:true without matching coords
+    const mapAuditTourney = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+      tournament: {
+        name: 'Audit Map Integrity Cup',
+        gameType: 'map',
+        category: 'india-states',
+        questionType: 'find-on-map',
+        mapLocations: [{ prompt: 'Spot India', lat: 20.5937, lng: 78.9629, radiusKm: 500 }],
+        startTime: new Date(Date.now() - 60000).toISOString(),
+        endTime: new Date(Date.now() + 3600000).toISOString()
+      }
+    });
+    await callRpc(rpcUrl, studentClient, 'startTournamentAttempt', { competitionId: mapAuditTourney.id });
+    const forgedMapRes = await callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
+      competitionId: mapAuditTourney.id,
+      submission: {
+        mapDetails: [{ name: 'Spot India', ok: true, clickedCoords: { lat: 51.5, lng: -0.1 } }]
+      }
+    });
+    assert.equal(forgedMapRes.score, 0, 'Far-away coordinates must score 0 even when client sends ok=true');
+
+    // Crownlock resign in tournament finishes bot-only match cleanly and records 0-pt loss
+    const crownTourney = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+      tournament: {
+        name: 'Crownlock Resign Audit',
+        gameType: 'crownlock',
+        turnTimeSec: 90,
+        startTime: new Date(Date.now() - 60000).toISOString(),
+        endTime: new Date(Date.now() + 3600000).toISOString()
+      }
+    });
+    const crownMatch = await callRpc(rpcUrl, studentClient, 'createStrategyMatch', {
+      gameType: 'crownlock',
+      mode: 'tournament',
+      fillWithBots: true,
+      tournamentId: crownTourney.id
+    });
+    await callRpc(rpcUrl, studentClient, 'startTournamentAttempt', { competitionId: crownTourney.id });
+    const afterCrownResign = await callRpc(rpcUrl, studentClient, 'resignStrategyMatch', { matchId: crownMatch.matchId });
+    assert.equal(afterCrownResign.status, 'finished', 'Bot-only Crownlock match settles as finished on solo human resign');
+    const crownSaved = await callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
+      competitionId: crownTourney.id,
+      submission: { matchId: crownMatch.matchId }
+    });
+    assert.equal(crownSaved.score, 0, 'Resigned Crownlock tournament match scores 0 pts');
+    assert.equal(crownSaved.won, false, 'Resigned match marked won=false');
+
+    // Admin feedback status transition RPC check
+    const fbCreated = await callRpc(rpcUrl, guestClient, 'submitFeedback', {
+      type: 'bug',
+      message: 'Audit regression bug ticket'
+    });
+    const fbResolved = await callRpc(rpcUrl, adminClient, 'adminUpdateFeedbackStatus', {
+      feedbackId: fbCreated.id,
+      status: 'resolved'
+    });
+    assert.equal(fbResolved.status, 'resolved');
+
+    console.log('[PASS] 14. Room code uniqueness/strength, server map grading, Crownlock resign save, and feedback resolution verified.');
+
     await signOut(anonClient.auth).catch(() => {});
-    console.log('\nALL EMULATOR SECURITY TESTS PASSED (13/13 SUITES).');
+    console.log('\nALL EMULATOR SECURITY TESTS PASSED (14/14 SUITES).');
   } finally {
     rpcServer.close();
     await Promise.all([

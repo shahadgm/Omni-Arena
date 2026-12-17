@@ -368,6 +368,20 @@ const AdminDashboard = () => {
     }
   };
 
+  const handleUpdateFeedbackStatus = async (feedbackId, nextStatus) => {
+    try {
+      await dbService.updateFeedbackStatus(feedbackId, nextStatus);
+      setFeedbackList((prev) =>
+        prev.map((item) =>
+          item.id === feedbackId ? { ...item, status: nextStatus } : item
+        )
+      );
+      toast.success(`Feedback ticket marked as ${nextStatus}.`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not update feedback status.');
+    }
+  };
+
   const toggleRevealCode = (id) => {
     setRevealedCodes(prev => ({ ...prev, [id]: !prev[id] }));
   };
@@ -601,7 +615,7 @@ const AdminDashboard = () => {
   const liveCount = tournaments.filter(t => new Date(t.startTime) <= now && new Date(t.endTime) >= now).length;
   const activeUsersCount = userList.filter(u => u.status === 'active' || !u.status || (u.status === 'suspended' && u.suspendedUntil && new Date(u.suspendedUntil) <= now)).length;
   const restrictedUsersCount = userList.filter(u => u.status === 'banned' || (u.status === 'suspended' && u.suspendedUntil && new Date(u.suspendedUntil) > now)).length;
-  const bugCount = feedbackList.filter(f => f.type === 'bug').length;
+  const bugCount = feedbackList.filter(f => f.type === 'bug' && !['resolved', 'closed'].includes(f.status)).length;
 
   // Tournament Counts by Discipline
   const typingCount = tournaments.filter(t => (t.gameType || 'typing') === 'typing').length;
@@ -1791,7 +1805,7 @@ const AdminDashboard = () => {
                                 color: isAdminUser ? 'var(--primary-text)' : 'var(--text-secondary)',
                                 border: '1px solid var(--border)'
                               }}>
-                                {isAdminUser ? 'ADMIN' : 'ORGANIZER'}
+                                {isAdminUser ? 'ADMIN' : (u.role === 'organizer' ? 'ORGANIZER' : 'MEMBER')}
                               </span>
                             </div>
 
@@ -2277,6 +2291,26 @@ const AdminDashboard = () => {
                             {fb.category}
                           </span>
                         )}
+                        <span style={{
+                          fontSize: '0.72rem',
+                          fontWeight: '700',
+                          textTransform: 'uppercase',
+                          padding: '0.2rem 0.55rem',
+                          borderRadius: '6px',
+                          background: fb.status === 'resolved'
+                            ? 'rgba(16, 185, 129, 0.14)'
+                            : fb.status === 'closed'
+                              ? 'var(--surface-2)'
+                              : 'rgba(245, 158, 11, 0.14)',
+                          color: fb.status === 'resolved'
+                            ? 'var(--success)'
+                            : fb.status === 'closed'
+                              ? 'var(--text-tertiary)'
+                              : 'var(--gold)',
+                          border: '1px solid var(--border)'
+                        }}>
+                          {fb.status || 'new'}
+                        </span>
 
                         {fb.type === 'review' && fb.rating && (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
@@ -2317,11 +2351,46 @@ const AdminDashboard = () => {
                           <span style={{ opacity: 0.7, marginLeft: '0.35rem' }}>({fb.submittedBy})</span>
                         )}
                       </div>
-                      {fb.deviceInfo && (
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', maxWidth: '350px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={fb.deviceInfo}>
-                          {fb.deviceInfo}
-                        </div>
-                      )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        {fb.deviceInfo && (
+                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={fb.deviceInfo}>
+                            {fb.deviceInfo}
+                          </div>
+                        )}
+                        {fb.status !== 'resolved' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => handleUpdateFeedbackStatus(fb.id, 'resolved')}
+                            style={{ padding: '0.25rem 0.6rem', fontSize: '0.74rem' }}
+                          >
+                            Resolve
+                          </Button>
+                        )}
+                        {fb.status !== 'closed' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleUpdateFeedbackStatus(fb.id, 'closed')}
+                            style={{ padding: '0.25rem 0.6rem', fontSize: '0.74rem' }}
+                          >
+                            Close
+                          </Button>
+                        )}
+                        {(fb.status === 'resolved' || fb.status === 'closed') && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleUpdateFeedbackStatus(fb.id, 'new')}
+                            style={{ padding: '0.25rem 0.6rem', fontSize: '0.74rem' }}
+                          >
+                            Reopen
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </Card>
                 ))}
@@ -2352,7 +2421,7 @@ const AdminDashboard = () => {
               Permanent Practice Leaderboards
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>
-              Inspect global scores and leaderboards for unseeded training arenas across all 5 disciplines.
+              Inspect global scores and leaderboards for unseeded training arenas across all 6 disciplines.
             </p>
           </div>
 

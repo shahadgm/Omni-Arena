@@ -177,9 +177,10 @@ export function resignPathlockPlayer(state, playerIndex, nowMs = Date.now()) {
     throw new Error('Invalid player seat.');
   }
 
-  const nextPlayers = state.players.map((p, idx) =>
+  const timedPlayers = deductActiveTimer(state.players, state.currentTurn, state.turnStartedAtMs, nowMs);
+  const nextPlayers = timedPlayers.map((p, idx) =>
     idx === playerIndex
-      ? { ...p, eliminated: true, eliminateReason: 'resigned', pos: null }
+      ? { ...p, eliminated: true, eliminateReason: 'resigned' }
       : { ...p, pos: p.pos ? { ...p.pos } : null }
   );
 

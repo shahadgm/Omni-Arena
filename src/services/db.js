@@ -537,6 +537,10 @@ export const dbService = {
     return res.feedback || [];
   },
 
+  async updateFeedbackStatus(feedbackId, status) {
+    return callFn('adminUpdateFeedbackStatus', { feedbackId, status });
+  },
+
   async getRecentReviews(maxItems = 3) {
     try {
       const res = await callFn('getPublicReviews', { limitCount: maxItems });

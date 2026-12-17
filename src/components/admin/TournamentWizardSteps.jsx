@@ -345,7 +345,7 @@ export const TournamentReviewStep = ({
             </div>
           </div>
           <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-            Window: <strong>{windowDuration || '—'}</strong> • Attempt Limit: <strong>{parseInt(timeLimit, 10) > 0 ? `${timeLimit} min` : 'Unlimited'}</strong> • {tzLabel}
+            Window: <strong>{windowDuration || '—'}</strong> • Time per attempt: <strong>{parseInt(timeLimit, 10) > 0 ? `${timeLimit} min` : 'Unlimited'}</strong> • {tzLabel}
           </div>
         </div>
 

@@ -42,8 +42,27 @@ function buildEngineStateFromMatch(match) {
   };
 }
 
-function mergeEngineStateIntoDoc(match, nextState, seats, participantUids, nowMs) {
-  const moveCount = (match.moveCount || 0) + (nextState.lastAction && ['move', 'barricade'].includes(nextState.lastAction.type) ? 1 : 0);
+function formatStrategyNotation(action, boardSize) {
+  if (!action || typeof action !== 'object') return '';
+  if (action.type === 'move') {
+    const file = String.fromCharCode(97 + (action.c || 0));
+    const rank = boardSize - (action.r || 0);
+    return `${file}${rank}`;
+  }
+  if (action.type === 'barricade') {
+    const file = String.fromCharCode(97 + (action.col || 0));
+    const rank = boardSize - 1 - (action.row || 0);
+    return `${file}${rank}${String(action.dir || 'H').toLowerCase()}`;
+  }
+  return '';
+}
+
+function mergeEngineStateIntoDoc(match, nextState, seats, participantUids, nowMs, newMoves = []) {
+  const prevHistory = Array.isArray(match.moveHistory) ? match.moveHistory : [];
+  const moveHistory = newMoves.length > 0 ? [...prevHistory, ...newMoves] : prevHistory;
+  const moveCount = newMoves.length > 0
+    ? (match.moveCount || 0) + newMoves.length
+    : ((match.moveCount || 0) + (nextState.lastAction && ['move', 'barricade'].includes(nextState.lastAction.type) ? 1 : 0));
   return {
     ...match,
     seats,
@@ -57,6 +76,7 @@ function mergeEngineStateIntoDoc(match, nextState, seats, participantUids, nowMs
     players: nextState.players,
     turnStartedAtMs: nextState.turnStartedAtMs,
     lastAction: nextState.lastAction || null,
+    moveHistory,
     moveCount,
     updatedAtMs: nowMs
   };
@@ -64,6 +84,7 @@ function mergeEngineStateIntoDoc(match, nextState, seats, participantUids, nowMs
 
 function advanceBotTurnsIfNeeded(gameType, state, seats, difficulty, nowMs) {
   let cur = state;
+  const botMoves = [];
   const maxIterations = Math.max(1, seats.length);
   for (let i = 0; i < maxIterations; i++) {
     if (cur.status !== 'active') break;
@@ -73,11 +94,41 @@ function advanceBotTurnsIfNeeded(gameType, state, seats, difficulty, nowMs) {
     const botAction = chooseStrategyBotAction(cur, cur.currentTurn, difficulty || 'medium');
     if (!botAction) break;
     const stepTime = nowMs + i + 1;
+    const actorIdx = cur.currentTurn;
     cur = gameType === 'pathlock'
-      ? applyPathlockAction(cur, cur.currentTurn, botAction, stepTime)
-      : applyCrownlockAction(cur, cur.currentTurn, botAction, stepTime);
+      ? applyPathlockAction(cur, actorIdx, botAction, stepTime)
+      : applyCrownlockAction(cur, actorIdx, botAction, stepTime);
+    const notation = formatStrategyNotation(botAction, cur.boardSize || (gameType === 'crownlock' ? 11 : 9));
+    if (notation) {
+      botMoves.push({
+        color: activeSeat.color || cur.players?.[actorIdx]?.color,
+        notation
+      });
+    }
   }
-  return cur;
+  return { state: cur, moves: botMoves };
+}
+
+function finalizeBotOnlyCrownlock(state, seats, nowMs) {
+  if (!state || state.status !== 'active' || state.variant !== 'crownlock') return state;
+  const activeHumans = seats.some((s) => !s.isBot && !state.players?.[s.index]?.eliminated);
+  if (activeHumans) return state;
+
+  // All human players were eliminated/resigned; settle match immediately so tournament results can be recorded
+  const activePlayers = (state.players || []).filter((p) => !p.eliminated && p.pos);
+  activePlayers.sort((a, b) => {
+    const dA = Math.abs((a.pos?.r ?? 0) - 5) + Math.abs((a.pos?.c ?? 0) - 5);
+    const dB = Math.abs((b.pos?.r ?? 0) - 5) + Math.abs((b.pos?.c ?? 0) - 5);
+    return dA - dB;
+  });
+  const winnerIdx = activePlayers[0]?.index ?? null;
+  return {
+    ...state,
+    status: 'finished',
+    winnerIndex: winnerIdx,
+    winReason: state.winReason || 'opponents_eliminated',
+    turnStartedAtMs: nowMs
+  };
 }
 
 export function createStrategyHandlers({ getOrInitAdmin, ApiError, assertActiveAccount, sanitizeDisplayName, clamp }) {
@@ -401,15 +452,26 @@ export function createStrategyHandlers({ getOrInitAdmin, ApiError, assertActiveA
           throw new ApiError('invalid-argument', ruleErr.message || 'Illegal move.', 400);
         }
 
-        nextState = advanceBotTurnsIfNeeded(
+        const appendedMoves = [];
+        const humanNotation = formatStrategyNotation(action, match.boardSize || (match.gameType === 'crownlock' ? 11 : 9));
+        if (humanNotation) {
+          appendedMoves.push({
+            color: seats[callerIdx]?.color || nextState.players?.[callerIdx]?.color,
+            notation: humanNotation
+          });
+        }
+
+        const botStep = advanceBotTurnsIfNeeded(
           match.gameType,
           nextState,
           seats,
           match.botDifficulty || 'medium',
           nowMs
         );
+        nextState = botStep.state;
+        appendedMoves.push(...botStep.moves);
 
-        const nextDoc = mergeEngineStateIntoDoc(match, nextState, seats, match.participantUids || [], nowMs);
+        const nextDoc = mergeEngineStateIntoDoc(match, nextState, seats, match.participantUids || [], nowMs, appendedMoves);
         tx.set(docRef, nextDoc);
         return nextDoc;
       });
@@ -443,17 +505,25 @@ export function createStrategyHandlers({ getOrInitAdmin, ApiError, assertActiveA
           ? resignPathlockPlayer(curState, callerIdx, nowMs)
           : eliminateCrownlockPlayer(curState, callerIdx, 'resigned', nowMs);
 
+        const appendedMoves = [];
         if (nextState.status === 'active') {
-          nextState = advanceBotTurnsIfNeeded(
-            match.gameType,
-            nextState,
-            seats,
-            match.botDifficulty || 'medium',
-            nowMs
-          );
+          if (match.gameType === 'crownlock') {
+            nextState = finalizeBotOnlyCrownlock(nextState, seats, nowMs);
+          }
+          if (nextState.status === 'active') {
+            const botStep = advanceBotTurnsIfNeeded(
+              match.gameType,
+              nextState,
+              seats,
+              match.botDifficulty || 'medium',
+              nowMs
+            );
+            nextState = botStep.state;
+            appendedMoves.push(...botStep.moves);
+          }
         }
 
-        const nextDoc = mergeEngineStateIntoDoc(match, nextState, seats, match.participantUids || [], nowMs);
+        const nextDoc = mergeEngineStateIntoDoc(match, nextState, seats, match.participantUids || [], nowMs, appendedMoves);
         tx.set(docRef, nextDoc);
         return nextDoc;
       });
@@ -506,17 +576,25 @@ export function createStrategyHandlers({ getOrInitAdmin, ApiError, assertActiveA
           ? applyPathlockTimeout(curState, nowMs, reason)
           : eliminateCrownlockPlayer(curState, turnIdx, reason, nowMs);
 
+        const appendedMoves = [];
         if (nextState.status === 'active') {
-          nextState = advanceBotTurnsIfNeeded(
-            match.gameType,
-            nextState,
-            seats,
-            match.botDifficulty || 'medium',
-            nowMs
-          );
+          if (match.gameType === 'crownlock') {
+            nextState = finalizeBotOnlyCrownlock(nextState, seats, nowMs);
+          }
+          if (nextState.status === 'active') {
+            const botStep = advanceBotTurnsIfNeeded(
+              match.gameType,
+              nextState,
+              seats,
+              match.botDifficulty || 'medium',
+              nowMs
+            );
+            nextState = botStep.state;
+            appendedMoves.push(...botStep.moves);
+          }
         }
 
-        const nextDoc = mergeEngineStateIntoDoc(match, nextState, seats, match.participantUids || [], nowMs);
+        const nextDoc = mergeEngineStateIntoDoc(match, nextState, seats, match.participantUids || [], nowMs, appendedMoves);
         tx.set(docRef, nextDoc);
         return nextDoc;
       });

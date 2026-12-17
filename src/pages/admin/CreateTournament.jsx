@@ -45,6 +45,86 @@ const toLocalInputValue = (dateObj) => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 
+const WEAK_CODES_CLIENT = new Set([
+  '123456', '654321', '012345', 'ABCDEF', 'QWERTY', 'ASDFGH', 'ZXCVBN',
+  '123123', 'ABCABC', 'OMNI00', 'ADMIN1', 'TEST12', 'TEST01', 'AAAAAA',
+  '000000', '111111', '222222', '333333', '444444', '555555', '666666',
+  '777777', '888888', '999999'
+]);
+
+function buildOrderedCrosswordLayout(clg, entries) {
+  const layout = clg.generateLayout(entries);
+  if (!layout || !Array.isArray(layout.table) || layout.table.length === 0) {
+    return {
+      error: 'Could not generate a crossword from these words. Try adding words with more common crossing letters.',
+      layout: null
+    };
+  }
+  const resultList = Array.isArray(layout.result) ? layout.result : [];
+  const unplaced = resultList.filter(
+    (r) => !r || r.orientation === 'none' || !Number.isInteger(r.startx) || !Number.isInteger(r.starty) || r.startx < 1 || r.starty < 1
+  );
+  if (unplaced.length > 0) {
+    const names = unplaced.map((u) => `"${u.answer || 'word'}"`).join(', ');
+    return {
+      error: `The word ${names} could not intersect with the other words on the crossword grid. Adjust or replace it so every clue fits.`,
+      layout: null
+    };
+  }
+
+  // Assign deterministic clue numbers strictly in grid reading order (top-to-bottom, left-to-right)
+  const sortedPlaced = [...resultList].sort((a, b) => (a.starty - b.starty) || (a.startx - b.startx));
+  const cellPosMap = new Map();
+  let nextNum = 1;
+  const renumberedResult = sortedPlaced.map((item) => {
+    const cellKey = `${item.starty},${item.startx}`;
+    let pos = cellPosMap.get(cellKey);
+    if (!pos) {
+      pos = nextNum++;
+      cellPosMap.set(cellKey, pos);
+    }
+    return { ...item, position: pos };
+  });
+
+  return {
+    error: null,
+    layout: {
+      ...layout,
+      result: renumberedResult
+    }
+  };
+}
+
+function validateMapLocationsConfig(locs, mapCategory) {
+  if (!Array.isArray(locs) || locs.length === 0) {
+    return 'At least one map location is required.';
+  }
+  const isIndiaCategory = String(mapCategory || '').startsWith('india-');
+  for (let i = 0; i < locs.length; i++) {
+    const l = locs[i];
+    const prompt = (l?.prompt || l?.name || '').trim();
+    if (!prompt) {
+      return `Location #${i + 1} must have a target prompt/name.`;
+    }
+    const lat = Number(l?.lat);
+    const lng = Number(l?.lng);
+    const radiusKm = Number(l?.radiusKm);
+    if (l?.lat === '' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
+      return `Location "${prompt}" has invalid latitude (${l?.lat}). Must be between -90 and 90.`;
+    }
+    if (l?.lng === '' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      return `Location "${prompt}" has invalid longitude (${l?.lng}). Must be between -180 and 180.`;
+    }
+    if (!Number.isFinite(radiusKm) || radiusKm <= 0) {
+      return `Location "${prompt}" must have a positive radius (km).`;
+    }
+    if (isIndiaCategory && (lat < 5 || lat > 38 || lng < 67 || lng > 98)) {
+      return `Location "${prompt}" (${lat.toFixed(2)}, ${lng.toFixed(2)}) falls outside India's map bounds. Switch category to World Countries or fix coordinates.`;
+    }
+  }
+  return null;
+}
+
 const CreateTournament = () => {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -87,6 +167,7 @@ const CreateTournament = () => {
   const [accessCode, setAccessCode] = useState('');
   const [hideLeaderboard, setHideLeaderboard] = useState(false);
   const [showQuizAnswers, setShowQuizAnswers] = useState(false);
+  const [isUnauthLoad, setIsUnauthLoad] = useState(false);
 
   // Wizard UI, Validation & Submission State
   const [currentStep, setCurrentStep] = useState(0);
@@ -204,17 +285,20 @@ const CreateTournament = () => {
 
     const checkAccessAndLoad = async () => {
       setLoadError('');
+      setIsUnauthLoad(false);
       setIsUnlocked(false);
 
       if (!authService.isAuthenticated()) {
         if (active) {
-          setLoadError('Please sign in with a Google or Member account to create or edit tournaments.');
+          setIsUnauthLoad(true);
+          setLoadError('Sign in with a Google or registered Member account to host or edit tournaments.');
         }
         return;
       }
       if (authService.isGuest()) {
         if (active) {
-          setLoadError('Guest sessions cannot create or manage tournaments. Sign in with Google or a registered account to host tournaments.');
+          setIsUnauthLoad(true);
+          setLoadError('Guest sessions cannot create or manage tournaments. Sign in with a registered or Google account to host.');
         }
         return;
       }
@@ -541,6 +625,41 @@ const CreateTournament = () => {
     return { error: null, entries };
   };
 
+  // Clear inline Step 2 errors immediately once underlying configuration updates to valid state
+  useEffect(() => {
+    setFieldErrors((prev) => {
+      let next = prev;
+      const clearKey = (k) => {
+        if (next[k]) {
+          if (next === prev) next = { ...prev };
+          delete next[k];
+        }
+      };
+      if (prev.customText && (!useCustomText || (customSections.length > 0 && customSections.every(s => s.text.trim())))) {
+        clearKey('customText');
+      }
+      if (prev.blindPassage && blindPassage.trim()) clearKey('blindPassage');
+      if (prev.quiz && !validateQuizQuestionsClient(quizQuestions)) clearKey('quiz');
+      if (prev.logic && puzzles.length > 0) {
+        let logicOk = true;
+        for (const p of puzzles) {
+          if (p.customGrid && p.customGrid.trim()) {
+            try {
+              const parsed = JSON.parse(p.customGrid);
+              if (!Array.isArray(parsed) || parsed.length === 0 || !Array.isArray(parsed[0])) logicOk = false;
+            } catch (_e) {
+              logicOk = false;
+            }
+          }
+        }
+        if (logicOk) clearKey('logic');
+      }
+      if (prev.map && !validateMapLocationsConfig(mapLocations, mapCategory)) clearKey('map');
+      if (prev.crossword) clearKey('crossword');
+      return next;
+    });
+  }, [useCustomText, customSections, blindPassage, quizQuestions, puzzles, mapLocations, mapCategory, crosswordText]);
+
   const handlePreviewCrossword = async () => {
     const { error, entries } = parseCrosswordEntries(crosswordText);
     if (error) {
@@ -549,12 +668,13 @@ const CreateTournament = () => {
     }
     try {
       const { default: clg } = await import('crossword-layout-generator');
-      const layout = clg.generateLayout(entries);
-      if (!layout.table || layout.table.length === 0) {
-        showAlert('Could not generate a crossword from these words. Try adding more crossing letters.', 'Generation Issue', 'warning');
+      const { error: layoutErr, layout } = buildOrderedCrosswordLayout(clg, entries);
+      if (layoutErr || !layout) {
+        showAlert(layoutErr || 'Could not generate a crossword from these words.', 'Generation Issue', 'warning');
         setCrosswordPreview(null);
       } else {
         setCrosswordPreview(layout.table);
+        setFieldErrors(prev => ({ ...prev, crossword: '' }));
       }
     } catch (err) {
       showAlert(`Error generating preview: ${err.message}`, 'Preview Error', 'danger');
@@ -605,9 +725,8 @@ const CreateTournament = () => {
           }
         }
       } else if (gameType === 'map') {
-        if (mapLocations.length === 0 || mapLocations.some(l => !(l.prompt || l.name || '').trim())) {
-          errs.map = 'Every map location must have a target prompt/name.';
-        }
+        const mapErr = validateMapLocationsConfig(mapLocations, mapCategory);
+        if (mapErr) errs.map = mapErr;
       } else if (gameType === 'crossword') {
         const { error } = parseCrosswordEntries(crosswordText);
         if (error) errs.crossword = error;
@@ -626,8 +745,15 @@ const CreateTournament = () => {
     }
 
     if (stepIdx === 3) {
-      if (isPrivate && !accessCode.trim()) {
-        errs.accessCode = 'Access code is required for private tournaments.';
+      if (isPrivate) {
+        const cleanCode = accessCode.trim().toUpperCase();
+        if (!cleanCode) {
+          errs.accessCode = 'Access code is required for private tournaments.';
+        } else if (!/^[A-Z0-9]{6}$/.test(cleanCode)) {
+          errs.accessCode = 'Access code must be exactly 6 letters or numbers (e.g., X7K9P2).';
+        } else if (/^(.)\1{5}$/.test(cleanCode) || WEAK_CODES_CLIENT.has(cleanCode)) {
+          errs.accessCode = 'That code is too predictable. Enter a stronger 6-character code or click Generate Code.';
+        }
       }
     }
 
@@ -777,12 +903,13 @@ const CreateTournament = () => {
       } else if (gameType === 'crossword') {
         const { entries } = parseCrosswordEntries(crosswordText);
         const { default: clg } = await import('crossword-layout-generator');
-        const layout = clg.generateLayout(entries);
-        if (!layout.table || layout.table.length === 0) {
+        const { error: layoutErr, layout } = buildOrderedCrosswordLayout(clg, entries);
+        if (layoutErr || !layout) {
+          const msg = layoutErr || 'Could not generate a valid intersecting grid from these words.';
           setStepErrors(prev => ({ ...prev, 1: true }));
-          setFieldErrors(prev => ({ ...prev, crossword: 'Could not generate a valid intersecting grid from these words.' }));
+          setFieldErrors(prev => ({ ...prev, crossword: msg }));
           setCurrentStep(1);
-          toast.error('Crossword layout could not cross these words. Please adjust clues in Step 2.');
+          toast.error(msg);
           return;
         }
         tournament.crosswordText = crosswordText;
@@ -873,21 +1000,34 @@ const CreateTournament = () => {
     return (
       <div className="container" style={{ maxWidth: '620px', margin: '0 auto', padding: '3rem 1rem' }}>
         <Card style={{ padding: '2rem', textAlign: 'center' }}>
-          <div style={{ display: 'inline-flex', padding: '0.75rem', borderRadius: '999px', background: 'rgba(244, 63, 94, 0.14)', color: 'var(--danger)', marginBottom: '1rem' }}>
-            <AlertCircle size={28} />
+          <div style={{
+            display: 'inline-flex',
+            padding: '0.75rem',
+            borderRadius: '999px',
+            background: isUnauthLoad ? 'rgba(99, 102, 241, 0.14)' : 'rgba(244, 63, 94, 0.14)',
+            color: isUnauthLoad ? 'var(--primary-text)' : 'var(--danger)',
+            marginBottom: '1rem'
+          }}>
+            {isUnauthLoad ? <Lock size={28} /> : <AlertCircle size={28} />}
           </div>
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.35rem', fontWeight: '800', marginBottom: '0.6rem' }}>
-            Unable to Open Tournament Builder
+            {isUnauthLoad ? 'Sign in to host a tournament' : 'Unable to Open Tournament Builder'}
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6, marginBottom: '1.5rem' }}>
             {loadError}
           </p>
           <div style={{ display: 'flex', justifyContent: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <Button type="button" variant="primary" onClick={() => setLoadRetryTick(t => t + 1)}>
-              <RefreshCw size={15} /> Retry
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => navigate(authService.isAuthenticated() ? '/dashboard' : '/')}>
-              Back to Dashboard
+            {isUnauthLoad ? (
+              <Button type="button" variant="primary" onClick={() => navigate('/?tab=account&mode=login')}>
+                <UserCheck size={15} /> Sign In to Host
+              </Button>
+            ) : (
+              <Button type="button" variant="primary" onClick={() => setLoadRetryTick(t => t + 1)}>
+                <RefreshCw size={15} /> Retry
+              </Button>
+            )}
+            <Button type="button" variant="secondary" onClick={() => navigate(authService.isAuthenticated() && !authService.isGuest() ? '/dashboard' : '/')}>
+              {authService.isAuthenticated() && !authService.isGuest() ? 'Back to Dashboard' : 'Back to Home'}
             </Button>
           </div>
         </Card>
@@ -1138,8 +1278,8 @@ const CreateTournament = () => {
                 Quick Schedule Presets
               </span>
               <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
-                <Button type="button" variant="secondary" size="sm" onClick={handleSetStartNow}>
-                  <Calendar size={14} /> Start Now
+                <Button type="button" variant="secondary" size="sm" onClick={handleSetStartNow} title="Sets Start Time to now and adds a default 2-hour window if End Time is empty">
+                  <Calendar size={14} /> Start Now (2h Window)
                 </Button>
                 {[
                   { label: '+1 Hour', h: 1 },
@@ -1296,7 +1436,7 @@ const CreateTournament = () => {
                   </Button>
                 </div>
                 <p style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', margin: 0 }}>
-                  Access codes are stored securely on the backend and required on participant dashboards before entering.
+                  Codes are checked for uniqueness on the backend and stored outside public tournament feeds (visible only to you as host and administrators).
                 </p>
               </div>
             )}
@@ -1435,11 +1575,12 @@ const CreateTournament = () => {
             )}
 
             {currentStep < TOURNAMENT_STEPS.length - 1 ? (
-              <Button type="button" variant="primary" onClick={handleNextStep}>
+              <Button key="wizard-next-step-btn" type="button" variant="primary" onClick={handleNextStep}>
                 Continue to {TOURNAMENT_STEPS[currentStep + 1].shortTitle} <ArrowRight size={15} />
               </Button>
             ) : (
               <Button
+                key="wizard-publish-submit-btn"
                 type="submit"
                 variant="primary"
                 size="lg"

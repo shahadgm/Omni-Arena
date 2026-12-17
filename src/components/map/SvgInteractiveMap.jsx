@@ -152,6 +152,38 @@ export const SvgInteractiveMap = ({
     }
   }, [targetFeature, pathGen, projection]);
 
+  const extractClickedCoords = useCallback((feat, event) => {
+    if (feat?.geometry?.type === 'Point' && Array.isArray(feat.geometry.coordinates)) {
+      return {
+        lng: Number(feat.geometry.coordinates[0]),
+        lat: Number(feat.geometry.coordinates[1])
+      };
+    }
+    try {
+      if (event && svgRef.current && projection?.invert && gRef.current) {
+        const pt = svgRef.current.createSVGPoint();
+        pt.x = event.clientX;
+        pt.y = event.clientY;
+        const ctm = gRef.current.getScreenCTM();
+        if (ctm) {
+          const localPt = pt.matrixTransform(ctm.inverse());
+          const inv = projection.invert([localPt.x, localPt.y]);
+          if (inv && !isNaN(inv[0]) && !isNaN(inv[1])) {
+            return { lng: Number(inv[0]), lat: Number(inv[1]) };
+          }
+        }
+      }
+      if (pathGen && projection?.invert && feat) {
+        const c = pathGen.centroid(feat);
+        const inv = projection.invert(c);
+        if (inv && !isNaN(inv[0]) && !isNaN(inv[1])) {
+          return { lng: Number(inv[0]), lat: Number(inv[1]) };
+        }
+      }
+    } catch (_err) {}
+    return null;
+  }, [projection, pathGen]);
+
   // Precompute SVG path strings only when map dataset changes (avoids recomputing 177+ paths every timer tick)
   const basePaths = useMemo(() => {
     if (!pathGen || !base) return [];
@@ -261,14 +293,14 @@ export const SvgInteractiveMap = ({
                 vectorEffect="non-scaling-stroke"
                 role={clickable ? 'button' : undefined}
                 tabIndex={clickable ? 0 : undefined}
-                aria-label={clickable ? (feat.properties?.name || 'Map region') : undefined}
-                onClick={() => {
-                  if (clickable) onFeatureClick(feat);
+                aria-label={clickable ? 'Map region' : undefined}
+                onClick={(e) => {
+                  if (clickable) onFeatureClick(feat, extractClickedCoords(feat, e));
                 }}
                 onKeyDown={(e) => {
                   if (clickable && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();
-                    onFeatureClick(feat);
+                    onFeatureClick(feat, extractClickedCoords(feat, null));
                   }
                 }}
                 style={{
@@ -296,14 +328,14 @@ export const SvgInteractiveMap = ({
                   pointerEvents="all"
                   role={clickable ? 'button' : undefined}
                   tabIndex={clickable ? 0 : undefined}
-                  aria-label={clickable ? (feat.properties?.name || 'Physical feature') : undefined}
-                  onClick={() => {
-                    if (clickable) onFeatureClick(feat);
+                  aria-label={clickable ? 'Physical geography feature' : undefined}
+                  onClick={(e) => {
+                    if (clickable) onFeatureClick(feat, extractClickedCoords(feat, e));
                   }}
                   onKeyDown={(e) => {
                     if (clickable && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault();
-                      onFeatureClick(feat);
+                      onFeatureClick(feat, extractClickedCoords(feat, null));
                     }
                   }}
                   style={{
@@ -350,16 +382,16 @@ export const SvgInteractiveMap = ({
                   key={feat.id}
                   role={clickable ? 'button' : undefined}
                   tabIndex={clickable ? 0 : undefined}
-                  aria-label={clickable ? (feat.properties?.name || 'Map marker') : undefined}
+                  aria-label={clickable ? 'Map location marker' : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (clickable) onFeatureClick(feat);
+                    if (clickable) onFeatureClick(feat, extractClickedCoords(feat, e));
                   }}
                   onKeyDown={(e) => {
                     if (clickable && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault();
                       e.stopPropagation();
-                      onFeatureClick(feat);
+                      onFeatureClick(feat, extractClickedCoords(feat, null));
                     }
                   }}
                   style={{ cursor: clickable ? 'pointer' : 'default' }}

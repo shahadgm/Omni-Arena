@@ -850,9 +850,14 @@ IMG: https://...           → optional image line inside any question block`}
                   <Input
                     type="number"
                     min="5"
+                    max="600"
                     label="Time Limit (Seconds)"
                     value={q.timeLimitSec}
-                    onChange={(e) => onUpdateQuizQuestion(idx, 'timeLimitSec', parseInt(e.target.value, 10) || 30)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      onUpdateQuizQuestion(idx, 'timeLimitSec', raw === '' ? '' : parseInt(raw, 10));
+                    }}
+                    hint="Minimum 5 seconds per question."
                     required
                   />
                   <Input
@@ -1222,11 +1227,14 @@ IMG: https://...           → optional image line inside any question block`}
                 <Input
                   type="number"
                   step="any"
-                  label="Latitude"
+                  min="-90"
+                  max="90"
+                  label="Latitude (-90 to 90)"
                   value={loc.lat}
                   onChange={(e) => {
                     const updated = [...mapLocations];
-                    updated[idx] = { ...updated[idx], lat: parseFloat(e.target.value) || 0 };
+                    const parsed = e.target.value === '' ? '' : parseFloat(e.target.value);
+                    updated[idx] = { ...updated[idx], lat: parsed };
                     setMapLocations(updated);
                   }}
                   required
@@ -1234,11 +1242,14 @@ IMG: https://...           → optional image line inside any question block`}
                 <Input
                   type="number"
                   step="any"
-                  label="Longitude"
+                  min="-180"
+                  max="180"
+                  label="Longitude (-180 to 180)"
                   value={loc.lng}
                   onChange={(e) => {
                     const updated = [...mapLocations];
-                    updated[idx] = { ...updated[idx], lng: parseFloat(e.target.value) || 0 };
+                    const parsed = e.target.value === '' ? '' : parseFloat(e.target.value);
+                    updated[idx] = { ...updated[idx], lng: parsed };
                     setMapLocations(updated);
                   }}
                   required

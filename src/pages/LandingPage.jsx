@@ -345,7 +345,7 @@ const LandingPage = () => {
 
             <div>
               <h2 style={{ fontSize: '1.35rem', fontWeight: '700', marginBottom: '0.35rem', fontFamily: 'var(--font-display)' }}>
-                Welcome back, {activeSession.displayName}
+                {activeSession.role === 'guest' ? 'Welcome,' : 'Welcome back,'} {activeSession.displayName}
               </h2>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: 0 }}>
                 Your {activeSession.role === 'guest' ? 'guest contestant' : isAdminSession ? 'administrator' : 'registered'} session is active and ready.

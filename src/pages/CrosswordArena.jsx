@@ -99,11 +99,27 @@ const CrosswordArena = () => {
       else if (cols > 12) setCellSize(36);
       else setCellSize(40);
       
+      const placed = (Array.isArray(layout.result) ? layout.result : [])
+        .filter((r) => r && r.orientation !== 'none' && Number.isInteger(r.startx) && Number.isInteger(r.starty) && r.startx >= 1 && r.starty >= 1)
+        .sort((a, b) => (a.starty - b.starty) || (a.startx - b.startx));
+
+      const cellNumMap = new Map();
+      let nextPos = 1;
+      const orderedResult = placed.map((r) => {
+        const key = `${r.starty},${r.startx}`;
+        let pos = cellNumMap.get(key);
+        if (!pos) {
+          pos = nextPos++;
+          cellNumMap.set(key, pos);
+        }
+        return { ...r, position: pos };
+      });
+
       const nums = {};
       const ac = [];
       const dw = [];
       
-      layout.result.forEach(r => {
+      orderedResult.forEach(r => {
         const row = r.starty - 1;
         const col = r.startx - 1;
         nums[`${row},${col}`] = r.position;

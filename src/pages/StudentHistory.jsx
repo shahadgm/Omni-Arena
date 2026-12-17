@@ -111,11 +111,15 @@ const StudentHistory = () => {
 
   const getScoreDisplay = (entry) => {
     if (entry.abandoned) return { main: '0', sub: 'Voided', isDanger: true };
-    if (entry.displayScore !== undefined) return { main: `${entry.displayScore}`, sub: 'pts' };
-    if (entry.wpm !== undefined) {
-      return { main: `${Math.round(entry.wpm)}`, sub: 'Net WPM' };
+    const category = getDisciplineLabel(entry);
+    if (category === 'Typing' || category === 'Typing Practice') {
+      if (entry.wpm !== undefined) {
+        return { main: `${Math.round(entry.wpm)}`, sub: 'Net WPM' };
+      }
     }
-    return { main: `${entry.score ?? 0}`, sub: 'pts' };
+    if (entry.displayScore !== undefined) return { main: `${entry.displayScore}`, sub: 'pts' };
+    if (entry.score !== undefined) return { main: `${entry.score}`, sub: 'pts' };
+    return { main: `${entry.accuracy ?? 0}%`, sub: 'Accuracy' };
   };
 
   if (isGuest) {

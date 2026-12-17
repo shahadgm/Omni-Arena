@@ -291,6 +291,26 @@ test('scoreStrategySubmission enforces authoritative match state and rejects for
   assert.equal(scored.strategyDetails.difficulty, 'medium');
   assert.equal(scored.progress, 45);
   assert.ok(scored.score <= 260, 'Forged win must still be scored as authoritative loss');
+
+  // Resigned loss returns 0 points, won=false, and caps elapsed time to match clock limit (turnTimeSec * seats)
+  const resignedLoss = scoreStrategySubmission(
+    { id: 't_strat_1', gameType: 'pathlock', turnTimeSec: 90 },
+    { _callerUid: 'u1' },
+    999,
+    {
+      ...finishedLoss,
+      turnTimeMs: 90000,
+      winReason: 'resignation',
+      players: [
+        { index: 0, pos: { r: 6, c: 4 }, goalRow: 0, barricadesRemaining: 10, eliminated: true, eliminateReason: 'resigned' },
+        { index: 1, pos: { r: 2, c: 4 }, goalRow: 8, barricadesRemaining: 10 }
+      ]
+    }
+  );
+  assert.equal(resignedLoss.score, 0);
+  assert.equal(resignedLoss.won, false);
+  assert.equal(resignedLoss.accuracy, 0);
+  assert.equal(resignedLoss.timeElapsed, 180, 'Elapsed time capped to 2P total clock limit (180s)');
 });
 
 console.log(`\nALL STRATEGY ENGINE TESTS PASSED (${passed} suites).`);

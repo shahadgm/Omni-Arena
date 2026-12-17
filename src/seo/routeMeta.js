@@ -305,7 +305,34 @@ export function resolveRouteSeoMeta(pathname) {
     };
   }
 
-  if (cleanPath.startsWith('/tournament/') || cleanPath.startsWith('/admin') || cleanPath.startsWith('/arena/')) {
+  if (cleanPath === '/tournament/create' || cleanPath === '/admin/tournament/create') {
+    return {
+      title: 'Create Tournament — Omni Arena',
+      description: 'Configure and publish a timed competition on Omni Arena.',
+      canonical: `${SITE_URL}${cleanPath}`,
+      isNoIndex: true
+    };
+  }
+
+  if (cleanPath.startsWith('/tournament/edit') || cleanPath.startsWith('/admin/tournament/edit')) {
+    return {
+      title: 'Edit Tournament — Omni Arena',
+      description: 'Edit tournament configuration and access controls on Omni Arena.',
+      canonical: `${SITE_URL}${cleanPath}`,
+      isNoIndex: true
+    };
+  }
+
+  if (cleanPath.startsWith('/admin')) {
+    return {
+      title: 'Admin Console — Omni Arena',
+      description: 'Platform management console for Omni Arena administrators.',
+      canonical: `${SITE_URL}${cleanPath}`,
+      isNoIndex: true
+    };
+  }
+
+  if (cleanPath.startsWith('/tournament/') || cleanPath.startsWith('/arena/')) {
     return {
       title: 'Live Competition Room — Omni Arena',
       description: 'Timed live tournament session on Omni Arena.',

@@ -414,6 +414,10 @@ const SudokuBoard = ({ puzzle, onSolve, timeElapsed, onSurrender, onPauseChange 
                         return (
                           <div
                             key={`cell-${r}-${c}`}
+                            role="gridcell"
+                            tabIndex={0}
+                            aria-label={`Row ${r + 1}, column ${c + 1}${val ? `, ${isInitial ? 'given' : 'value'} ${val}` : ', empty'}`}
+                            aria-selected={isSelected}
                             onClick={() => {
                               soundEngine.playClick();
                               setSelectedCell([r, c]);

@@ -600,7 +600,7 @@ const LiveQuizHost = () => {
                 disabled={Boolean(busyAction) || !['question', 'locked'].includes(session.status)}
                 onClick={() => handleControl('timer_adjust', { deltaSec: -10 })}
               >
-                <Minus size={14} /> 10s
+                -10s
               </Button>
               <Button
                 variant="secondary"
@@ -608,7 +608,7 @@ const LiveQuizHost = () => {
                 disabled={Boolean(busyAction) || !['question', 'locked'].includes(session.status)}
                 onClick={() => handleControl('timer_adjust', { deltaSec: -5 })}
               >
-                <Minus size={14} /> 5s
+                -5s
               </Button>
               <Button
                 variant="secondary"
@@ -616,7 +616,7 @@ const LiveQuizHost = () => {
                 disabled={Boolean(busyAction) || !['question', 'locked'].includes(session.status)}
                 onClick={() => handleControl('timer_adjust', { deltaSec: 5 })}
               >
-                <Plus size={14} /> 5s
+                +5s
               </Button>
               <Button
                 variant="secondary"
@@ -624,7 +624,7 @@ const LiveQuizHost = () => {
                 disabled={Boolean(busyAction) || !['question', 'locked'].includes(session.status)}
                 onClick={() => handleControl('timer_adjust', { deltaSec: 15 })}
               >
-                <Plus size={14} /> 15s
+                +15s
               </Button>
               <Button
                 variant="ghost"

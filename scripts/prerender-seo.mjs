@@ -72,7 +72,7 @@ function buildStaticRootFallback(routePath, meta) {
         </section>
       </main>
       <footer style="text-align: center; padding: 1.75rem 1rem; color: #64748b; border-top: 1px solid #1e293b;">
-        <p>&copy; 2026 Omni Arena (OmniArena) · <a href="${SITE_URL}${routePath === '/' ? '/' : escapeAttr(routePath)}" style="color: #6366f1;">Official Link</a></p>
+        <p>&copy; 2026 Omni Arena (OmniArena) · <a href="${SITE_URL}/" style="color: #6366f1;">Official Omni Arena Website</a></p>
       </footer>
     </div>`;
 }

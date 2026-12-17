@@ -149,6 +149,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
   const [bootTick, setBootTick] = useState(0);
 
   const matchStartMsRef = useRef(Date.now());
+  const resignModalOpenedAtRef = useRef(null);
   const isSubmittingRef = useRef(false);
   const botTimerRef = useRef(null);
 
@@ -287,12 +288,12 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     };
   }, [isServerBacked, onlineMatch?.matchId]);
 
-  // Live clock tick (500ms) while active
+  // Live clock tick (500ms) while active and not paused by confirm dialog
   useEffect(() => {
-    if (engineState.status !== 'active') return undefined;
+    if (engineState.status !== 'active' || showResignConfirm) return undefined;
     const iv = setInterval(() => setNowMs(Date.now()), 500);
     return () => clearInterval(iv);
-  }, [engineState.status]);
+  }, [engineState.status, showResignConfirm]);
 
   // 30s presence heartbeat for online multiplayer rooms
   useEffect(() => {
@@ -593,7 +594,27 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     }
   };
 
+  const handleOpenResign = () => {
+    resignModalOpenedAtRef.current = Date.now();
+    setShowResignConfirm(true);
+  };
+
+  const handleCloseResign = () => {
+    const openedAt = resignModalOpenedAtRef.current;
+    resignModalOpenedAtRef.current = null;
+    if (!isServerBacked && openedAt && localState.status === 'active') {
+      const pausedDelta = Math.max(0, Date.now() - openedAt);
+      setLocalState((prev) => ({
+        ...prev,
+        turnStartedAtMs: (Number(prev.turnStartedAtMs) || Date.now()) + pausedDelta
+      }));
+      setNowMs(Date.now());
+    }
+    setShowResignConfirm(false);
+  };
+
   const handleResignConfirm = async () => {
+    resignModalOpenedAtRef.current = null;
     setShowResignConfirm(false);
     if (!isServerBacked) {
       setLocalState((prev) => {
@@ -670,7 +691,14 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
     }).catch(() => {});
   };
 
-  const moveRows = useMemo(() => buildMoveHistoryFromState(moveLog), [moveLog]);
+  const effectiveMoves = useMemo(() => {
+    if (isServerBacked && Array.isArray(onlineMatch?.moveHistory) && onlineMatch.moveHistory.length > 0) {
+      return onlineMatch.moveHistory;
+    }
+    return moveLog;
+  }, [isServerBacked, onlineMatch?.moveHistory, moveLog]);
+
+  const moveRows = useMemo(() => buildMoveHistoryFromState(effectiveMoves), [effectiveMoves]);
 
   if (loading) {
     return (
@@ -1159,7 +1187,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
                   disconnectGraceMs={onlineMatch?.disconnectGraceMs || 90000}
                   actionPending={actionPending}
                   showPlayerGrid={variant === 'crownlock'}
-                  onResign={() => setShowResignConfirm(true)}
+                  onResign={handleOpenResign}
                   onClaimTimeout={handleClaimTimeout}
                 />
               </div>
@@ -1170,7 +1198,7 @@ const StrategyMatchController = ({ variant = 'pathlock' }) => {
 
       <ConfirmModal
         isOpen={showResignConfirm}
-        onClose={() => setShowResignConfirm(false)}
+        onClose={handleCloseResign}
         onConfirm={handleResignConfirm}
         title="Resign Strategy Match?"
         message={

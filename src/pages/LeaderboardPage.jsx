@@ -66,6 +66,7 @@ const LeaderboardPage = () => {
   // Directory state when no id is passed
   const [availableTournaments, setAvailableTournaments] = useState([]);
   const [dirCategoryFilter, setDirCategoryFilter] = useState('all');
+  const [showTestEvents, setShowTestEvents] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -171,9 +172,9 @@ const LeaderboardPage = () => {
 
     const plainTarget = resolvedId.replace(/^guest:/, '').replace(/_[a-z0-9]{5,8}$/, '');
     setConfirmAction({
-      title: "Allow Retake?",
-      message: `Are you sure you want to give "${plainTarget}" another chance? Their attempt lock will be cleared.`,
-      confirmText: "Allow Retake",
+      title: "Delete Score & Allow Retake?",
+      message: `This will remove "${plainTarget}"'s recorded score and clear their attempt lock so they can play again from scratch.`,
+      confirmText: "Delete & Allow Retake",
       variant: "warning",
       icon: <RotateCcw size={26} />,
       onConfirm: async () => {
@@ -383,7 +384,10 @@ const LeaderboardPage = () => {
   }, [rankedLeaderboard, myStudentId]);
 
   const top3 = useMemo(() => {
-    return rankedLeaderboard.slice(0, 3);
+    // Only award podium spots to entries that actually scored (> 0) and did not abandon/resign
+    return rankedLeaderboard
+      .filter((e) => !e.abandoned && (Number(e.score) || 0) > 0 && e.won !== false)
+      .slice(0, 3);
   }, [rankedLeaderboard]);
 
   const gridCols = isMap
@@ -408,6 +412,8 @@ const LeaderboardPage = () => {
   if (!id) {
     const filteredTourneys = availableTournaments.filter(t => {
       if (t.isPrivate && !isAdmin) return false;
+      const isTestEvent = Boolean(t.isTest) || /^test\b/i.test(String(t.name || '').trim());
+      if (isTestEvent && !showTestEvents && !searchQuery.trim()) return false;
       const gType = t.gameType || 'typing';
       if (dirCategoryFilter !== 'all') {
         if (dirCategoryFilter === 'logic-puzzle') {
@@ -493,9 +499,20 @@ const LeaderboardPage = () => {
 
         {/* Section 1: Tournament Rooms */}
         <div style={{ marginBottom: '3rem' }}>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-primary)' }}>
-            <Award size={18} color="var(--gold)" /> Live &amp; Historic Competitions ({filteredTourneys.length})
-          </h2>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: '800', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-primary)' }}>
+              <Award size={18} color="var(--gold)" /> Live &amp; Historic Competitions ({filteredTourneys.length})
+            </h2>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={showTestEvents}
+                onChange={(e) => setShowTestEvents(e.target.checked)}
+                style={{ accentColor: 'var(--primary)' }}
+              />
+              Show TEST events
+            </label>
+          </div>
 
           {loading ? (
             <SkeletonCardGrid count={3} minWidth="280px" />
@@ -657,7 +674,7 @@ const LeaderboardPage = () => {
                 ? 'LOADING STANDINGS...'
                 : tournament?.typingMode === 'blind'
                   ? 'BLIND TYPING • ORGANIZER PRIVATE'
-                  : `${(gameType || 'competition').toUpperCase()} • ${isHidden ? 'RESULTS HIDDEN' : `${leaderboard.length} CANDIDATES`}`}
+                  : `${(gameType || 'competition').toUpperCase()} • ${isHidden ? 'RESULTS HIDDEN' : `${leaderboard.length} ${leaderboard.length === 1 ? 'CANDIDATE' : 'CANDIDATES'}`}`}
             </div>
             <h1 style={{ fontSize: '1.85rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.65rem', color: 'var(--text-primary)', margin: 0 }}>
               <Trophy size={28} color="var(--primary)" /> {title || 'Tournament Standings'}
@@ -1143,9 +1160,9 @@ const LeaderboardPage = () => {
                                             fontWeight: '700',
                                             cursor: 'pointer'
                                           }}
-                                          title="Reset attempt"
+                                          title="Delete score & allow retake"
                                         >
-                                          Reset
+                                          Delete Score
                                         </button>
                                       )}
                                     </div>
@@ -1301,8 +1318,9 @@ const LeaderboardPage = () => {
                                       fontWeight: '700',
                                       cursor: 'pointer'
                                     }}
+                                    title="Delete score & allow retake"
                                   >
-                                    Reset
+                                    Delete Score
                                   </button>
                                 )}
                               </div>

@@ -9,6 +9,23 @@ import {
 } from './quizQuestions.js';
 
 const JOIN_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const LIVE_QUIZ_STALE_MS = 6 * 60 * 60 * 1000;
+
+async function autoEndIfStale(sessionRef, sessionData, nowMs = Date.now()) {
+  if (!sessionData || sessionData.status === 'ended') return sessionData;
+  const lastActivity = Number(sessionData.updatedAtMs || sessionData.createdAtMs || 0);
+  if (lastActivity > 0 && nowMs - lastActivity > LIVE_QUIZ_STALE_MS) {
+    const patch = {
+      status: 'ended',
+      registrationStatus: 'closed',
+      autoEndedReason: 'inactivity_timeout',
+      updatedAtMs: nowMs
+    };
+    await sessionRef.update(patch).catch(() => {});
+    return { ...sessionData, ...patch };
+  }
+  return sessionData;
+}
 
 function generateJoinCode(len = 6) {
   let out = '';
@@ -182,9 +199,14 @@ export function createLiveQuizHandlers({
         : db.collection('liveQuizSessions').where('hostUid', '==', verifiedAuth.uid).limit(60);
 
       const snap = await queryRef.get();
-      const sessions = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0));
+      const nowMs = Date.now();
+      const sessions = await Promise.all(
+        snap.docs.map(async (d) => {
+          const checked = await autoEndIfStale(d.ref, d.data(), nowMs);
+          return { id: d.id, ...checked };
+        })
+      );
+      sessions.sort((a, b) => (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0));
 
       return { sessions };
     },
@@ -254,7 +276,7 @@ export function createLiveQuizHandlers({
       }
 
       const docSnap = snap.docs.find((d) => d.data().status !== 'ended') || snap.docs[0];
-      const session = docSnap.data();
+      const session = await autoEndIfStale(docSnap.ref, docSnap.data());
 
       let participant = null;
       if (auth?.uid) {
@@ -366,6 +388,18 @@ export function createLiveQuizHandlers({
           return { session, participant: updatedPart, reconnected: true, serverNowMs: nowMs };
         }
 
+        // Auto-close abandoned sessions inactive > 6 hours
+        const lastActivity = Number(session.updatedAtMs || session.createdAtMs || 0);
+        if (session.status !== 'ended' && lastActivity > 0 && nowMs - lastActivity > LIVE_QUIZ_STALE_MS) {
+          tx.update(sessionRef, {
+            status: 'ended',
+            registrationStatus: 'closed',
+            autoEndedReason: 'inactivity_timeout',
+            updatedAtMs: nowMs
+          });
+          throw new ApiError('failed-precondition', 'This live quiz session has ended due to inactivity.', 412);
+        }
+
         // Enforce server-side registration restrictions for new entrants
         if (session.status === 'ended') {
           throw new ApiError('failed-precondition', 'This live quiz session has already ended.', 412);
@@ -375,6 +409,15 @@ export function createLiveQuizHandlers({
         }
 
         const allParts = allPartsSnap.docs.map((d) => d.data());
+        const dupName = allParts.find(
+          (p) =>
+            ['approved', 'pending'].includes(p.status) &&
+            p.name &&
+            p.name.trim().toLowerCase() === cleanName.toLowerCase()
+        );
+        if (dupName) {
+          throw new ApiError('already-exists', `The name "${cleanName}" is already registered in this live quiz. Please add an initial or identifier.`, 409);
+        }
         if (cleanIdentifier) {
           const dupId = allParts.find(
             (p) =>

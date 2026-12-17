@@ -203,6 +203,64 @@ function mergeTournamentWithSecret(docSnap, secretData = {}) {
   };
 }
 
+const WEAK_ACCESS_CODES = new Set([
+  '123456', '654321', '012345', 'ABCDEF', 'QWERTY', 'ASDFGH', 'ZXCVBN',
+  '123123', 'ABCABC', 'OMNI00', 'ADMIN1', 'TEST12', 'TEST01', 'AAAAAA',
+  '000000', '111111', '222222', '333333', '444444', '555555', '666666',
+  '777777', '888888', '999999'
+]);
+
+function normalizeAndValidateAccessCode(rawCode) {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) {
+    throw new ApiError(
+      'invalid-argument',
+      'Private tournament access code must be exactly 6 letters or numbers (e.g., X7K9P2).',
+      400
+    );
+  }
+  if (/^(.)\1{5}$/.test(code) || WEAK_ACCESS_CODES.has(code)) {
+    throw new ApiError(
+      'invalid-argument',
+      'That access code is too predictable. Please use a stronger 6-character code or click Generate Code.',
+      400
+    );
+  }
+  return code;
+}
+
+async function assertAccessCodeAvailable(db, code, excludeTournamentId = null) {
+  const [codeSnap, secretSnap, legacySnap] = await Promise.all([
+    db.collection('tournamentCodes').doc(code).get(),
+    db.collection('tournamentSecrets').where('accessCode', '==', code).limit(2).get(),
+    db.collection('tournaments').where('accessCode', '==', code).limit(2).get()
+  ]);
+
+  if (codeSnap.exists && codeSnap.data()?.tournamentId !== excludeTournamentId) {
+    throw new ApiError(
+      'already-exists',
+      `Room code "${code}" is already used by another tournament. Choose or generate a unique 6-character code.`,
+      409
+    );
+  }
+  const secretConflict = secretSnap.docs.find((d) => d.id !== excludeTournamentId);
+  if (secretConflict) {
+    throw new ApiError(
+      'already-exists',
+      `Room code "${code}" is already used by another tournament. Choose or generate a unique 6-character code.`,
+      409
+    );
+  }
+  const legacyConflict = legacySnap.docs.find((d) => d.id !== excludeTournamentId);
+  if (legacyConflict) {
+    throw new ApiError(
+      'already-exists',
+      `Room code "${code}" is already used by another tournament. Choose or generate a unique 6-character code.`,
+      409
+    );
+  }
+}
+
 async function performCreateTournament(db, raw, verifiedAuth) {
   if (!raw || typeof raw !== 'object') {
     throw new ApiError('invalid-argument', 'Tournament payload required.', 400);
@@ -220,9 +278,18 @@ async function performCreateTournament(db, raw, verifiedAuth) {
     throw new ApiError('invalid-argument', 'End time must be after start time.', 400);
   }
 
+  let validatedAccessCode = '';
+  if (raw.isPrivate) {
+    validatedAccessCode = normalizeAndValidateAccessCode(raw.accessCode);
+    await assertAccessCodeAvailable(db, validatedAccessCode, null);
+  }
+
   const creatorUsername = verifiedAuth.token?.username || verifiedAuth.token?.email || verifiedAuth.uid;
+  const activeProfile = !verifiedAuth.token?.isGuest && verifiedAuth.token?.username
+    ? await assertActiveAccount(db, verifiedAuth.token.username)
+    : null;
   const creatorDisplayName = sanitizeDisplayName(
-    verifiedAuth.token?.displayName || verifiedAuth.token?.name || creatorUsername,
+    activeProfile?.displayName || verifiedAuth.token?.displayName || verifiedAuth.token?.name || creatorUsername,
     'Organizer'
   );
   const isBlindTyping = gameType === 'typing' && raw.typingMode === 'blind';
@@ -245,8 +312,33 @@ async function performCreateTournament(db, raw, verifiedAuth) {
     }
   }
 
+  if (gameType === 'map' && Array.isArray(raw.mapLocations)) {
+    const isIndiaCat = String(raw.category || '').startsWith('india-');
+    for (let i = 0; i < raw.mapLocations.length; i++) {
+      const loc = raw.mapLocations[i];
+      const lat = Number(loc?.lat);
+      const lng = Number(loc?.lng);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+        throw new ApiError('invalid-argument', `Map location #${i + 1} has out-of-range coordinates.`, 400);
+      }
+      if (isIndiaCat && (lat < 5 || lat > 38 || lng < 67 || lng > 98)) {
+        throw new ApiError('invalid-argument', `Map location "${loc.prompt || loc.name || i + 1}" lies outside India map boundaries.`, 400);
+      }
+    }
+  }
+
+  if (gameType === 'crossword' && raw.crosswordLayout?.result) {
+    const bad = raw.crosswordLayout.result.find(
+      (r) => !r || r.orientation === 'none' || !Number.isInteger(r.startx) || !Number.isInteger(r.starty)
+    );
+    if (bad) {
+      throw new ApiError('invalid-argument', `Crossword word "${bad.answer || 'entry'}" could not fit on the grid.`, 400);
+    }
+  }
+
   const payload = {
     ...raw,
+    ...(raw.isPrivate ? { accessCode: validatedAccessCode } : { accessCode: '' }),
     ...(gameType === 'quiz' && Array.isArray(normalizedQuizQuestions) ? { quizQuestions: normalizedQuizQuestions } : {}),
     name,
     gameType,
@@ -262,10 +354,26 @@ async function performCreateTournament(db, raw, verifiedAuth) {
   const publicDoc = sanitizeTournamentForPublic(payload);
   const secretsDoc = buildTournamentSecrets(payload);
 
-  const batch = db.batch();
-  batch.set(docRef, publicDoc);
-  batch.set(db.collection('tournamentSecrets').doc(docRef.id), secretsDoc);
-  await batch.commit();
+  await db.runTransaction(async (tx) => {
+    if (validatedAccessCode) {
+      const codeRef = db.collection('tournamentCodes').doc(validatedAccessCode);
+      const codeSnap = await tx.get(codeRef);
+      if (codeSnap.exists) {
+        throw new ApiError(
+          'already-exists',
+          `Room code "${validatedAccessCode}" is already used by another tournament. Choose or generate a unique 6-character code.`,
+          409
+        );
+      }
+      tx.set(codeRef, {
+        code: validatedAccessCode,
+        tournamentId: docRef.id,
+        createdAt: payload.createdAt
+      });
+    }
+    tx.set(docRef, publicDoc);
+    tx.set(db.collection('tournamentSecrets').doc(docRef.id), secretsDoc);
+  });
 
   return {
     id: docRef.id,
@@ -336,6 +444,25 @@ async function performUpdateTournament(db, tournamentId, updates, ownerCheckUid 
     }
   }
 
+  const nextIsPrivate = Boolean(safeUpdates.isPrivate ?? existingPublic.isPrivate);
+  const prevCode = String(existingSecret.accessCode || existingPublic.accessCode || '').trim().toUpperCase();
+  const codeFieldProvided = Object.prototype.hasOwnProperty.call(safeUpdates, 'accessCode');
+  let nextCode = '';
+
+  if (nextIsPrivate) {
+    const requestedCode = codeFieldProvided ? String(safeUpdates.accessCode || '').trim().toUpperCase() : prevCode;
+    // Allow keeping an untouched legacy code when editing unrelated fields, otherwise strictly enforce 6-char & uniqueness
+    if (requestedCode !== prevCode || !prevCode || !existingPublic.isPrivate) {
+      nextCode = normalizeAndValidateAccessCode(requestedCode);
+      await assertAccessCodeAvailable(db, nextCode, tournamentId);
+    } else {
+      nextCode = prevCode;
+    }
+    safeUpdates.accessCode = nextCode;
+  } else {
+    safeUpdates.accessCode = '';
+  }
+
   const mergedFull = {
     ...existingPublic,
     ...existingSecret,
@@ -368,10 +495,33 @@ async function performUpdateTournament(db, tournamentId, updates, ownerCheckUid 
     sanitizedUpdate.hasAccessCode = false;
   }
 
-  const batch = db.batch();
-  batch.update(docRef, sanitizedUpdate);
-  batch.set(secretRef, secretsUpdate, { merge: true });
-  await batch.commit();
+  await db.runTransaction(async (tx) => {
+    if (prevCode && prevCode !== nextCode) {
+      const oldCodeRef = db.collection('tournamentCodes').doc(prevCode);
+      const oldCodeSnap = await tx.get(oldCodeRef);
+      if (oldCodeSnap.exists && oldCodeSnap.data()?.tournamentId === tournamentId) {
+        tx.delete(oldCodeRef);
+      }
+    }
+    if (nextIsPrivate && nextCode) {
+      const newCodeRef = db.collection('tournamentCodes').doc(nextCode);
+      const newCodeSnap = await tx.get(newCodeRef);
+      if (newCodeSnap.exists && newCodeSnap.data()?.tournamentId !== tournamentId) {
+        throw new ApiError(
+          'already-exists',
+          `Room code "${nextCode}" is already used by another tournament.`,
+          409
+        );
+      }
+      tx.set(newCodeRef, {
+        code: nextCode,
+        tournamentId,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    tx.update(docRef, sanitizedUpdate);
+    tx.set(secretRef, secretsUpdate, { merge: true });
+  });
 
   return { ok: true };
 }
@@ -399,7 +549,8 @@ async function performDeleteTournament(db, tournamentId, ownerCheckUid = null) {
     deleteQueryInBatches(db, db.collection('blindTypingResults').where('competitionId', '==', tournamentId)),
     deleteQueryInBatches(db, db.collection('leaderboardEntries').where('competitionId', '==', tournamentId)),
     deleteQueryInBatches(db, db.collection('tournamentAccess').where('tournamentId', '==', tournamentId)),
-    deleteQueryInBatches(db, db.collection('tournamentAttempts').where('competitionId', '==', tournamentId))
+    deleteQueryInBatches(db, db.collection('tournamentAttempts').where('competitionId', '==', tournamentId)),
+    deleteQueryInBatches(db, db.collection('tournamentCodes').where('tournamentId', '==', tournamentId))
   ]);
 
   return { deleted: true };
@@ -889,7 +1040,7 @@ export const handlers = {
     const role = userData.role === 'admin' ? 'admin' : 'student';
     const firebaseUid = userData.firebaseUid || userData.uid || cleanUsername;
     const displayName = userData.displayName || cleanUsername;
-    const claims = { role, username: cleanUsername, isGuest: false };
+    const claims = { role, username: cleanUsername, displayName, isGuest: false };
 
     if (!userData.firebaseUid) {
       await ensureAuthUserWithClaims(authAdmin, firebaseUid, { displayName }, claims);
@@ -1694,11 +1845,14 @@ export const handlers = {
     const isGuest = auth.token?.isGuest === true;
     const isAdmin = auth.token?.role === 'admin';
     const studentId = auth.token?.username || uid;
-    const displayName = sanitizeDisplayName(auth.token?.displayName || studentId, 'Contestant');
-
+    let activeProfile = null;
     if (!isGuest && auth.token?.username) {
-      await assertActiveAccount(db, auth.token.username);
+      activeProfile = await assertActiveAccount(db, auth.token.username);
     }
+    const displayName = sanitizeDisplayName(
+      activeProfile?.displayName || auth.token?.displayName || studentId,
+      'Contestant'
+    );
 
     const nowIso = new Date().toISOString();
 
@@ -2131,6 +2285,27 @@ export const handlers = {
 
     const docRef = await db.collection('feedback').add(payload);
     return { id: docRef.id, ...payload };
+  },
+
+  async adminUpdateFeedbackStatus({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    await assertAdmin(db, auth);
+    const feedbackId = String(data?.feedbackId || '').trim();
+    const nextStatus = String(data?.status || '').trim().toLowerCase();
+    if (!feedbackId || !isSafeDocId(feedbackId) || !['new', 'resolved', 'closed'].includes(nextStatus)) {
+      throw new ApiError('invalid-argument', 'Valid feedbackId and status (new, resolved, or closed) are required.', 400);
+    }
+    const ref = db.collection('feedback').doc(feedbackId);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      throw new ApiError('not-found', 'Feedback entry not found.', 404);
+    }
+    const updatedAt = new Date().toISOString();
+    await ref.update({
+      status: nextStatus,
+      resolvedAt: nextStatus === 'new' ? null : updatedAt
+    });
+    return { id: feedbackId, status: nextStatus, resolvedAt: nextStatus === 'new' ? null : updatedAt };
   },
 
   async getPublicReviews({ data }) {

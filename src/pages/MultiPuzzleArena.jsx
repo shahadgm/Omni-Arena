@@ -202,15 +202,27 @@ const MultiPuzzleArena = () => {
       try {
         localStorage.removeItem(`started_${id}_${studentId}`);
       } catch (_e) {}
+
+      const solvedCount = puzzleScores.length;
+      const totalPuzzles = puzzles.length || 1;
+      const earnedPoints = solvedCount > 0
+        ? Math.round(puzzleScores.reduce((sum, p) => sum + (p.points ?? 100), 0) / totalPuzzles)
+        : 0;
+      const earnedAccuracy = solvedCount > 0
+        ? Math.round(puzzleScores.reduce((sum, p) => sum + (p.accuracy ?? 100), 0) / totalPuzzles)
+        : 0;
+      const earnedScore = earnedPoints > 0 ? Math.max(1, (earnedPoints * 100000) - timeElapsed) : 0;
+
       try {
         await dbService.saveResult(id, {
           studentId,
-          score: 0,
-          displayScore: 0,
-          accuracy: 0,
+          score: earnedScore,
+          displayScore: earnedPoints,
+          accuracy: earnedAccuracy,
           timeElapsed,
-          progress: Math.round((currentIdx / (puzzles.length || 1)) * 100),
-          abandoned: true,
+          progress: Math.round((solvedCount / totalPuzzles) * 100),
+          puzzleDetails: puzzleScores,
+          abandoned: solvedCount === 0,
           wpm: 0
         });
       } catch (_e) {}

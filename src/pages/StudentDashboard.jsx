@@ -77,7 +77,7 @@ const StudentDashboard = () => {
 
       const data = tournamentsRes.value || [];
       const now = new Date();
-      const publicDocs = data.filter(t => !t.isPrivate);
+      const publicDocs = data.filter(t => !t.isPrivate && !t.isTest && !/^test\b/i.test(String(t.name || '').trim()));
 
       const live = publicDocs
         .filter(t => new Date(t.startTime) <= now && new Date(t.endTime) >= now)
@@ -275,7 +275,7 @@ const StudentDashboard = () => {
             <Sparkles size={14} /> OmniArena Platform
           </div>
           <h1 style={{ fontSize: '2.25rem', fontWeight: '800', letterSpacing: '-0.02em', marginBottom: '0.35rem' }}>
-            Welcome back, <span className="text-gradient">{studentDisplayName}</span>
+            {isGuest && recentResults.length === 0 ? 'Welcome,' : 'Welcome back,'} <span className="text-gradient">{studentDisplayName}</span>
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '0.9rem' }}>
             Compete in live tournaments, join private match rooms, or train in solo practice arenas.

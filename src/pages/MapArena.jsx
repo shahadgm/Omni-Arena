@@ -392,7 +392,7 @@ const MapArena = () => {
   }, isPractice);
 
   // --- FEATURE CLICK HANDLER (Find it on the map mode) ---
-  const handleFeatureClick = (clickedFeature) => {
+  const handleFeatureClick = (clickedFeature, clickedCoords = null) => {
     if (showSolution || (feedback && feedback.ok) || !currentFeature) return;
 
     const targetName = (currentFeature.properties?.name || '').toLowerCase();
@@ -419,6 +419,11 @@ const MapArena = () => {
       setResults(prev => [...prev, {
         name: currentFeature.properties.name,
         ok: true,
+        clickedFeatureId: clickedFeature.id || null,
+        clickedFeatureName: clickedFeature.properties?.name || '',
+        clickedCoords: clickedCoords && typeof clickedCoords.lat === 'number' && typeof clickedCoords.lng === 'number'
+          ? { lat: Number(clickedCoords.lat.toFixed(4)), lng: Number(clickedCoords.lng.toFixed(4)) }
+          : null,
         fact: currentFeature.properties?.fact || '',
         subtitle: currentFeature.properties?.subtitle || ''
       }]);
@@ -444,6 +449,7 @@ const MapArena = () => {
     setResults(prev => [...prev, {
       name: currentFeature.properties.name,
       ok: false,
+      skipped: true,
       fact: currentFeature.properties?.fact || '',
       subtitle: currentFeature.properties?.subtitle || ''
     }]);
@@ -472,6 +478,7 @@ const MapArena = () => {
     const newResults = [...results, {
       name: currentFeature.properties.name,
       ok: isCorrect,
+      selectedOptionName: option.name || '',
       fact: currentFeature.properties?.fact || '',
       subtitle: currentFeature.properties?.subtitle || ''
     }];

@@ -613,6 +613,10 @@ export function validateQuizQuestionsClient(questions) {
     return 'At least 1 quiz question is required.';
   }
   for (let i = 0; i < questions.length; i++) {
+    const rawDur = questions[i]?.timeLimitSec;
+    if (rawDur !== undefined && (rawDur === '' || Number.isNaN(Number(rawDur)) || Number(rawDur) < 5 || Number(rawDur) > 600)) {
+      return `Question ${i + 1}: Time limit must be between 5 and 600 seconds.`;
+    }
     try {
       normalizeQuizQuestion(questions[i], i);
     } catch (err) {

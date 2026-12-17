@@ -282,17 +282,34 @@ export function scoreCrosswordSubmission(tournament, secretDoc, submission, serv
   };
 }
 
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 /**
- * Validates Map Geography submissions against tournament target count/locations.
+ * Authoritatively validates Map Geography submissions against tournament coordinates & answers.
  */
 export function scoreMapSubmission(tournament, submission, serverElapsedSec) {
-  const expectedTotal = Array.isArray(tournament?.mapLocations) && tournament.mapLocations.length > 0
-    ? tournament.mapLocations.length
-    : 10;
-
-  const allowedNames = Array.isArray(tournament?.mapLocations) && tournament.mapLocations.length > 0
-    ? new Set(tournament.mapLocations.map((l) => (l.name || l.prompt || '').trim().toLowerCase()))
+  const mapLocations = Array.isArray(tournament?.mapLocations) && tournament.mapLocations.length > 0
+    ? tournament.mapLocations
     : null;
+  const expectedTotal = mapLocations ? mapLocations.length : 10;
+  const qMode = tournament?.questionType === 'name-the-place' ? 'name-the-place' : 'find-on-map';
+
+  const locByNormName = new Map();
+  if (mapLocations) {
+    mapLocations.forEach((loc) => {
+      const k = String(loc.name || loc.prompt || '').trim().toLowerCase();
+      if (k) locByNormName.set(k, loc);
+    });
+  }
 
   const rawDetails = Array.isArray(submission?.mapDetails) ? submission.mapDetails.slice(0, expectedTotal) : [];
   const seenNames = new Set();
@@ -303,14 +320,50 @@ export function scoreMapSubmission(tournament, submission, serverElapsedSec) {
     const cleanName = sanitizeText(item?.name || '', 120).trim();
     const norm = cleanName.toLowerCase();
     if (!norm || seenNames.has(norm)) return;
-    if (allowedNames && !allowedNames.has(norm)) return;
+    if (mapLocations && !locByNormName.has(norm)) return;
     seenNames.add(norm);
 
-    const ok = Boolean(item?.ok);
-    if (ok) validOkCount++;
+    const targetLoc = mapLocations ? locByNormName.get(norm) : null;
+    let verifiedOk = false;
+
+    if (!item?.skipped && targetLoc) {
+      if (qMode === 'name-the-place') {
+        const picked = String(item?.selectedOptionName || '').trim().toLowerCase();
+        const expectedLocName = String(targetLoc.name || targetLoc.prompt || '').trim().toLowerCase();
+        verifiedOk = Boolean(picked && (picked === expectedLocName || expectedLocName.includes(picked)));
+      } else {
+        const cLat = Number(item?.clickedCoords?.lat);
+        const cLng = Number(item?.clickedCoords?.lng);
+        const tLat = Number(targetLoc.lat);
+        const tLng = Number(targetLoc.lng);
+        const clickedFeat = String(item?.clickedFeatureName || '').trim().toLowerCase();
+        const featureMatchesTarget = Boolean(
+          clickedFeat && (
+            clickedFeat === norm ||
+            norm.includes(clickedFeat) ||
+            (clickedFeat.length >= 4 && clickedFeat.includes(norm))
+          )
+        );
+        if (
+          Number.isFinite(cLat) && Number.isFinite(cLng) &&
+          Number.isFinite(tLat) && Number.isFinite(tLng)
+        ) {
+          const allowedKm = featureMatchesTarget
+            ? Math.max(Number(targetLoc.radiusKm) || 500, 1500)
+            : Math.max(Number(targetLoc.radiusKm) || 250, 250);
+          verifiedOk = haversineKm(cLat, cLng, tLat, tLng) <= allowedKm;
+        } else if (featureMatchesTarget) {
+          verifiedOk = true;
+        }
+      }
+    } else if (!item?.skipped && !mapLocations) {
+      verifiedOk = Boolean(item?.ok);
+    }
+
+    if (verifiedOk) validOkCount++;
     sanitizedDetails.push({
       name: cleanName,
-      ok,
+      ok: verifiedOk,
       fact: sanitizeText(item?.fact || '', 240),
       subtitle: sanitizeText(item?.subtitle || '', 120)
     });
@@ -472,25 +525,35 @@ export function scoreStrategySubmission(tournament, submission, serverElapsedSec
     ? tournament.strategyDifficulty
     : (['easy', 'medium', 'hard'].includes(authorMatchDoc.botDifficulty) ? authorMatchDoc.botDifficulty : 'medium');
 
+  const playerCount = variant === 'crownlock' ? 4 : 2;
+  const turnLimitSec = clamp(Math.round((Number(authorMatchDoc.turnTimeMs) || (Number(tournament?.turnTimeSec) || 180) * 1000) / 1000), 30, 600);
+  const maxMatchClockSec = turnLimitSec * playerCount;
   const matchDurationSec = clamp(
     Math.round(((Number(authorMatchDoc.updatedAtMs) || 0) - (Number(authorMatchDoc.createdAtMs) || 0)) / 1000),
     1,
-    86400
+    maxMatchClockSec
   );
-  const timeElapsed = serverElapsedSec > 0 ? Math.max(1, Math.round(serverElapsedSec)) : matchDurationSec;
+  const rawElapsed = serverElapsedSec > 0 ? Math.max(1, Math.round(serverElapsedSec)) : matchDurationSec;
+  const timeElapsed = clamp(rawElapsed, 1, maxMatchClockSec);
 
   const baseWin = variant === 'crownlock' ? 1400 : 1000;
   const diffBonus = difficulty === 'hard' ? 200 : difficulty === 'medium' ? 100 : 0;
   const efficiencyBonus = won ? (maxBarricades - barricadesUsed) * 15 : 0;
   const speedBonus = won ? Math.max(0, 300 - timeElapsed) : 0;
 
+  const isResignLoss = !won && (
+    pState.eliminateReason === 'resigned' ||
+    authorMatchDoc.winReason === 'resignation' ||
+    authorMatchDoc.winReason === 'resigned'
+  );
+
   const score = won
     ? Math.max(100, baseWin + diffBonus + efficiencyBonus + speedBonus)
-    : clamp(progressPct * 2 + Math.min(movesCount * 2, 60), 0, 260);
+    : (isResignLoss ? 0 : clamp(progressPct * 2 + Math.min(movesCount * 2, 60), 0, 260));
 
   const accuracy = won
     ? clamp(Math.round(80 + ((maxBarricades - barricadesUsed) * 2)), 0, 100)
-    : clamp(Math.round(progressPct * 0.6), 0, 90);
+    : (isResignLoss ? 0 : clamp(Math.round(progressPct * 0.6), 0, 90));
 
   const rawOutcome = won
     ? 'win'
@@ -503,14 +566,16 @@ export function scoreStrategySubmission(tournament, submission, serverElapsedSec
     progress: won ? 100 : progressPct,
     wpm: 0,
     timeElapsed,
+    won,
     matchId: sanitizeText(String(authorMatchDoc.matchId || ''), 120),
     strategyDetails: {
       variant,
+      won,
       outcome: sanitizeText(String(rawOutcome), 30),
       barricadesUsed,
       movesCount,
       difficulty,
-      playerCount: variant === 'crownlock' ? 4 : 2
+      playerCount
     }
   };
 }
@@ -531,6 +596,7 @@ export function buildPublicLeaderboardProjection(competitionId, resultData) {
     correctAnswers: typeof resultData.correctAnswers === 'number' ? resultData.correctAnswers : null,
     totalQuestions: typeof resultData.totalQuestions === 'number' ? resultData.totalQuestions : null,
     sectionDetails: Array.isArray(resultData.sectionDetails) ? resultData.sectionDetails : null,
+    won: typeof resultData.won === 'boolean' ? resultData.won : null,
     abandoned: Boolean(resultData.abandoned),
     date: resultData.date
   };

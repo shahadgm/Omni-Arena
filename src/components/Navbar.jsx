@@ -446,31 +446,33 @@ const Navbar = ({ theme, toggleTheme }) => {
             )}
           </div>
 
-          {/* Hamburger toggle for mobile screens (< 768px) */}
-          <button
-            type="button"
-            className="mobile-menu-toggle"
-            onClick={() => setMobileMenuOpen(prev => !prev)}
-            aria-label="Toggle navigation menu"
-            aria-expanded={mobileMenuOpen}
-            aria-controls="omni-mobile-nav"
-            style={{
-              display: 'none',
-              background: 'var(--surface-2)',
-              border: '1px solid var(--border)',
-              color: 'var(--text-primary)',
-              cursor: 'pointer',
-              width: '40px',
-              height: '40px',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: '8px',
-              flexShrink: 0
-            }}
-          >
-            {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
         </div>
+
+        {/* Hamburger toggle for mobile screens (< 768px) placed outside desktop-nav-links so mobile media query shows it cleanly */}
+        <button
+          type="button"
+          className="mobile-menu-toggle"
+          onClick={() => setMobileMenuOpen(prev => !prev)}
+          aria-label="Toggle navigation menu"
+          aria-expanded={mobileMenuOpen}
+          aria-controls="omni-mobile-nav"
+          style={{
+            display: 'none',
+            background: 'var(--surface-2)',
+            border: '1px solid var(--border)',
+            color: 'var(--text-primary)',
+            cursor: 'pointer',
+            width: '40px',
+            height: '40px',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: '8px',
+            flexShrink: 0,
+            marginLeft: 'auto'
+          }}
+        >
+          {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
+        </button>
       </nav>
 
       {/* Mobile Menu Backdrop & Scrollable Dropdown */}

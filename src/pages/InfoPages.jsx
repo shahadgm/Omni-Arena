@@ -152,15 +152,19 @@ export const PrivacyPage = () => (
 
       <Card style={{ padding: '1.75rem' }}>
         <h2 style={{ fontSize: '1.15rem', fontWeight: '700', marginBottom: '0.65rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <Eye size={20} color="var(--gold)" /> Accounts, Guest Sessions &amp; Leaderboards
+          <Eye size={20} color="var(--gold)" /> Accounts, Stored Data &amp; Removal Requests
         </h2>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.7, margin: 0 }}>
-          Guest sessions store only a display label and anonymous Firebase authentication token locally in browser storage so
-          you can join matches immediately. Registered Google and Member accounts store profile usernames, display names,
-          hosted tournaments, and competitive match results in Firebase Firestore so scores and history persist across devices.
-          Private tournament codes, Blind Typing printed passages, and quiz answer keys stay server-side. When Google Analytics 4
-          (<code>G-KCRK1N14F3</code>) is loaded for aggregate traffic measurement, IP anonymization is enabled and browsers
-          sending a <code>Do Not Track</code> signal are automatically opted out.
+        <ul style={{ margin: '0 0 0.9rem 0', paddingLeft: '1.25rem', color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.75, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+          <li><strong>Guest sessions:</strong> Store only your display name and anonymous Firebase session identifier locally in browser storage so you can join rooms and submit scores.</li>
+          <li><strong>Registered &amp; Google accounts:</strong> Store username, display name, hashed credentials (PBKDF2-SHA256 for password sign-ups) or Google UID/verified email, hosted tournaments, and match score records in Firebase Firestore.</li>
+          <li><strong>Server protection &amp; rate limiting:</strong> Private room codes, Blind Typing reference passages, and quiz answer keys stay server-side. Short-lived hashed IP rate-limit counters guard login, registration, room-code joins, and feedback endpoints.</li>
+          <li><strong>Optional analytics:</strong> When Google Analytics 4 (<code>G-KCRK1N14F3</code>) runs for aggregate traffic metrics, IP anonymization is active and <code>Do Not Track</code> requests are opted out automatically.</li>
+        </ul>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', lineHeight: 1.65, margin: 0 }}>
+          <strong>Data removal requests:</strong> To request deletion of an account, hosted event, or public leaderboard entry, submit a request via the{' '}
+          <Link to="/feedback" style={{ color: 'var(--primary-text)', fontWeight: '600', textDecoration: 'none' }}>Feedback &amp; Support Form</Link>{' '}
+          or open an issue on the{' '}
+          <a href="https://github.com/shahadgm/Omni-Arena/issues" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary-text)', fontWeight: '600', textDecoration: 'none' }}>GitHub Repository</a>.
         </p>
       </Card>
     </div>

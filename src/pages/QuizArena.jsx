@@ -139,12 +139,16 @@ const QuizArena = () => {
     init();
   }, [id, navigate, studentId]);
 
-  // Initialize question timer strictly AFTER the question renders
+  // Initialize question timer strictly AFTER the question paints on screen
   useEffect(() => {
-    if (!tournament || completed) return;
+    if (!tournament || completed) return undefined;
     const q = tournament.quizQuestions?.[currentQuestionIdx];
-    if (!q) return;
-    setTimeLeft(q.timeLimitSec || 30);
+    if (!q) return undefined;
+    const limit = Number(q.timeLimitSec) >= 5 ? Number(q.timeLimitSec) : 30;
+    const rafId = requestAnimationFrame(() => {
+      setTimeLeft(limit);
+    });
+    return () => cancelAnimationFrame(rafId);
   }, [tournament, currentQuestionIdx, completed]);
 
   useEffect(() => {
