@@ -443,7 +443,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.12s ease-out forwards;
+  animation: fadeIn 0.06s ease-out forwards;
 }
 
 /* Scrollbar */
@@ -640,7 +640,7 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid var(--border);
   color: var(--text-primary);
   width: 100%;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  transition: border-color 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
 }
 
 .select-ui:focus,
@@ -751,9 +751,9 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Tactile Interactive Cards */
 .card-hoverable {
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.2s ease,
-              box-shadow 0.2s ease;
+  transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.1s ease,
+              box-shadow 0.1s ease;
 }
 
 .card-hoverable:hover {
@@ -772,7 +772,7 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid var(--border);
   color: var(--text-primary);
   width: 100%;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  transition: border-color 0.1s ease, box-shadow 0.1s ease, background-color 0.1s ease;
 }
 
 .input-ui:focus {
@@ -966,10 +966,10 @@ h1, h2, h3, h4, h5, h6 {
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
-  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.18s ease,
-              box-shadow 0.18s ease,
-              background-color 0.18s ease;
+  transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.1s ease,
+              box-shadow 0.1s ease,
+              background-color 0.1s ease;
 }
 
 .admin-kpi-card:hover {

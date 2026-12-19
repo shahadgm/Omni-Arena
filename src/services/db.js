@@ -21,8 +21,37 @@ import { sessionService } from './session';
 let verifiedAdminUid = null;
 let tournamentsCache = null;
 let tournamentsInFlight = null;
-const TOURNAMENT_CACHE_TTL_MS = 60 * 1000;
+const tournamentDocCache = new Map();
+const tournamentDocInFlight = new Map();
+const leaderboardCache = new Map();
+const leaderboardInFlight = new Map();
+const historyCache = new Map();
+let hostedTournamentsCache = null;
+
+const TOURNAMENT_CACHE_TTL_MS = 2 * 60 * 1000;
+const TOURNAMENT_STALE_TTL_MS = 15 * 60 * 1000;
+const TOURNAMENT_DOC_TTL_MS = 30 * 1000;
+const LEADERBOARD_TTL_MS = 20 * 1000;
+const LEADERBOARD_STALE_TTL_MS = 10 * 60 * 1000;
+const USER_LIST_TTL_MS = 45 * 1000;
+
 const SESSION_TOURNAMENTS_KEY = 'omni_tournaments_cache_v1';
+const LOCAL_TOURNAMENTS_KEY = 'omni_tournaments_swr_v1';
+
+function readStorageJson(storage, key) {
+  try {
+    const raw = storage?.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function writeStorageJson(storage, key, val) {
+  try {
+    storage?.setItem(key, JSON.stringify(val));
+  } catch (_e) {}
+}
 
 function withTimeout(promise, ms = 10000, msg = 'Network request timed out. Please check your connection.') {
   let timerId = null;
@@ -37,9 +66,31 @@ function withTimeout(promise, ms = 10000, msg = 'Network request timed out. Plea
 export function invalidateTournamentsCache() {
   tournamentsCache = null;
   tournamentsInFlight = null;
+  hostedTournamentsCache = null;
+  tournamentDocCache.clear();
+  tournamentDocInFlight.clear();
   try {
     sessionStorage.removeItem(SESSION_TOURNAMENTS_KEY);
+    localStorage.removeItem(LOCAL_TOURNAMENTS_KEY);
   } catch (_e) {}
+}
+
+export function invalidateLeaderboardCache(competitionId = null) {
+  if (competitionId) {
+    leaderboardCache.delete(competitionId);
+    leaderboardInFlight.delete(competitionId);
+    try {
+      sessionStorage.removeItem(`omni_lb_v1_${competitionId}`);
+    } catch (_e) {}
+  } else {
+    leaderboardCache.clear();
+    leaderboardInFlight.clear();
+  }
+}
+
+export function invalidateUserDataCaches() {
+  historyCache.clear();
+  hostedTournamentsCache = null;
 }
 
 export async function callFn(name, payload = {}) {
@@ -123,6 +174,24 @@ async function syncTokenSession(userObj, { forceRefresh = true } = {}) {
 }
 
 export const dbService = {
+  getCachedTournamentsSync(maxItems = 100) {
+    const now = Date.now();
+    if (tournamentsCache && Array.isArray(tournamentsCache.data) && now - tournamentsCache.ts < TOURNAMENT_STALE_TTL_MS) {
+      return tournamentsCache.data.slice(0, maxItems);
+    }
+    const ss = readStorageJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, SESSION_TOURNAMENTS_KEY);
+    if (ss && Array.isArray(ss.data) && now - ss.ts < TOURNAMENT_STALE_TTL_MS) {
+      tournamentsCache = ss;
+      return ss.data.slice(0, maxItems);
+    }
+    const ls = readStorageJson(typeof localStorage !== 'undefined' ? localStorage : null, LOCAL_TOURNAMENTS_KEY);
+    if (ls && Array.isArray(ls.data) && now - ls.ts < TOURNAMENT_STALE_TTL_MS) {
+      tournamentsCache = ls;
+      return ls.data.slice(0, maxItems);
+    }
+    return null;
+  },
+
   async getTournaments(maxItems = 100, { forceRefresh = false } = {}) {
     if (
       !forceRefresh &&
@@ -134,16 +203,11 @@ export const dbService = {
     }
 
     if (!forceRefresh) {
-      try {
-        const raw = sessionStorage.getItem(SESSION_TOURNAMENTS_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.data) && Date.now() - parsed.ts < TOURNAMENT_CACHE_TTL_MS && (parsed.maxItems || 100) >= maxItems) {
-            tournamentsCache = parsed;
-            return parsed.data.slice(0, maxItems);
-          }
-        }
-      } catch (_e) {}
+      const ss = readStorageJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, SESSION_TOURNAMENTS_KEY);
+      if (ss && Array.isArray(ss.data) && Date.now() - ss.ts < TOURNAMENT_CACHE_TTL_MS && (ss.maxItems || 100) >= maxItems) {
+        tournamentsCache = ss;
+        return ss.data.slice(0, maxItems);
+      }
     }
 
     if (!forceRefresh && tournamentsInFlight) {
@@ -159,14 +223,16 @@ export const dbService = {
         'Timed out loading tournaments from server.'
       );
       const tournaments = [];
+      const fetchedAt = Date.now();
       snapshot.forEach((docSnap) => {
-        tournaments.push({ id: docSnap.id, ...docSnap.data() });
+        const docObj = { id: docSnap.id, ...docSnap.data() };
+        tournaments.push(docObj);
+        tournamentDocCache.set(docSnap.id, { data: docObj, ts: fetchedAt });
       });
-      const cacheObj = { data: tournaments, maxItems: Math.max(maxItems, 100), ts: Date.now() };
+      const cacheObj = { data: tournaments, maxItems: Math.max(maxItems, 100), ts: fetchedAt };
       tournamentsCache = cacheObj;
-      try {
-        sessionStorage.setItem(SESSION_TOURNAMENTS_KEY, JSON.stringify(cacheObj));
-      } catch (_e) {}
+      writeStorageJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, SESSION_TOURNAMENTS_KEY, cacheObj);
+      writeStorageJson(typeof localStorage !== 'undefined' ? localStorage : null, LOCAL_TOURNAMENTS_KEY, cacheObj);
       return tournaments;
     })();
 
@@ -212,9 +278,21 @@ export const dbService = {
     return callFn(isAdmin ? 'adminGetTournament' : 'hostGetTournament', { tournamentId: id });
   },
 
-  async getHostedTournaments() {
+  getCachedHostedTournamentsSync() {
+    if (hostedTournamentsCache && Date.now() - hostedTournamentsCache.ts < TOURNAMENT_STALE_TTL_MS) {
+      return hostedTournamentsCache.data;
+    }
+    return null;
+  },
+
+  async getHostedTournaments({ forceRefresh = false } = {}) {
+    if (!forceRefresh && hostedTournamentsCache && Date.now() - hostedTournamentsCache.ts < USER_LIST_TTL_MS) {
+      return hostedTournamentsCache.data;
+    }
     const res = await callFn('hostGetTournaments');
-    return res?.tournaments || [];
+    const list = res?.tournaments || [];
+    hostedTournamentsCache = { data: list, ts: Date.now() };
+    return list;
   },
 
   async createTournament(tournament) {
@@ -237,11 +315,13 @@ export const dbService = {
 
   async resetLeaderboard(competitionId) {
     invalidateTournamentsCache();
+    invalidateLeaderboardCache(competitionId);
     return callFn('adminResetLeaderboard', { competitionId });
   },
 
   async allowStudentRetake(competitionId, studentId) {
     invalidateTournamentsCache();
+    invalidateLeaderboardCache(competitionId);
     return callFn('adminAllowStudentRetake', { competitionId, studentId });
   },
 
@@ -250,18 +330,52 @@ export const dbService = {
     return true;
   },
 
-  async getTournament(id) {
-    try {
-      const docRef = doc(db, 'tournaments', id);
-      const docSnap = await withTimeout(getDoc(docRef), 10000, 'Timed out loading tournament.');
-      if (docSnap.exists()) {
-        return { id: docSnap.id, ...docSnap.data() };
-      }
-      return null;
-    } catch (error) {
-      console.error('Error getting tournament:', error);
-      return null;
+  getCachedTournamentSync(id) {
+    if (!id) return null;
+    const cached = tournamentDocCache.get(id);
+    if (cached && Date.now() - cached.ts < TOURNAMENT_STALE_TTL_MS) {
+      return cached.data;
     }
+    const list = this.getCachedTournamentsSync(200);
+    if (Array.isArray(list)) {
+      const found = list.find((t) => t.id === id);
+      if (found) return found;
+    }
+    return null;
+  },
+
+  async getTournament(id, { forceRefresh = false } = {}) {
+    if (!id) return null;
+    if (!forceRefresh) {
+      const cached = tournamentDocCache.get(id);
+      if (cached && Date.now() - cached.ts < TOURNAMENT_DOC_TTL_MS) {
+        return cached.data;
+      }
+      if (tournamentDocInFlight.has(id)) {
+        return tournamentDocInFlight.get(id);
+      }
+    }
+
+    const fetchPromise = (async () => {
+      try {
+        const docRef = doc(db, 'tournaments', id);
+        const docSnap = await withTimeout(getDoc(docRef), 10000, 'Timed out loading tournament.');
+        if (docSnap.exists()) {
+          const data = { id: docSnap.id, ...docSnap.data() };
+          tournamentDocCache.set(id, { data, ts: Date.now() });
+          return data;
+        }
+        return null;
+      } catch (error) {
+        console.error('Error getting tournament:', error);
+        return null;
+      } finally {
+        tournamentDocInFlight.delete(id);
+      }
+    })();
+
+    tournamentDocInFlight.set(id, fetchPromise);
+    return fetchPromise;
   },
 
   async checkPrivateAccess(tournamentId) {
@@ -288,6 +402,8 @@ export const dbService = {
   },
 
   async saveResult(competitionId, result) {
+    invalidateLeaderboardCache(competitionId);
+    historyCache.clear();
     return callFn('submitTournamentResult', {
       competitionId,
       submission: result || {}
@@ -295,6 +411,8 @@ export const dbService = {
   },
 
   async submitBlindTyping(competitionId, { attemptId, typedText, clientEvents, abandoned = false } = {}) {
+    invalidateLeaderboardCache(competitionId);
+    historyCache.clear();
     return callFn('submitBlindTyping', {
       competitionId,
       attemptId,
@@ -369,99 +487,136 @@ export const dbService = {
     }
   },
 
-  async getLeaderboard(competitionId, maxEntries = 200, { includeOwnDetails = true } = {}) {
-    try {
-      const q = query(
-        collection(db, 'leaderboardEntries'),
-        where('competitionId', '==', competitionId),
-        limit(maxEntries)
-      );
-      const snapshot = await getDocs(q);
-      const rawData = [];
-      snapshot.forEach((docSnap) => {
-        rawData.push({ id: docSnap.id, ...docSnap.data() });
-      });
-
-      // Optionally enrich with detail fields for managers (all rows) or current authenticated user (own quiz row)
-      const activeAuth = getSafeAuth() || auth;
-      const fbUser = activeAuth?.currentUser;
-      const isManager = authService.isAdmin();
-
-      if (fbUser && (isManager || includeOwnDetails)) {
-        try {
-          if (isManager) {
-            const detailSnap = await getDocs(
-              query(collection(db, 'results'), where('competitionId', '==', competitionId), limit(maxEntries))
-            );
-            const detailMap = new Map();
-            detailSnap.forEach((d) => detailMap.set(d.id, d.data()));
-            rawData.forEach((row) => {
-              const full = detailMap.get(row.id);
-              if (full) {
-                if (full.quizDetails) row.quizDetails = full.quizDetails;
-                if (full.mapDetails) row.mapDetails = full.mapDetails;
-              }
-            });
-          } else {
-            const ownSnap = await getDocs(
-              query(
-                collection(db, 'results'),
-                where('competitionId', '==', competitionId),
-                where('uid', '==', fbUser.uid),
-                limit(5)
-              )
-            );
-            const ownMap = new Map();
-            ownSnap.forEach((d) => ownMap.set(d.id, d.data()));
-            rawData.forEach((row) => {
-              const full = ownMap.get(row.id);
-              if (full && full.quizDetails) {
-                row.quizDetails = full.quizDetails;
-              }
-            });
-          }
-        } catch (_detailErr) {
-          // Non-fatal if details restricted by hideLeaderboard / rules
-        }
-      }
-
-      const compareEntries = (a, b) => {
-        const scoreDiff = (b.score || 0) - (a.score || 0);
-        if (scoreDiff !== 0) return scoreDiff;
-        const accDiff = (b.accuracy || 0) - (a.accuracy || 0);
-        if (accDiff !== 0) return accDiff;
-        const progDiff = (b.progress || 0) - (a.progress || 0);
-        if (progDiff !== 0) return progDiff;
-        if (typeof a.timeElapsed === 'number' && typeof b.timeElapsed === 'number' && a.timeElapsed !== b.timeElapsed) {
-          return a.timeElapsed - b.timeElapsed;
-        }
-        const charsDiff = (b.charsTyped || 0) - (a.charsTyped || 0);
-        if (charsDiff !== 0) return charsDiff;
-        return (b.wpm || 0) - (a.wpm || 0);
-      };
-
-      rawData.sort(compareEntries);
-
-      const seen = new Set();
-      return rawData.filter((entry) => {
-        const key = (entry.studentId || entry.id).toLowerCase();
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    } catch (error) {
-      console.error('Error fetching leaderboard:', error);
-      return [];
+  getCachedLeaderboardSync(competitionId) {
+    if (!competitionId) return null;
+    const now = Date.now();
+    const mem = leaderboardCache.get(competitionId);
+    if (mem && now - mem.ts < LEADERBOARD_STALE_TTL_MS) {
+      return mem.data;
     }
+    const ss = readStorageJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, `omni_lb_v1_${competitionId}`);
+    if (ss && Array.isArray(ss.data) && now - ss.ts < LEADERBOARD_STALE_TTL_MS) {
+      leaderboardCache.set(competitionId, ss);
+      return ss.data;
+    }
+    return null;
   },
 
-  async getStudentHistory(studentId, maxItems = 100) {
+  async getLeaderboard(competitionId, maxEntries = 200, { includeOwnDetails = true, forceRefresh = false } = {}) {
+    if (!competitionId) return [];
+    const now = Date.now();
+    if (!forceRefresh) {
+      const mem = leaderboardCache.get(competitionId);
+      if (mem && now - mem.ts < LEADERBOARD_TTL_MS) {
+        return mem.data;
+      }
+      if (leaderboardInFlight.has(competitionId)) {
+        return leaderboardInFlight.get(competitionId);
+      }
+    }
+
+    const fetchPromise = (async () => {
+      try {
+        const activeAuth = getSafeAuth() || auth;
+        const fbUser = activeAuth?.currentUser;
+        const isManager = authService.isAdmin();
+
+        const lbQuery = query(
+          collection(db, 'leaderboardEntries'),
+          where('competitionId', '==', competitionId),
+          limit(maxEntries)
+        );
+
+        const detailPromise = (fbUser && (isManager || includeOwnDetails))
+          ? getDocs(
+              isManager
+                ? query(collection(db, 'results'), where('competitionId', '==', competitionId), limit(maxEntries))
+                : query(collection(db, 'results'), where('competitionId', '==', competitionId), where('uid', '==', fbUser.uid), limit(5))
+            ).catch(() => null)
+          : Promise.resolve(null);
+
+        const [snapshot, detailSnap] = await Promise.all([getDocs(lbQuery), detailPromise]);
+        const rawData = [];
+        snapshot.forEach((docSnap) => {
+          rawData.push({ id: docSnap.id, ...docSnap.data() });
+        });
+
+        if (detailSnap) {
+          const detailMap = new Map();
+          detailSnap.forEach((d) => detailMap.set(d.id, d.data()));
+          rawData.forEach((row) => {
+            const full = detailMap.get(row.id);
+            if (full) {
+              if (full.quizDetails) row.quizDetails = full.quizDetails;
+              if (isManager && full.mapDetails) row.mapDetails = full.mapDetails;
+            }
+          });
+        }
+
+        const compareEntries = (a, b) => {
+          const scoreDiff = (b.score || 0) - (a.score || 0);
+          if (scoreDiff !== 0) return scoreDiff;
+          const accDiff = (b.accuracy || 0) - (a.accuracy || 0);
+          if (accDiff !== 0) return accDiff;
+          const progDiff = (b.progress || 0) - (a.progress || 0);
+          if (progDiff !== 0) return progDiff;
+          if (typeof a.timeElapsed === 'number' && typeof b.timeElapsed === 'number' && a.timeElapsed !== b.timeElapsed) {
+            return a.timeElapsed - b.timeElapsed;
+          }
+          const charsDiff = (b.charsTyped || 0) - (a.charsTyped || 0);
+          if (charsDiff !== 0) return charsDiff;
+          return (b.wpm || 0) - (a.wpm || 0);
+        };
+
+        rawData.sort(compareEntries);
+
+        const seen = new Set();
+        const deduped = rawData.filter((entry) => {
+          const key = (entry.studentId || entry.id).toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+
+        const cacheEntry = { data: deduped, ts: Date.now() };
+        leaderboardCache.set(competitionId, cacheEntry);
+        writeStorageJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, `omni_lb_v1_${competitionId}`, cacheEntry);
+        return deduped;
+      } catch (error) {
+        console.error('Error fetching leaderboard:', error);
+        return [];
+      } finally {
+        leaderboardInFlight.delete(competitionId);
+      }
+    })();
+
+    leaderboardInFlight.set(competitionId, fetchPromise);
+    return fetchPromise;
+  },
+
+  getCachedStudentHistorySync(studentId) {
+    if (!studentId || studentId.startsWith('guest:')) return null;
+    const cached = historyCache.get(studentId);
+    if (cached && Date.now() - cached.ts < TOURNAMENT_STALE_TTL_MS) {
+      return cached.data;
+    }
+    return null;
+  },
+
+  async getStudentHistory(studentId, maxItems = 100, { forceRefresh = false } = {}) {
     if (!studentId || studentId.startsWith('guest:') || authService.isGuest()) {
       return [];
     }
     const activeAuth = getSafeAuth() || auth;
     const fbUser = activeAuth?.currentUser;
     if (!fbUser) return [];
+
+    if (!forceRefresh) {
+      const cached = historyCache.get(studentId);
+      if (cached && Date.now() - cached.ts < USER_LIST_TTL_MS) {
+        return cached.data;
+      }
+    }
 
     try {
       const [snapUid, snapReleasedBlind] = await Promise.all([
@@ -485,7 +640,9 @@ export const dbService = {
         snapLegacy.forEach((docSnap) => historyMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() }));
       }
 
-      return Array.from(historyMap.values()).sort((a, b) => new Date(b.date) - new Date(a.date));
+      const sorted = Array.from(historyMap.values()).sort((a, b) => new Date(b.date) - new Date(a.date));
+      historyCache.set(studentId, { data: sorted, ts: Date.now() });
+      return sorted;
     } catch (error) {
       console.error('Error fetching student history:', error);
       return [];
@@ -603,7 +760,7 @@ export const authService = {
     });
 
     await signInWithCustomToken(activeAuth, data.customToken);
-    return syncTokenSession(data.user, { forceRefresh: true });
+    return syncTokenSession(data.user, { forceRefresh: false });
   },
 
   async login(username, password) {
@@ -621,7 +778,24 @@ export const authService = {
     });
 
     await signInWithCustomToken(activeAuth, data.customToken);
-    return syncTokenSession(data.user, { forceRefresh: true });
+    return syncTokenSession(data.user, { forceRefresh: false });
+  },
+
+  async checkContestantAvailability(username) {
+    const clean = (username || '').trim().toLowerCase();
+    if (!clean) return { exists: false, isBanned: false, isSuspended: false, reason: '' };
+    try {
+      const res = await callFn('checkUsernameAvailability', { username: clean });
+      return {
+        exists: Boolean(res.exists),
+        isBanned: Boolean(res.isBanned),
+        isSuspended: Boolean(res.isSuspended),
+        suspendedUntil: res.suspendedUntil || null,
+        reason: res.isBanned ? 'Banned by administrator.' : (res.isSuspended ? 'Temporarily suspended.' : '')
+      };
+    } catch (_error) {
+      return { exists: false, isBanned: false, isSuspended: false, reason: '' };
+    }
   },
 
   async checkUsernameExists(username) {
@@ -729,6 +903,8 @@ export const authService = {
 
   async logout() {
     verifiedAdminUid = null;
+    invalidateUserDataCaches();
+    invalidateLeaderboardCache();
     await sessionService.logout();
   },
 
@@ -751,7 +927,7 @@ export const authService = {
 
     const data = await callFn('createGuestSession', { displayName: cleanName, deviceId });
     await signInWithCustomToken(activeAuth, data.customToken);
-    return syncTokenSession(data.user, { forceRefresh: true });
+    return syncTokenSession(data.user, { forceRefresh: false });
   },
 
   getCurrentUser() {

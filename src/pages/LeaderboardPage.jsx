@@ -204,32 +204,61 @@ const LeaderboardPage = () => {
     } catch (e) {}
 
     const fetchLeaderboard = async () => {
-      setLoading(true);
       setFetchError('');
       setNotFound(false);
-      setTournament(null);
-      setLeaderboard([]);
       setSearchQuery('');
       setCurrentPage(1);
 
       // Directory mode: When accessing /leaderboard with no :id
       if (!id) {
+        setTournament(null);
+        setLeaderboard([]);
+        const cachedList = reloadTick === 0 ? dbService.getCachedTournamentsSync(100) : null;
+        if (cachedList) {
+          setAvailableTournaments(cachedList);
+          setTitle('Standings & Leaderboards');
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
         try {
-          const tournamentsList = await dbService.getTournaments();
+          const tournamentsList = await dbService.getTournaments(100, { forceRefresh: reloadTick > 0 });
           setAvailableTournaments(tournamentsList || []);
           setTitle('Standings & Leaderboards');
         } catch (err) {
           console.error('Error fetching tournaments list for leaderboard directory:', err);
-          setFetchError(err?.message || 'Unable to load leaderboards. Please check your connection and retry.');
+          if (!cachedList) {
+            setFetchError(err?.message || 'Unable to load leaderboards. Please check your connection and retry.');
+          }
         } finally {
           setLoading(false);
         }
         return;
       }
 
+      // Check instant SWR cache when entering a specific leaderboard
+      const isPracticeId = id.startsWith('practice-');
+      const cachedT = !isPracticeId ? dbService.getCachedTournamentSync(id) : null;
+      const canUseCachedLb = reloadTick === 0 && (isPracticeId || (cachedT && !cachedT.hideLeaderboard && !(cachedT.gameType === 'typing' && cachedT.typingMode === 'blind')));
+      const cachedLb = canUseCachedLb ? dbService.getCachedLeaderboardSync(id) : null;
+
+      if (cachedLb) {
+        if (cachedT) {
+          setTournament(cachedT);
+          setTitle(cachedT.name);
+          setGameType(cachedT.gameType || 'typing');
+        }
+        setLeaderboard(cachedLb);
+        setLoading(false);
+      } else {
+        setTournament(null);
+        setLeaderboard([]);
+        setLoading(true);
+      }
+
       try {
         let detectedGameType = 'typing';
-        if (id.startsWith('practice-')) {
+        if (isPracticeId) {
           const type = id.replace('practice-', '');
           setTitle(`${type.charAt(0).toUpperCase() + type.slice(1)} Practice Mode`);
           if (id.startsWith('practice-quiz')) detectedGameType = 'quiz';
@@ -238,7 +267,7 @@ const LeaderboardPage = () => {
           else detectedGameType = 'typing';
           setGameType(detectedGameType);
         } else {
-          const t = await dbService.getTournament(id);
+          const t = await dbService.getTournament(id, { forceRefresh: reloadTick > 0 });
           if (t) {
             setTournament(t);
             setTitle(t.name);
@@ -257,12 +286,15 @@ const LeaderboardPage = () => {
         }
 
         const data = await dbService.getLeaderboard(id, 200, {
-          includeOwnDetails: detectedGameType === 'quiz'
+          includeOwnDetails: detectedGameType === 'quiz',
+          forceRefresh: reloadTick > 0
         });
         setLeaderboard(data || []);
       } catch (err) {
         console.error('Error loading standings:', err);
-        setFetchError(err?.message || 'Unable to load standings.');
+        if (!cachedLb) {
+          setFetchError(err?.message || 'Unable to load standings.');
+        }
       } finally {
         setLoading(false);
       }

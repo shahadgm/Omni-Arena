@@ -2,6 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallba
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { sessionService, SESSION_EVENT } from '../services/session';
 import soundEngine from '../utils/soundEffects';
+import { getPrefetchHandlers, prefetchRoute } from '../utils/routePrefetch';
 import {
   Keyboard, LogOut, Shield, Sun, Moon, PlusCircle, Trophy, User, Menu, X,
   Clock, MessageSquare, Volume2, VolumeX, MapPin, Sparkles, Award, ChevronDown, Radio
@@ -345,6 +346,7 @@ const Navbar = ({ theme, toggleTheme }) => {
                 to={item.to}
                 className={getDesktopLinkClass(item.to, item.prefixMatch)}
                 aria-current={isPathActive(item.to, item.prefixMatch) ? 'page' : undefined}
+                {...getPrefetchHandlers(item.to)}
               >
                 {item.icon} {item.label}
               </Link>
@@ -356,6 +358,8 @@ const Navbar = ({ theme, toggleTheme }) => {
                   ref={moreBtnRef}
                   type="button"
                   onClick={() => setMoreMenuOpen(prev => !prev)}
+                  onMouseEnter={() => overflowItems.forEach(item => prefetchRoute(item.to))}
+                  onFocus={() => overflowItems.forEach(item => prefetchRoute(item.to))}
                   onKeyDown={handleMoreTriggerKeyDown}
                   className={`nav-link-pill ${hasActiveOverflow || moreMenuOpen ? 'is-active' : ''}`.trim()}
                   aria-haspopup="menu"
@@ -364,7 +368,7 @@ const Navbar = ({ theme, toggleTheme }) => {
                   style={{ border: 'none', background: hasActiveOverflow || moreMenuOpen ? undefined : 'transparent', cursor: 'pointer', fontFamily: 'inherit' }}
                 >
                   <span>More</span>
-                  <ChevronDown size={14} style={{ transform: moreMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }} />
+                  <ChevronDown size={14} style={{ transform: moreMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.12s ease' }} />
                 </button>
 
                 {moreMenuOpen && (
@@ -378,6 +382,7 @@ const Navbar = ({ theme, toggleTheme }) => {
                         aria-current={isPathActive(item.to, item.prefixMatch) ? 'page' : undefined}
                         onClick={() => setMoreMenuOpen(false)}
                         onKeyDown={handleMenuItemKeyDown}
+                        {...getPrefetchHandlers(item.to)}
                       >
                         {item.icon} {item.label}
                       </Link>
@@ -393,7 +398,12 @@ const Navbar = ({ theme, toggleTheme }) => {
             {isAuthenticated ? (
               <>
                 {isAdmin && (
-                  <Link to="/admin/dashboard" className={getDesktopLinkClass('/admin', true)} aria-current={isPathActive('/admin', true) ? 'page' : undefined}>
+                  <Link
+                    to="/admin/dashboard"
+                    className={getDesktopLinkClass('/admin', true)}
+                    aria-current={isPathActive('/admin', true) ? 'page' : undefined}
+                    {...getPrefetchHandlers('/admin/dashboard')}
+                  >
                     <Shield size={15} /> Admin
                   </Link>
                 )}

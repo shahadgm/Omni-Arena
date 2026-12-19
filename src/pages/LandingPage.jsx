@@ -11,6 +11,29 @@ import {
   Award, Calendar, ArrowRight, CheckCircle2, Globe, Radio
 } from 'lucide-react';
 import { sessionService } from '../services/session';
+import { getPrefetchHandlers, prefetchRoute } from '../utils/routePrefetch';
+
+function readCachedPublicTournamentsSync() {
+  try {
+    const raw = sessionStorage.getItem('omni_tournaments_cache_v1') || localStorage.getItem('omni_tournaments_swr_v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.data)) return null;
+    if (Date.now() - (parsed.ts || 0) > 15 * 60 * 1000) return null;
+    const now = Date.now();
+    return parsed.data
+      .filter(t => !t.isPrivate && new Date(t.endTime).getTime() >= now)
+      .sort((a, b) => {
+        const aLive = new Date(a.startTime).getTime() <= now ? 0 : 1;
+        const bLive = new Date(b.startTime).getTime() <= now ? 0 : 1;
+        if (aLive !== bLive) return aLive - bLive;
+        return new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
+      })
+      .slice(0, 3);
+  } catch (_e) {
+    return null;
+  }
+}
 
 const FAQS = [
   {
@@ -84,8 +107,9 @@ const LandingPage = () => {
   const [accountMode, setAccountMode] = useState('login'); // 'login' | 'register'
   const [openFaq, setOpenFaq] = useState(null);
   const [activeSession, setActiveSession] = useState(() => sessionService.getCurrentUser());
-  const [publicCompetitions, setPublicCompetitions] = useState([]);
-  const [competitionsLoaded, setCompetitionsLoaded] = useState(false);
+  const initialCachedComps = React.useMemo(() => readCachedPublicTournamentsSync(), []);
+  const [publicCompetitions, setPublicCompetitions] = useState(() => initialCachedComps || []);
+  const [competitionsLoaded, setCompetitionsLoaded] = useState(() => initialCachedComps !== null);
 
   // Contestant entry state
   const [contestantId, setContestantId] = useState('');
@@ -161,23 +185,23 @@ const LandingPage = () => {
     }
 
     setLoading(true);
+    prefetchRoute('/dashboard');
     try {
       const { authService } = await import('../services/db');
-      const banCheck = await authService.checkUserBanStatus(cleanId);
-      if (banCheck.isBanned) {
-        setError(`Access Denied: Contestant "${cleanId}" is permanently banned. (${banCheck.reason})`);
+      const avail = await authService.checkContestantAvailability(cleanId);
+      if (avail.isBanned) {
+        setError(`Access Denied: Contestant "${cleanId}" is permanently banned. (${avail.reason})`);
         setLoading(false);
         return;
       }
-      if (banCheck.isSuspended) {
-        const untilStr = new Date(banCheck.suspendedUntil).toLocaleString();
-        setError(`Access Restricted: Contestant "${cleanId}" is suspended until ${untilStr}. (${banCheck.reason})`);
+      if (avail.isSuspended) {
+        const untilStr = avail.suspendedUntil ? new Date(avail.suspendedUntil).toLocaleString() : 'later';
+        setError(`Access Restricted: Contestant "${cleanId}" is suspended until ${untilStr}. (${avail.reason})`);
         setLoading(false);
         return;
       }
 
-      const exists = await authService.checkUsernameExists(cleanId);
-      if (exists) {
+      if (avail.exists) {
         setError('This name matches a registered account. Please switch to Account Sign In to log in.');
         setLoading(false);
         return;
@@ -616,7 +640,7 @@ const LandingPage = () => {
                 : 'Practice arenas are open 24/7 while new scheduled tournaments appear here.'}
             </p>
           </div>
-          <Link to="/leaderboard" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>
+          <Link to="/leaderboard" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }} {...getPrefetchHandlers('/leaderboard')}>
             <Award size={15} color="var(--gold)" /> View Standings Directory
           </Link>
         </div>
@@ -700,7 +724,7 @@ const LandingPage = () => {
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem' }}>
           {DISCIPLINES.map((item, idx) => (
-            <Link key={idx} to={item.to} style={{ textDecoration: 'none' }}>
+            <Link key={idx} to={item.to} style={{ textDecoration: 'none' }} {...getPrefetchHandlers(item.to)}>
               <Card hoverEffect style={{ padding: '1.5rem', height: '100%', justifyContent: 'space-between' }}>
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>

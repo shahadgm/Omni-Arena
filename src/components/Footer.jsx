@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Keyboard, MapPin, Sparkles, Trophy, MessageSquare, Shield, Heart, Radio } from 'lucide-react';
+import { getPrefetchHandlers } from '../utils/routePrefetch';
 
 const Footer = () => {
   return (
@@ -89,7 +90,8 @@ const Footer = () => {
               <li>
                 <Link 
                   to="/typing" 
-                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
+                  {...getPrefetchHandlers('/typing')}
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.1s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--disc-typing)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
@@ -99,7 +101,8 @@ const Footer = () => {
               <li>
                 <Link 
                   to="/geography" 
-                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
+                  {...getPrefetchHandlers('/geography')}
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.1s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--disc-map)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
@@ -109,7 +112,8 @@ const Footer = () => {
               <li>
                 <Link 
                   to="/crossword" 
-                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
+                  {...getPrefetchHandlers('/crossword')}
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.1s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--disc-puzzle)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
@@ -129,7 +133,8 @@ const Footer = () => {
               <li>
                 <Link 
                   to="/live-quiz" 
-                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
+                  {...getPrefetchHandlers('/live-quiz')}
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.1s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--disc-quiz)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
@@ -154,7 +159,8 @@ const Footer = () => {
               <li>
                 <Link 
                   to="/dashboard" 
-                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', transition: 'color 0.15s ease' }}
+                  {...getPrefetchHandlers('/dashboard')}
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', transition: 'color 0.1s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
@@ -164,7 +170,8 @@ const Footer = () => {
               <li>
                 <Link 
                   to="/leaderboard" 
-                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', transition: 'color 0.15s ease' }}
+                  {...getPrefetchHandlers('/leaderboard')}
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', transition: 'color 0.1s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
@@ -174,7 +181,8 @@ const Footer = () => {
               <li>
                 <Link 
                   to="/tournament/create" 
-                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', transition: 'color 0.15s ease' }}
+                  {...getPrefetchHandlers('/tournament/create')}
+                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', transition: 'color 0.1s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--primary-text)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >

@@ -16,14 +16,34 @@ import {
 
 const NewMapSetModal = lazy(() => import('../components/map/NewMapSetModal'));
 
+function partitionPublicTournaments(data = []) {
+  const now = new Date();
+  const publicDocs = data.filter(t => !t.isPrivate && !t.isTest && !/^test\b/i.test(String(t.name || '').trim()));
+  return {
+    live: publicDocs
+      .filter(t => new Date(t.startTime) <= now && new Date(t.endTime) >= now)
+      .sort((a, b) => new Date(a.endTime) - new Date(b.endTime)),
+    upcoming: publicDocs
+      .filter(t => new Date(t.startTime) > now)
+      .sort((a, b) => new Date(a.startTime) - new Date(b.startTime)),
+    ended: publicDocs
+      .filter(t => new Date(t.endTime) < now)
+      .sort((a, b) => new Date(b.endTime) - new Date(a.endTime))
+  };
+}
+
 const StudentDashboard = () => {
-  const [liveTournaments, setLiveTournaments] = useState([]);
-  const [upcomingTournaments, setUpcomingTournaments] = useState([]);
-  const [endedTournaments, setEndedTournaments] = useState([]);
-  const [compTab, setCompTab] = useState('live'); // 'live' | 'upcoming' | 'completed'
+  const cachedAll = React.useMemo(() => dbService.getCachedTournamentsSync(100), []);
+  const initialPartitions = React.useMemo(() => (cachedAll ? partitionPublicTournaments(cachedAll) : null), [cachedAll]);
+  const initialHosted = React.useMemo(() => dbService.getCachedHostedTournamentsSync() || [], []);
+
+  const [liveTournaments, setLiveTournaments] = useState(() => initialPartitions?.live || []);
+  const [upcomingTournaments, setUpcomingTournaments] = useState(() => initialPartitions?.upcoming || []);
+  const [endedTournaments, setEndedTournaments] = useState(() => initialPartitions?.ended || []);
+  const [compTab, setCompTab] = useState(() => (initialPartitions && initialPartitions.live.length === 0 && initialPartitions.upcoming.length > 0 ? 'upcoming' : 'live')); // 'live' | 'upcoming' | 'completed'
   const [practiceFilter, setPracticeFilter] = useState('all'); // 'all' | 'Typing' | 'Quiz' | 'Map' | 'Crossword'
-  const [myTournaments, setMyTournaments] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [myTournaments, setMyTournaments] = useState(() => [...initialHosted].sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
+  const [loading, setLoading] = useState(() => !initialPartitions);
   const [loadError, setLoadError] = useState('');
   const [showNewMapSetModal, setShowNewMapSetModal] = useState(false);
   
@@ -47,64 +67,47 @@ const StudentDashboard = () => {
   const practiceRef = useRef(null);
 
   const fetchAllTournaments = async ({ forceRefresh = false } = {}) => {
-    setLoading(true);
+    const hasCached = liveTournaments.length > 0 || upcomingTournaments.length > 0 || endedTournaments.length > 0;
+    if (!hasCached) setLoading(true);
     setLoadError('');
-    try {
-      const hostTask = (async () => {
-        if (currentUser?.role === 'admin' && await authService.refreshAdminClaim()) {
-          return dbService.getAdminTournaments();
-        }
-        if (!authService.isGuest() && authService.isAuthenticated()) {
-          return dbService.getHostedTournaments();
-        }
-        return [];
-      })();
 
-      const histTask = (!authService.isGuest() && currentUser?.username)
-        ? dbService.getStudentHistory(currentUser.username)
-        : Promise.resolve([]);
-
-      const [tournamentsRes, hostedRes, historyRes] = await Promise.allSettled([
-        dbService.getTournaments(100, { forceRefresh }),
-        hostTask,
-        histTask
-      ]);
-
-      if (tournamentsRes.status === 'rejected') {
-        throw tournamentsRes.reason || new Error('Unable to load tournaments.');
+    const hostTask = (async () => {
+      if (authService.isAdmin()) {
+        return dbService.getAdminTournaments();
       }
+      if (!authService.isGuest() && authService.isAuthenticated()) {
+        return dbService.getHostedTournaments({ forceRefresh });
+      }
+      return [];
+    })();
 
-      const data = tournamentsRes.value || [];
-      const now = new Date();
-      const publicDocs = data.filter(t => !t.isPrivate && !t.isTest && !/^test\b/i.test(String(t.name || '').trim()));
+    const histTask = (!authService.isGuest() && currentUser?.username)
+      ? dbService.getStudentHistory(currentUser.username, 100, { forceRefresh })
+      : Promise.resolve([]);
 
-      const live = publicDocs
-        .filter(t => new Date(t.startTime) <= now && new Date(t.endTime) >= now)
-        .sort((a, b) => new Date(a.endTime) - new Date(b.endTime));
-      const upcoming = publicDocs
-        .filter(t => new Date(t.startTime) > now)
-        .sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
-      const ended = publicDocs
-        .filter(t => new Date(t.endTime) < now)
-        .sort((a, b) => new Date(b.endTime) - new Date(a.endTime));
+    try {
+      // Unblock primary tournament cards as soon as public docs resolve; hydrate hosted & history in background
+      const data = await dbService.getTournaments(100, { forceRefresh });
+      const { live, upcoming, ended } = partitionPublicTournaments(data || []);
 
       setLiveTournaments(live);
       setUpcomingTournaments(upcoming);
       setEndedTournaments(ended);
       if (live.length === 0 && upcoming.length > 0) {
-        setCompTab('upcoming');
+        setCompTab(prev => (prev === 'live' ? 'upcoming' : prev));
       }
+      setLoading(false);
+
+      const [hostedRes, historyRes] = await Promise.allSettled([hostTask, histTask]);
 
       if (hostedRes.status === 'fulfilled') {
         setMyTournaments((hostedRes.value || []).sort((a, b) => new Date(b.startTime) - new Date(a.startTime)));
-      } else {
-        setMyTournaments([]);
       }
 
       if (historyRes.status === 'fulfilled' && !authService.isGuest() && currentUser?.username) {
         const cleanHist = historyRes.value || [];
         const nameMap = {};
-        data.forEach(t => { nameMap[t.id] = t.name; });
+        (data || []).forEach(t => { nameMap[t.id] = t.name; });
         const doneIds = new Set(cleanHist.map(h => h.competitionId).filter(Boolean));
         setParticipatedIds(doneIds);
         setRecentHistory(cleanHist.slice(0, 3).map(h => ({ ...h, tournamentName: nameMap[h.competitionId] || h.competitionId })));
@@ -127,7 +130,9 @@ const StudentDashboard = () => {
       }
     } catch (err) {
       console.error('Error fetching tournaments:', err);
-      setLoadError(err?.message || 'Unable to load competitions. Please retry.');
+      if (!hasCached) {
+        setLoadError(err?.message || 'Unable to load competitions. Please retry.');
+      }
     } finally {
       setLoading(false);
     }

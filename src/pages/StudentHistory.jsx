@@ -19,13 +19,23 @@ const PRACTICE_TITLE_MAP = {
 
 const StudentHistory = () => {
   const isGuest = authService.isGuest();
-  const [history, setHistory] = useState([]);
-  const [formatFilter, setFormatFilter] = useState('all');
-  const [tournamentsMap, setTournamentsMap] = useState({});
-  const [loading, setLoading] = useState(!isGuest);
-  const navigate = useNavigate();
   const studentId = localStorage.getItem('studentId');
   const currentUser = authService.getCurrentUser();
+  const cachedHist = React.useMemo(() => (!isGuest && studentId ? dbService.getCachedStudentHistorySync(studentId) : null), [isGuest, studentId]);
+  const cachedTourneys = React.useMemo(() => dbService.getCachedTournamentsSync(100), []);
+  const initialMap = React.useMemo(() => {
+    const map = {};
+    (cachedTourneys || []).forEach(t => {
+      map[t.id] = { name: t.name, gameType: t.gameType || 'typing' };
+    });
+    return map;
+  }, [cachedTourneys]);
+
+  const [history, setHistory] = useState(() => cachedHist || []);
+  const [formatFilter, setFormatFilter] = useState('all');
+  const [tournamentsMap, setTournamentsMap] = useState(() => initialMap);
+  const [loading, setLoading] = useState(() => !isGuest && !cachedHist);
+  const navigate = useNavigate();
   const displayName = currentUser?.displayName || 'Contestant';
 
   useEffect(() => {

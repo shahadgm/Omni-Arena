@@ -8,6 +8,7 @@ import { ToastContainer } from './components/ui/Toast';
 import { SkeletonCardGrid } from './components/ui/Skeleton';
 import LandingPage from './pages/LandingPage';
 import { sessionService } from './services/session';
+import { routeImporters, scheduleIdleRoutePrefetch } from './utils/routePrefetch';
 
 // Self-healing dynamic import: if a new release changed chunk hashes, auto-refresh to fetch fresh assets
 const lazyWithRetry = (componentImport) =>
@@ -27,31 +28,39 @@ const lazyWithRetry = (componentImport) =>
     }
   });
 
-const StudentDashboard = lazyWithRetry(() => import('./pages/StudentDashboard'));
-const ArenaRouter = lazyWithRetry(() => import('./pages/ArenaRouter'));
-const LeaderboardPage = lazyWithRetry(() => import('./pages/LeaderboardPage'));
-const StudentHistory = lazyWithRetry(() => import('./pages/StudentHistory'));
-const AdminDashboard = lazyWithRetry(() => import('./pages/admin/AdminDashboard'));
-const CreateTournament = lazyWithRetry(() => import('./pages/admin/CreateTournament'));
-const FeedbackPage = lazyWithRetry(() => import('./pages/FeedbackPage'));
-const GeographyLanding = lazyWithRetry(() => import('./pages/GeographyLanding'));
-const TypingLanding = lazyWithRetry(() => import('./pages/TypingLanding'));
-const CrosswordLanding = lazyWithRetry(() => import('./pages/CrosswordLanding'));
-const ComparePage = lazyWithRetry(() => import('./pages/ComparePage'));
-const GuidesPage = lazyWithRetry(() => import('./pages/GuidesPage'));
-const LiveQuizCreate = lazyWithRetry(() => import('./pages/livequiz/LiveQuizCreate'));
-const LiveQuizHost = lazyWithRetry(() => import('./pages/livequiz/LiveQuizHost'));
-const LiveQuizPresent = lazyWithRetry(() => import('./pages/livequiz/LiveQuizPresent'));
-const LiveQuizCandidate = lazyWithRetry(() => import('./pages/livequiz/LiveQuizCandidate'));
-const AboutPage = lazyWithRetry(() => import('./pages/InfoPages').then(m => ({ default: m.AboutPage })));
-const ContactPage = lazyWithRetry(() => import('./pages/InfoPages').then(m => ({ default: m.ContactPage })));
-const PrivacyPage = lazyWithRetry(() => import('./pages/InfoPages').then(m => ({ default: m.PrivacyPage })));
+const StudentDashboard = lazyWithRetry(routeImporters.dashboard);
+const ArenaRouter = lazyWithRetry(routeImporters.arena);
+const LeaderboardPage = lazyWithRetry(routeImporters.leaderboard);
+const StudentHistory = lazyWithRetry(routeImporters.history);
+const AdminDashboard = lazyWithRetry(routeImporters.adminDashboard);
+const CreateTournament = lazyWithRetry(routeImporters.createTournament);
+const FeedbackPage = lazyWithRetry(routeImporters.feedback);
+const GeographyLanding = lazyWithRetry(routeImporters.geography);
+const TypingLanding = lazyWithRetry(routeImporters.typing);
+const CrosswordLanding = lazyWithRetry(routeImporters.crossword);
+const ComparePage = lazyWithRetry(routeImporters.compare);
+const GuidesPage = lazyWithRetry(routeImporters.guides);
+const LiveQuizCreate = lazyWithRetry(routeImporters.liveQuizCreate);
+const LiveQuizHost = lazyWithRetry(routeImporters.liveQuizHost);
+const LiveQuizPresent = lazyWithRetry(routeImporters.liveQuizPresent);
+const LiveQuizCandidate = lazyWithRetry(routeImporters.liveQuizCandidate);
+const AboutPage = lazyWithRetry(() => routeImporters.infoPages().then(m => ({ default: m.AboutPage })));
+const ContactPage = lazyWithRetry(() => routeImporters.infoPages().then(m => ({ default: m.ContactPage })));
+const PrivacyPage = lazyWithRetry(() => routeImporters.infoPages().then(m => ({ default: m.PrivacyPage })));
 
-const PageLoader = () => (
-  <div className="container" style={{ maxWidth: '1040px', padding: '2.5rem 1rem' }}>
-    <SkeletonCardGrid count={3} minWidth="260px" />
-  </div>
-);
+const PageLoader = () => {
+  const [visible, setVisible] = React.useState(false);
+  React.useEffect(() => {
+    const t = setTimeout(() => setVisible(true), 150);
+    return () => clearTimeout(t);
+  }, []);
+  if (!visible) return <div style={{ minHeight: '60vh' }} aria-hidden="true" />;
+  return (
+    <div className="container" style={{ maxWidth: '1040px', padding: '2.5rem 1rem' }}>
+      <SkeletonCardGrid count={3} minWidth="260px" />
+    </div>
+  );
+};
 
 const NotFoundPage = () => (
   <div className="container" style={{ maxWidth: '580px', margin: '4rem auto', textAlign: 'center', padding: '2rem 1rem' }}>
@@ -142,6 +151,10 @@ const App = () => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('omni-theme', theme);
   }, [theme]);
+
+  React.useEffect(() => {
+    return scheduleIdleRoutePrefetch();
+  }, []);
 
   // Synchronize Firebase Auth custom claims (role/admin status) when an authenticated session is active
   React.useEffect(() => {

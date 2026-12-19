@@ -165,12 +165,25 @@ const ArenaRouter = () => {
       const t = await dbService.getTournament(id);
       if (t) {
         setTournamentObj(t);
-        setGameType(t.gameType || 'typing');
+        const resolvedType = t.gameType || 'typing';
+        setGameType(resolvedType);
         setTournamentName(t.name);
 
+        // Preload the exact arena component chunk while checking access/participation
+        if (resolvedType === 'quiz') import('./QuizArena').catch(() => {});
+        else if (resolvedType === 'map') import('./MapArena').catch(() => {});
+        else if (resolvedType === 'crossword') import('./CrosswordArena').catch(() => {});
+        else if (t.typingMode === 'blind') import('./BlindTypingArena').catch(() => {});
+        else import('./CompetitionArena').catch(() => {});
+
         if (t.isPrivate) {
-          const isAdmin = await authService.refreshAdminClaim();
-          const hasAccess = isAdmin || await dbService.checkPrivateAccess(id);
+          let hasAccess = authService.isAdmin();
+          if (!hasAccess) {
+            hasAccess = await dbService.checkPrivateAccess(id);
+          }
+          if (!hasAccess && authService.getCurrentUser()?.role === 'admin') {
+            hasAccess = await authService.refreshAdminClaim();
+          }
 
           if (!hasAccess) {
             setIsCodeLocked(true);
