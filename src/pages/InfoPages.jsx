@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import PageHeader from '../components/ui/PageHeader';
 import {
-  Shield, Award, Globe, Keyboard, Compass, Mail, MessageSquare,
+  Shield, Award, Globe, Keyboard, Sparkles, Mail, MessageSquare,
   Eye, CheckCircle2, Lock
 } from 'lucide-react';
 
@@ -23,11 +23,11 @@ export const AboutPage = () => (
           <Award size={20} color="var(--gold)" /> Built for Fair Competition &amp; Skill Mastery
         </h2>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.94rem', lineHeight: 1.7, margin: 0 }}>
-          Omni Arena (OmniArena) brings together 8 competitive formats under one roof: Reality Show Live Quiz stages
+          Omni Arena (OmniArena) brings together core competitive formats under one roof: Reality Show Live Quiz stages
           with projector presentation and phone buzzers, multilingual speed typing (English, Arabic, and Urdu Nastaliq),
           organizer-monitored Blind Typing exams, timed multi-format knowledge quizzes (MCQ, Typed Answer, True/False,
-          Match Pairs, Fill-in-the-Blank, and Image Questions), interactive geography map spotting, intersecting crosswords,
-          deduction logic puzzles (Nonogram, Shikaku, Sudoku), and strategic barricade games (PATHLOCK &amp; CROWNLOCK).
+          Match Pairs, Fill-in-the-Blank, and Image Questions), interactive geography map spotting, and intersecting
+          crossword grids.
         </p>
       </Card>
 
@@ -36,8 +36,8 @@ export const AboutPage = () => (
           <Keyboard size={22} color="var(--disc-typing)" style={{ marginBottom: '0.6rem' }} />
           <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.35rem' }}>Server-Verified Scoring</h3>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
-            Competitive match timers, quiz answer keys, crossword layouts, typing accuracy, and strategy
-            move histories are verified server-side.
+            Competitive match timers, quiz answer keys, crossword layouts, typing accuracy, and map
+            coordinates are verified server-side.
           </p>
         </Card>
         <Card style={{ padding: '1.35rem' }}>
@@ -48,10 +48,10 @@ export const AboutPage = () => (
           </p>
         </Card>
         <Card style={{ padding: '1.35rem' }}>
-          <Compass size={22} color="var(--disc-strategy)" style={{ marginBottom: '0.6rem' }} />
+          <Sparkles size={22} color="var(--disc-puzzle)" style={{ marginBottom: '0.6rem' }} />
           <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.35rem' }}>Always-Free Practice</h3>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
-            Jump straight into any practice mode or play PATHLOCK and CROWNLOCK online or against AI without installing software.
+            Jump straight into any practice mode—typing sprints, geography maps, knowledge quizzes, or interactive crosswords—without installing software.
           </p>
         </Card>
       </div>

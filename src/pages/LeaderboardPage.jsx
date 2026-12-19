@@ -10,7 +10,7 @@ import { dbService, authService } from '../services/db';
 import BlindTypingStandings from '../components/admin/BlindTypingStandings';
 import { 
   Trophy, ArrowLeft, RotateCcw, Search, Award, Eye, EyeOff, Lock, Crown,
-  ChevronDown, ChevronUp, Users, Calendar, Keyboard, MapPin, Grid, HelpCircle, Sparkles, Filter, Shield
+  ChevronDown, ChevronUp, Users, Calendar, Keyboard, MapPin, HelpCircle, Sparkles, Filter
 } from 'lucide-react';
 
 const formatCandidateName = (entry) => {
@@ -90,12 +90,7 @@ const LeaderboardPage = () => {
     { id: 'practice-urdu', name: 'Urdu Nastaliq Typing', format: 'Typing', icon: <Keyboard size={20} color="var(--disc-typing)" /> },
     { id: 'practice-quiz-gk', name: 'General Knowledge Quiz', format: 'Quiz', icon: <HelpCircle size={20} color="var(--disc-quiz)" /> },
     { id: 'practice-map', name: 'World Geography Map', format: 'Map', icon: <MapPin size={20} color="var(--disc-map)" /> },
-    { id: 'practice-crossword', name: 'Crossword Challenge', format: 'Crossword', icon: <Sparkles size={20} color="var(--disc-crossword)" /> },
-    { id: 'practice-nonogram-5x5', name: 'Nonogram (5x5)', format: 'Logic', icon: <Grid size={20} color="var(--disc-puzzle)" /> },
-    { id: 'practice-shikaku-5x5', name: 'Shikaku (5x5)', format: 'Logic', icon: <Grid size={20} color="var(--disc-puzzle)" /> },
-    { id: 'practice-sudoku-easy', name: 'Sudoku (Easy)', format: 'Logic', icon: <Grid size={20} color="var(--disc-puzzle)" /> },
-    { id: 'practice-pathlock', name: 'PATHLOCK (2P Strategy)', format: 'Strategy', icon: <Shield size={20} color="var(--disc-strategy)" /> },
-    { id: 'practice-crownlock', name: 'CROWNLOCK (4P Strategy)', format: 'Strategy', icon: <Crown size={20} color="var(--gold)" /> }
+    { id: 'practice-crossword', name: 'Crossword Challenge', format: 'Crossword', icon: <Sparkles size={20} color="var(--disc-crossword)" /> }
   ];
 
   const showErrorDialog = (title, message) => {
@@ -238,13 +233,8 @@ const LeaderboardPage = () => {
           const type = id.replace('practice-', '');
           setTitle(`${type.charAt(0).toUpperCase() + type.slice(1)} Practice Mode`);
           if (id.startsWith('practice-quiz')) detectedGameType = 'quiz';
-          else if (id.startsWith('practice-nonogram')) detectedGameType = 'nonogram';
-          else if (id.startsWith('practice-shikaku')) detectedGameType = 'shikaku';
-          else if (id.startsWith('practice-sudoku')) detectedGameType = 'sudoku';
           else if (id.startsWith('practice-map')) detectedGameType = 'map';
           else if (id.startsWith('practice-crossword')) detectedGameType = 'crossword';
-          else if (id.startsWith('practice-pathlock')) detectedGameType = 'pathlock';
-          else if (id.startsWith('practice-crownlock')) detectedGameType = 'crownlock';
           else detectedGameType = 'typing';
           setGameType(detectedGameType);
         } else {
@@ -415,14 +405,10 @@ const LeaderboardPage = () => {
       const isTestEvent = Boolean(t.isTest) || /^test\b/i.test(String(t.name || '').trim());
       if (isTestEvent && !showTestEvents && !searchQuery.trim()) return false;
       const gType = t.gameType || 'typing';
-      if (dirCategoryFilter !== 'all') {
-        if (dirCategoryFilter === 'logic-puzzle') {
-          if (!['logic-puzzle', 'nonogram', 'shikaku', 'sudoku'].includes(gType)) return false;
-        } else if (dirCategoryFilter === 'strategy') {
-          if (!['pathlock', 'crownlock'].includes(gType)) return false;
-        } else if (gType !== dirCategoryFilter) {
-          return false;
-        }
+      if (dirCategoryFilter === 'all') {
+        if (!['typing', 'quiz', 'map', 'crossword'].includes(gType)) return false;
+      } else if (gType !== dirCategoryFilter) {
+        return false;
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -434,7 +420,6 @@ const LeaderboardPage = () => {
     const filteredPractice = practiceModes.filter(m => {
       if (dirCategoryFilter !== 'all') {
         const norm = m.format.toLowerCase();
-        if (dirCategoryFilter === 'logic-puzzle' && norm === 'logic') return true;
         if (dirCategoryFilter !== norm) return false;
       }
       if (searchQuery.trim()) {
@@ -478,9 +463,7 @@ const LeaderboardPage = () => {
               { id: 'typing', label: 'Typing' },
               { id: 'quiz', label: 'Quiz' },
               { id: 'map', label: 'Geography' },
-              { id: 'crossword', label: 'Crossword' },
-              { id: 'logic-puzzle', label: 'Logic' },
-              { id: 'strategy', label: 'Strategy' }
+              { id: 'crossword', label: 'Crossword' }
             ].map(f => (
               <button
                 key={f.id}

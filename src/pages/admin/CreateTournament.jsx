@@ -35,7 +35,6 @@ const MapPresetPickerModal = React.lazy(() => import('../../components/map/MapPr
 
 const DEFAULT_CUSTOM_SECTIONS = [{ language: 'English', text: '', dir: 'ltr' }];
 const DEFAULT_QUIZ_QUESTIONS = [{ type: 'mcq', section: 'General', question: '', options: ['', '', '', ''], correctOptionIndex: 0, correctAnswer: '', timeLimitSec: 30, points: 1 }];
-const DEFAULT_PUZZLES = [{ type: 'nonogram', size: '10x10', customGrid: '' }];
 const DEFAULT_MAP_LOCATIONS = [{ prompt: 'Spot India', lat: 20.5937, lng: 78.9629, radiusKm: 500, fact: 'Home to the ancient Indus Valley Civilization and the Himalayas.' }];
 const DEFAULT_CROSSWORD = 'planet Celestial body orbiting a star\natom Smallest unit of a chemical element\nember Glowing fragment from a dying fire\norbit Curved gravitational path around a star\ntrees Tall woody plants producing oxygen\nforge Shape metal with heat and hammer';
 
@@ -143,7 +142,6 @@ const CreateTournament = () => {
   const [customSections, setCustomSections] = useState(DEFAULT_CUSTOM_SECTIONS);
   const [quizQuestions, setQuizQuestions] = useState(DEFAULT_QUIZ_QUESTIONS);
   const [bulkText, setBulkText] = useState('');
-  const [puzzles, setPuzzles] = useState(DEFAULT_PUZZLES);
   const [mapCategory, setMapCategory] = useState('india-states');
   const [mapQuestionType, setMapQuestionType] = useState('find-on-map');
   const [mapLocations, setMapLocations] = useState(DEFAULT_MAP_LOCATIONS);
@@ -154,8 +152,6 @@ const CreateTournament = () => {
   const [mapBulkText, setMapBulkText] = useState('');
   const [crosswordText, setCrosswordText] = useState(DEFAULT_CROSSWORD);
   const [crosswordPreview, setCrosswordPreview] = useState(null);
-  const [strategyDifficulty, setStrategyDifficulty] = useState('medium');
-  const [turnTimeSec, setTurnTimeSec] = useState(180);
 
   // Step 3: Schedule & Duration
   const [startTime, setStartTime] = useState('');
@@ -202,13 +198,10 @@ const CreateTournament = () => {
       useCustomText: overrides.useCustomText ?? useCustomText,
       customSections: overrides.customSections ?? customSections,
       quizQuestions: overrides.quizQuestions ?? quizQuestions,
-      puzzles: overrides.puzzles ?? puzzles,
       mapCategory: overrides.mapCategory ?? mapCategory,
       mapQuestionType: overrides.mapQuestionType ?? mapQuestionType,
       mapLocations: overrides.mapLocations ?? mapLocations,
-      crosswordText: overrides.crosswordText ?? crosswordText,
-      strategyDifficulty: overrides.strategyDifficulty ?? strategyDifficulty,
-      turnTimeSec: Number(overrides.turnTimeSec ?? turnTimeSec) || 180
+      crosswordText: overrides.crosswordText ?? crosswordText
     }),
     schedule: JSON.stringify({
       startTime: overrides.startTime ?? startTime,
@@ -222,8 +215,8 @@ const CreateTournament = () => {
       showQuizAnswers: Boolean(overrides.showQuizAnswers ?? showQuizAnswers)
     })
   }), [
-    name, gameType, type, typingMode, blindPassage, useCustomText, customSections, quizQuestions, puzzles,
-    mapCategory, mapQuestionType, mapLocations, crosswordText, strategyDifficulty, turnTimeSec,
+    name, gameType, type, typingMode, blindPassage, useCustomText, customSections, quizQuestions,
+    mapCategory, mapQuestionType, mapLocations, crosswordText,
     startTime, endTime, timeLimit, isPrivate, accessCode, hideLeaderboard, showQuizAnswers
   ]);
 
@@ -236,13 +229,10 @@ const CreateTournament = () => {
     useCustomText: false,
     customSections: DEFAULT_CUSTOM_SECTIONS,
     quizQuestions: DEFAULT_QUIZ_QUESTIONS,
-    puzzles: DEFAULT_PUZZLES,
     mapCategory: 'india-states',
     mapQuestionType: 'find-on-map',
     mapLocations: DEFAULT_MAP_LOCATIONS,
     crosswordText: DEFAULT_CROSSWORD,
-    strategyDifficulty: 'medium',
-    turnTimeSec: 180,
     startTime: '',
     endTime: '',
     timeLimit: 0,
@@ -349,27 +339,10 @@ const CreateTournament = () => {
               }))
             : DEFAULT_QUIZ_QUESTIONS;
 
-          let loadedPuzzles = DEFAULT_PUZZLES;
-          if (t.puzzles) {
-            loadedPuzzles = t.puzzles.map(p => ({
-              ...p,
-              customGrid: p.customGrid ? JSON.stringify(p.customGrid, null, 2) : ''
-            }));
-          } else if (t.gameType === 'nonogram' || t.gameType === 'shikaku' || t.gameType === 'sudoku') {
-            loadedGameType = 'logic-puzzle';
-            loadedPuzzles = [{
-              type: t.gameType,
-              size: t.gameType === 'sudoku' ? (t.difficulty || t.puzzleSize || 'medium') : (t.puzzleSize || '7x7'),
-              customGrid: t.customPuzzle ? JSON.stringify(t.customPuzzle, null, 2) : ''
-            }];
-          }
-
           const loadedMapLocs = t.mapLocations || DEFAULT_MAP_LOCATIONS;
           const loadedMapCat = t.category || 'india-states';
           const loadedMapQType = t.questionType || 'find-on-map';
           const loadedCrossword = t.crosswordText || DEFAULT_CROSSWORD;
-          const loadedStrategyDiff = t.strategyDifficulty || 'medium';
-          const loadedTurnTimeSec = Number(t.turnTimeSec) || 180;
 
           setName(loadedName);
           setGameType(loadedGameType);
@@ -386,13 +359,10 @@ const CreateTournament = () => {
           setUseCustomText(loadedUseCustom);
           setCustomSections(loadedCustomSections);
           setQuizQuestions(loadedQuiz);
-          setPuzzles(loadedPuzzles);
           setMapLocations(loadedMapLocs);
           setMapCategory(loadedMapCat);
           setMapQuestionType(loadedMapQType);
           setCrosswordText(loadedCrossword);
-          setStrategyDifficulty(loadedStrategyDiff);
-          setTurnTimeSec(loadedTurnTimeSec);
 
           setInitialSnapshot(buildSnapshot({
             name: loadedName,
@@ -403,13 +373,10 @@ const CreateTournament = () => {
             useCustomText: loadedUseCustom,
             customSections: loadedCustomSections,
             quizQuestions: loadedQuiz,
-            puzzles: loadedPuzzles,
             mapCategory: loadedMapCat,
             mapQuestionType: loadedMapQType,
             mapLocations: loadedMapLocs,
             crosswordText: loadedCrossword,
-            strategyDifficulty: loadedStrategyDiff,
-            turnTimeSec: loadedTurnTimeSec,
             startTime: loadedStart,
             endTime: loadedEnd,
             timeLimit: loadedTimeLimit,
@@ -640,25 +607,11 @@ const CreateTournament = () => {
       }
       if (prev.blindPassage && blindPassage.trim()) clearKey('blindPassage');
       if (prev.quiz && !validateQuizQuestionsClient(quizQuestions)) clearKey('quiz');
-      if (prev.logic && puzzles.length > 0) {
-        let logicOk = true;
-        for (const p of puzzles) {
-          if (p.customGrid && p.customGrid.trim()) {
-            try {
-              const parsed = JSON.parse(p.customGrid);
-              if (!Array.isArray(parsed) || parsed.length === 0 || !Array.isArray(parsed[0])) logicOk = false;
-            } catch (_e) {
-              logicOk = false;
-            }
-          }
-        }
-        if (logicOk) clearKey('logic');
-      }
       if (prev.map && !validateMapLocationsConfig(mapLocations, mapCategory)) clearKey('map');
       if (prev.crossword) clearKey('crossword');
       return next;
     });
-  }, [useCustomText, customSections, blindPassage, quizQuestions, puzzles, mapLocations, mapCategory, crosswordText]);
+  }, [useCustomText, customSections, blindPassage, quizQuestions, mapLocations, mapCategory, crosswordText]);
 
   const handlePreviewCrossword = async () => {
     const { error, entries } = parseCrosswordEntries(crosswordText);
@@ -705,25 +658,6 @@ const CreateTournament = () => {
         if (quizErr) {
           errs.quiz = quizErr;
         }
-      } else if (gameType === 'logic-puzzle') {
-        if (puzzles.length === 0) {
-          errs.logic = 'At least one puzzle stage is required.';
-        } else {
-          for (const p of puzzles) {
-            if (p.customGrid && p.customGrid.trim()) {
-              try {
-                const parsed = JSON.parse(p.customGrid);
-                if (!Array.isArray(parsed) || parsed.length === 0 || !Array.isArray(parsed[0])) {
-                  errs.logic = 'Custom Grid JSON must be a valid non-empty 2D array.';
-                  break;
-                }
-              } catch (err) {
-                errs.logic = `Invalid Custom Grid JSON: ${err.message}`;
-                break;
-              }
-            }
-          }
-        }
       } else if (gameType === 'map') {
         const mapErr = validateMapLocationsConfig(mapLocations, mapCategory);
         if (mapErr) errs.map = mapErr;
@@ -760,7 +694,7 @@ const CreateTournament = () => {
     return errs;
   }, [
     name, gameType, typingMode, blindPassage, useCustomText, customSections, quizQuestions,
-    puzzles, mapLocations, crosswordText, startTime, endTime, timeLimit, isPrivate, accessCode
+    mapLocations, crosswordText, startTime, endTime, timeLimit, isPrivate, accessCode
   ]);
 
   const validateAllBeforeSubmit = () => {
@@ -880,12 +814,6 @@ const CreateTournament = () => {
         }
       } else if (gameType === 'quiz') {
         tournament.quizQuestions = quizQuestions;
-      } else if (gameType === 'logic-puzzle') {
-        tournament.puzzles = puzzles.map(p => ({
-          type: p.type,
-          size: p.size,
-          customGrid: p.customGrid && p.customGrid.trim() ? JSON.parse(p.customGrid) : null
-        }));
       } else if (gameType === 'map') {
         tournament.category = mapCategory || 'india-states';
         tournament.questionType = mapQuestionType || 'find-on-map';
@@ -917,9 +845,6 @@ const CreateTournament = () => {
           ...layout,
           table: layout.table.map(row => row.join(''))
         };
-      } else if (gameType === 'pathlock' || gameType === 'crownlock') {
-        tournament.strategyDifficulty = ['easy', 'medium', 'hard'].includes(strategyDifficulty) ? strategyDifficulty : 'medium';
-        tournament.turnTimeSec = Math.max(30, Math.min(600, Number(turnTimeSec) || 180));
       }
 
       setPendingPublishConfirm({ payload: tournament });
@@ -1162,9 +1087,7 @@ const CreateTournament = () => {
                   );
                 })}
               </div>
-              {isEditMode && tournamentData?.gameType && gameType !== (
-                ['nonogram', 'shikaku', 'sudoku'].includes(tournamentData.gameType) ? 'logic-puzzle' : tournamentData.gameType
-              ) && (
+              {isEditMode && tournamentData?.gameType && gameType !== tournamentData.gameType && (
                 <div style={{ marginTop: '0.65rem', padding: '0.65rem 0.85rem', borderRadius: '8px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', color: 'var(--warning)', fontSize: '0.8rem' }}>
                   Format changed from original ({tournamentData.gameType.toUpperCase()}). Verify Step 2 configuration before saving.
                 </div>
@@ -1222,8 +1145,6 @@ const CreateTournament = () => {
             bulkText={bulkText}
             setBulkText={setBulkText}
             onBulkImportQuiz={handleBulkImportQuiz}
-            puzzles={puzzles}
-            setPuzzles={setPuzzles}
             mapCategory={mapCategory}
             setMapCategory={setMapCategory}
             mapQuestionType={mapQuestionType}
@@ -1242,10 +1163,6 @@ const CreateTournament = () => {
             setCrosswordText={setCrosswordText}
             crosswordPreview={crosswordPreview}
             onPreviewCrossword={handlePreviewCrossword}
-            strategyDifficulty={strategyDifficulty}
-            setStrategyDifficulty={setStrategyDifficulty}
-            turnTimeSec={turnTimeSec}
-            setTurnTimeSec={setTurnTimeSec}
           />
         )}
 
@@ -1520,13 +1437,10 @@ const CreateTournament = () => {
             useCustomText={useCustomText}
             customSections={customSections}
             quizQuestions={quizQuestions}
-            puzzles={puzzles}
             mapCategory={mapCategory}
             mapQuestionType={mapQuestionType}
             mapLocations={mapLocations}
             crosswordText={crosswordText}
-            strategyDifficulty={strategyDifficulty}
-            turnTimeSec={turnTimeSec}
             startTime={startTime}
             endTime={endTime}
             timeLimit={timeLimit}

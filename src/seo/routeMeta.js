@@ -10,18 +10,17 @@ export const ROUTE_SEO_CONFIG = {
   '/': {
     title: 'Omni Arena (OmniArena) — Live Quiz, Speed Typing & Map Arena',
     description:
-      'Official Omni Arena (OmniArena) platform. Host live TV-style quizzes, English/Arabic/Urdu typing & blind typing exams, India map trivia, puzzles & strategy.',
+      'Official Omni Arena (OmniArena) platform. Host live TV-style quizzes, English/Arabic/Urdu typing & blind typing exams, India map trivia & crosswords.',
     breadcrumb: 'Home',
     schemaType: 'HomePage',
-    h1: 'Omni Arena (OmniArena) — Free Online Typing, Live Quiz, Maps & Strategy Platform',
+    h1: 'Omni Arena (OmniArena) — Free Online Typing, Live Quiz, Maps & Crossword Platform',
     lead:
-      'Omni Arena (also styled OmniArena) is a free browser-based academic esports and interactive quiz competition platform combining Reality Show Live Quiz stages, multilingual typing sprints and blind typing exams, interactive vector geography maps, puzzles, and strategy boards.',
+      'Omni Arena (also styled OmniArena) is a free browser-based academic esports and interactive quiz competition platform combining Reality Show Live Quiz stages, multilingual typing sprints and blind typing exams, interactive vector geography maps, and crosswords.',
     highlights: [
       { href: '/live-quiz', label: 'Reality Show Live Quiz Mode', text: 'Synchronized TV broadcast stage, organizer countdown/leaderboard controls, mobile phone answering, and 5 question formats plus images.' },
       { href: '/typing', label: 'Speed Typing & Blind Typing Exams', text: 'English, Arabic, and Nastaliq Urdu timed sprints plus printed-passage Blind Typing exams with server alignment scoring.' },
       { href: '/geography', label: 'India & World Geography Map Arena', text: 'Unlabeled vector maps for all 28 Indian states & 8 UTs, 60 major cities, 60 tourist monuments, and 176 world countries.' },
-      { href: '/puzzles', label: 'Crosswords & Logic Grids', text: 'Interactive across/down crosswords, 9x9 Sudoku, Nonograms, and Shikaku puzzle competitions.' },
-      { href: '/strategy', label: 'PATHLOCK & CROWNLOCK Strategy Boards', text: '2-player 9x9 and 4-player 11x11 tactical barricade games with BFS path checking, AI bots, and live multiplayer.' },
+      { href: '/crossword', label: 'Interactive Crosswords', text: 'Intersecting across/down crossword competitions with custom clue builders and timed solo practice.' },
       { href: '/compare', label: 'Platform Comparisons', text: 'Compare Omni Arena against Kahoot!, Quizizz, Monkeytype, TypeRacer, and Seterra.' },
       { href: '/guides', label: 'Host & Player Guides', text: 'Step-by-step guides for hosting live TV quizzes, running blind typing exams, and formatting multi-type quizzes.' }
     ]
@@ -72,34 +71,18 @@ export const ROUTE_SEO_CONFIG = {
       { href: '/guides', label: 'Map Competition Host Guide', text: 'Build custom coordinate pin sets and host timed classroom geography rounds.' }
     ]
   },
-  '/puzzles': {
-    title: 'Free Online Crosswords, Sudoku, Nonograms & Shikaku — Omni Arena',
+  '/crossword': {
+    title: 'Free Online Interactive Crossword Arena — Omni Arena',
     description:
-      'Solve daily interactive crosswords, 9x9 Sudoku, 5x5 Nonograms, Shikaku grids, plus PATHLOCK & CROWNLOCK strategy games free on Omni Arena.',
-    breadcrumb: 'Puzzles & Logic',
+      'Play interactive across/down crosswords and create custom vocabulary crossword tournaments with 6-character room codes free on Omni Arena.',
+    breadcrumb: 'Crossword Arena',
     schemaType: 'WebPage',
-    h1: 'Interactive Crosswords, Sudoku, Nonograms & Shikaku Puzzle Arena',
+    h1: 'Interactive Crossword Arena & Custom Word-Clue Tournaments',
     lead:
-      'Train deductive reasoning and vocabulary with browser-based Crosswords, Nonogram Picross grids, Shikaku geometric partitioning puzzles, and 9x9 Sudoku boards.',
+      'Train vocabulary and lateral thinking with intersecting Across and Down crossword grids, arrow-key navigation, zoom controls, and server-verified scoring.',
     highlights: [
-      { href: '/arena/practice-crossword', label: 'Crossword Puzzle Arena', text: 'Across and Down intersecting clue grids with keyboard navigation and completion scoring.' },
-      { href: '/arena/practice-nonogram-5x5', label: 'Nonogram Picross Grids', text: 'Deduce hidden grid patterns from numeric row and column constraints.' },
-      { href: '/arena/practice-shikaku-5x5', label: 'Shikaku Partitioning', text: 'Divide grids into exact rectangles matching numbered area clues.' },
-      { href: '/arena/practice-sudoku-medium', label: '9x9 Sudoku Arena', text: 'Fast browser Sudoku with keyboard support and tournament timer tracking.' }
-    ]
-  },
-  '/strategy': {
-    title: 'PATHLOCK & CROWNLOCK Online Strategy Board Games — Omni Arena',
-    description:
-      'Play PATHLOCK (9x9 2-player barricade duel) and CROWNLOCK (11x11 4-player Crown race) vs AI, local pass-and-play, or live online multiplayer rooms.',
-    breadcrumb: 'Strategy Boards',
-    schemaType: 'WebPage',
-    h1: 'PATHLOCK (2P) & CROWNLOCK (4P) Tactical Barricade Strategy Arenas',
-    lead:
-      'Original Omni Arena barricade board games inspired by corridor-blocking tactical strategy. Every wall placement verifies shortest-path BFS reachability so no contestant is ever illegally sealed off.',
-    highlights: [
-      { href: '/arena/practice-pathlock?mode=bot', label: 'PATHLOCK (9x9 · 2 Players)', text: 'Opposite-edge tactical duel with 10 barricades each, straight & diagonal pawn jumps, AI levels, local 2P, and online rooms.' },
-      { href: '/arena/practice-crownlock?mode=bot', label: 'CROWNLOCK (11x11 · 4 Players)', text: 'Red, Blue, Yellow, and Green race toward the central Crown square with per-player clocks and turn rotation.' }
+      { href: '/arena/practice-crossword', label: 'Play Practice Crossword', text: 'Launch an instant interactive crossword grid with timer and score tracking.' },
+      { href: '/leaderboard/practice-crossword', label: 'Crossword Practice Standings', text: 'View fastest completion times and accuracy scores on Omni Arena.' }
     ]
   },
   '/compare': {
@@ -110,7 +93,7 @@ export const ROUTE_SEO_CONFIG = {
     schemaType: 'Article',
     h1: 'Omni Arena vs Kahoot!, Quizizz, Monkeytype & Seterra — Feature Comparison',
     lead:
-      'Evaluate Omni Arena objectively alongside specialized classroom quiz, typing, geography, and logic puzzle platforms to choose the right fit for schools, events, and solo practice.',
+      'Evaluate Omni Arena objectively alongside specialized classroom quiz, typing, geography, and crossword platforms to choose the right fit for schools, events, and solo practice.',
     highlights: [
       { href: '/live-quiz', label: 'Try Live Show Quiz', text: 'Compare synchronized projector + mobile buzzer controls with zero per-seat upgrades.' },
       { href: '/typing', label: 'Try Multilingual Typing', text: 'Test English, Arabic, Nastaliq Urdu, and Blind Typing exams in one platform.' },
@@ -149,12 +132,12 @@ export const ROUTE_SEO_CONFIG = {
   '/about': {
     title: 'About Omni Arena (OmniArena) — Platform Architecture & Mission',
     description:
-      'Learn about Omni Arena: 7 competition disciplines, server-verified scoring, Spark-scale architecture, and free classroom & tournament hosting.',
+      'Learn about Omni Arena: 4 core competition disciplines, server-verified scoring, Spark-scale architecture, and free classroom & tournament hosting.',
     breadcrumb: 'About',
     schemaType: 'WebPage',
     h1: 'About Omni Arena (OmniArena)',
     lead:
-      'Omni Arena unifies speed typing, blind typing exams, Reality Show live quizzes, vector geography maps, crosswords, logic grids, and tactical strategy boards inside one lightweight web application.',
+      'Omni Arena unifies speed typing, blind typing exams, Reality Show live quizzes, vector geography maps, and interactive crosswords inside one lightweight web application.',
     highlights: [
       { href: '/privacy', label: 'Privacy & Anti-Cheat Disclosure', text: 'Review exact browser telemetry rules and data handling.' },
       { href: '/contact', label: 'Contact & Issue Tracker', text: 'Connect with Omni Arena maintainers or report issues.' }
@@ -265,13 +248,7 @@ export function resolveRouteSeoMeta(pathname) {
       map: 'India & World Vector Map Trainer — Practice | Omni Arena',
       'quiz-gk': 'General Knowledge Practice Quiz — Omni Arena',
       'quiz-tech': 'Tech & Science Multi-Format Practice Quiz — Omni Arena',
-      crossword: 'Free Online Crossword Practice — Omni Arena',
-      'nonogram-5x5': '5x5 Nonogram Picross Practice — Omni Arena',
-      'shikaku-5x5': '5x5 Shikaku Logic Puzzle Practice — Omni Arena',
-      'sudoku-easy': 'Easy 9x9 Sudoku Practice — Omni Arena',
-      'sudoku-medium': 'Medium 9x9 Sudoku Practice — Omni Arena',
-      pathlock: 'Play PATHLOCK (9x9 2P Strategy) — Omni Arena',
-      crownlock: 'Play CROWNLOCK (11x11 4P Strategy) — Omni Arena'
+      crossword: 'Free Online Crossword Practice — Omni Arena'
     };
     return {
       title: mapTitles[slug] || 'Solo Practice Arena — Omni Arena',
@@ -378,7 +355,7 @@ export function buildRouteJsonLd(pathname, meta) {
     name: SITE_NAME,
     alternateName: ['OmniArena', 'Omni Arena Platform', 'Omni Arena Online'],
     description:
-      'Official Omni Arena (OmniArena) web platform for Reality Show Live Quizzes, English/Arabic/Urdu Typing & Blind Typing exams, India & World Map Trivia, Crosswords, Logic Grids, and PATHLOCK/CROWNLOCK Strategy.',
+      'Official Omni Arena (OmniArena) web platform for Reality Show Live Quizzes, English/Arabic/Urdu Typing & Blind Typing exams, India & World Map Trivia, and Interactive Crosswords.',
     inLanguage: 'en-US',
     publisher: { '@id': `${SITE_URL}/#organization` }
   };
@@ -409,8 +386,7 @@ export function buildRouteJsonLd(pathname, meta) {
             '5 Quiz Question Formats (MCQ, Multi-Answer Typed, True/False, Match Pairs, Fill-in-Blank) & Image Questions',
             'Speed Typing Contests in English, Arabic & Nastaliq Urdu plus Blind Typing Printed-Passage Exams',
             'Interactive India & World Vector Geography Map Quizzes (States, Cities, Monuments & Capitals)',
-            'Crosswords, 9x9 Sudoku, Nonograms & Shikaku Logic Puzzles',
-            'PATHLOCK (2P 9x9) & CROWNLOCK (4P 11x11) Tactical Barricade Games',
+            'Interactive Across & Down Crosswords with Custom Grid Builder',
             'Private 6-Character Room Codes & Server-Verified Leaderboards'
           ],
           screenshot: `${SITE_URL}/og-image.png`

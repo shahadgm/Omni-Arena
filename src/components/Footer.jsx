@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Keyboard, MapPin, Grid, Trophy, MessageSquare, Shield, Heart, Compass, Radio } from 'lucide-react';
+import { Keyboard, MapPin, Sparkles, Trophy, MessageSquare, Shield, Heart, Radio } from 'lucide-react';
 
 const Footer = () => {
   return (
@@ -52,7 +52,7 @@ const Footer = () => {
             </Link>
             
             <p style={{ margin: 0, lineHeight: 1.6, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-              The official <strong>Omni Arena</strong> online platform. Free competitive gaming and skill-development arena featuring live speed typing sprints, interactive India and world geography challenges, crosswords, and logic puzzles.
+              The official <strong>Omni Arena</strong> online platform. Free competitive gaming and skill-development arena featuring live speed typing sprints, interactive India and world geography challenges, live quizzes, and crosswords.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
@@ -108,12 +108,12 @@ const Footer = () => {
               </li>
               <li>
                 <Link 
-                  to="/puzzles" 
+                  to="/crossword" 
                   style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
                   onMouseOver={e => e.currentTarget.style.color = 'var(--disc-puzzle)'}
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
-                  <Grid size={15} color="var(--disc-puzzle)" /> Crosswords &amp; Sudoku
+                  <Sparkles size={15} color="var(--disc-puzzle)" /> Interactive Crosswords
                 </Link>
               </li>
               <li>
@@ -134,16 +134,6 @@ const Footer = () => {
                   onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
                 >
                   <Radio size={15} color="var(--disc-quiz)" /> Reality Show Live Quiz
-                </Link>
-              </li>
-              <li>
-                <Link 
-                  to="/strategy" 
-                  style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.45rem', transition: 'color 0.15s ease' }}
-                  onMouseOver={e => e.currentTarget.style.color = 'var(--disc-strategy)'}
-                  onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
-                >
-                  <Compass size={15} color="var(--disc-strategy)" /> PATHLOCK &amp; CROWNLOCK
                 </Link>
               </li>
             </ul>

@@ -57,7 +57,6 @@ const FeedbackPage = () => {
   const bugCategories = [
     { id: 'typing', label: '⌨️ Typing Arena' },
     { id: 'quiz', label: '❓ Quiz Competition' },
-    { id: 'puzzles', label: '🧩 Logic Puzzles (Nonogram & Shikaku)' },
     { id: 'crossword', label: '📝 Crossword Arena' },
     { id: 'map', label: '🗺️ Map Spotting' },
     { id: 'leaderboard', label: '🏆 Leaderboards & Scoring' },
@@ -335,7 +334,7 @@ const FeedbackPage = () => {
                   placeholder={
                     feedbackType === 'bug' ? 'e.g. Map question pins did not appear in Safari' :
                     feedbackType === 'suggestion' ? 'e.g. Add dark/light theme switch shortcut key' :
-                    'e.g. Great variety of logic puzzles and typing tests!'
+                    'e.g. Great variety of live quizzes and typing tests!'
                   }
                   value={title}
                   onChange={e => setTitle(e.target.value)}

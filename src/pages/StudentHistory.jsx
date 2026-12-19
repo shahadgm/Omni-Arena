@@ -13,15 +13,8 @@ const PRACTICE_TITLE_MAP = {
   'practice-arabic': 'Arabic Typing Solo Practice',
   'practice-urdu': 'Nastaliq Urdu Typing Solo Practice',
   'practice-quiz-gk': 'General Knowledge Quiz Practice',
-  'practice-nonogram-5x5': 'Nonogram (5x5) Practice',
-  'practice-shikaku-5x5': 'Shikaku (5x5) Practice',
-  'practice-shikaku-7x7': 'Shikaku (7x7) Practice',
-  'practice-sudoku-easy': 'Sudoku (Easy) Practice',
-  'practice-sudoku-medium': 'Sudoku (Medium) Practice',
   'practice-crossword': 'Crossword Puzzle Practice',
-  'practice-map': 'Map Trainer Practice',
-  'practice-pathlock': 'PATHLOCK 2P Strategy Practice',
-  'practice-crownlock': 'CROWNLOCK 4P Strategy Practice'
+  'practice-map': 'Map Trainer Practice'
 };
 
 const StudentHistory = () => {
@@ -234,7 +227,7 @@ const StudentHistory = () => {
 
       {!loading && history.length > 0 && (
         <div className="segmented-tabs" role="tablist" aria-label="Filter history by discipline" style={{ marginBottom: '1.25rem', width: 'fit-content', maxWidth: '100%' }}>
-          {['all', 'Typing', 'Quiz', 'Map Spotting', 'Crossword', 'Logic Puzzle', 'Strategy'].map(cat => (
+          {['all', 'Typing', 'Quiz', 'Map Spotting', 'Crossword'].map(cat => (
             <button
               key={cat}
               type="button"

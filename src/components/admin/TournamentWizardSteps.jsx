@@ -2,9 +2,8 @@ import React, { useState } from 'react';
 import Button from '../ui/Button';
 import Card from '../ui/Card';
 import {
-  Check, AlertCircle, Keyboard, HelpCircle, Globe, FileText, Puzzle,
-  Calendar, Clock, Lock, Eye, EyeOff, Users, Edit2, Sparkles, ShieldCheck,
-  Shield, Crown
+  Check, AlertCircle, Keyboard, HelpCircle, Globe, FileText,
+  Calendar, Clock, Lock, Eye, EyeOff, Users, Edit2, Sparkles, ShieldCheck
 } from 'lucide-react';
 
 export const TOURNAMENT_STEPS = [
@@ -47,30 +46,6 @@ export const FORMAT_OPTIONS = [
     icon: FileText,
     color: 'var(--disc-crossword)',
     badgeClass: 'badge-disc badge-disc-crossword'
-  },
-  {
-    id: 'logic-puzzle',
-    label: 'Logic & Multi-Puzzle',
-    desc: 'Single or sequential Nonogram, Shikaku, and Sudoku deduction challenges.',
-    icon: Puzzle,
-    color: 'var(--disc-puzzle)',
-    badgeClass: 'badge-disc badge-disc-puzzle'
-  },
-  {
-    id: 'pathlock',
-    label: 'PATHLOCK (2P Strategy)',
-    desc: '9×9 tactical barricade duel: reach the opposite edge first with BFS path validation.',
-    icon: Shield,
-    color: 'var(--disc-strategy)',
-    badgeClass: 'badge-disc badge-disc-strategy'
-  },
-  {
-    id: 'crownlock',
-    label: 'CROWNLOCK (4P Strategy)',
-    desc: '11×11 four-player race from edge centers to the central Crown with shared path checks.',
-    icon: Crown,
-    color: 'var(--gold)',
-    badgeClass: 'badge-disc badge-disc-strategy'
   }
 ];
 
@@ -207,13 +182,10 @@ export const TournamentReviewStep = ({
   useCustomText,
   customSections,
   quizQuestions,
-  puzzles,
   mapCategory,
   mapQuestionType,
   mapLocations,
   crosswordText,
-  strategyDifficulty = 'medium',
-  turnTimeSec = 180,
   startTime,
   endTime,
   timeLimit,
@@ -253,14 +225,6 @@ export const TournamentReviewStep = ({
     if (gameType === 'crossword') {
       const words = crosswordText.split('\n').filter(l => l.trim()).length;
       return `${words} clue pair${words === 1 ? '' : 's'} configured`;
-    }
-    if (gameType === 'logic-puzzle') {
-      const typesList = puzzles.map(p => `${p.type.charAt(0).toUpperCase() + p.type.slice(1)} (${p.size})`).join(', ');
-      return `${puzzles.length} puzzle${puzzles.length === 1 ? '' : 's'}: ${typesList}`;
-    }
-    if (gameType === 'pathlock' || gameType === 'crownlock') {
-      const mins = Math.round((Number(turnTimeSec) || 180) / 60 * 10) / 10;
-      return `${gameType === 'crownlock' ? '4-Player 11×11 Crown' : '2-Player 9×9 Duel'} • AI: ${strategyDifficulty} • Clock: ${mins}m/player`;
     }
     return gameType;
   };

@@ -12,11 +12,8 @@ import { TYPING_DRILL_PRESETS, parseDrillParams } from '../utils/typingDrills';
 const CompetitionArena = lazy(() => import('./CompetitionArena'));
 const BlindTypingArena = lazy(() => import('./BlindTypingArena'));
 const QuizArena = lazy(() => import('./QuizArena'));
-const MultiPuzzleArena = lazy(() => import('./MultiPuzzleArena'));
 const MapArena = lazy(() => import('./MapArena'));
 const CrosswordArena = lazy(() => import('./CrosswordArena'));
-const PathlockArena = lazy(() => import('./PathlockArena'));
-const CrownlockArena = lazy(() => import('./CrownlockArena'));
 
 const ArenaRouter = () => {
   const { id } = useParams();
@@ -149,27 +146,12 @@ const ArenaRouter = () => {
         if (id.startsWith('practice-quiz')) {
           setTournamentName('General Knowledge Quiz');
           setGameType('quiz');
-        } else if (id.startsWith('practice-nonogram')) {
-          setTournamentName('Nonogram Logic Puzzle');
-          setGameType('nonogram');
-        } else if (id.startsWith('practice-shikaku')) {
-          setTournamentName('Shikaku Area Division');
-          setGameType('shikaku');
-        } else if (id.startsWith('practice-sudoku')) {
-          setTournamentName('Sudoku Number Grid');
-          setGameType('sudoku');
         } else if (id.startsWith('practice-map')) {
           setTournamentName('World Geography Study Arena');
           setGameType('map');
         } else if (id.startsWith('practice-crossword')) {
           setTournamentName('Crossword Word Discovery');
           setGameType('crossword');
-        } else if (id.startsWith('practice-pathlock')) {
-          setTournamentName('PATHLOCK Strategy Duel (9×9)');
-          setGameType('pathlock');
-        } else if (id.startsWith('practice-crownlock')) {
-          setTournamentName('CROWNLOCK 4-Player Crown (11×11)');
-          setGameType('crownlock');
         } else {
           const lang = id.replace('practice-', '').replace(/-[0-9]+m$/, '').replace(/-free$/, '');
           const langTitle = lang.charAt(0).toUpperCase() + lang.slice(1);
@@ -397,13 +379,7 @@ const ArenaRouter = () => {
       typing: 'Type the displayed passage accurately. Speed (Net WPM) and accuracy update in real time.',
       quiz: 'Answer each timed question before moving to the next. Once submitted, answers lock automatically.',
       map: 'Click directly on the interactive vector map or choose the matching region name for each prompt.',
-      crossword: 'Select any cell or clue in the Across / Down list to navigate and fill intersecting words.',
-      'logic-puzzle': 'Solve each grid using deduction rules. Completed puzzles auto-advance cleanly to the final round.',
-      nonogram: 'Shade cells matching each row and column clue count.',
-      shikaku: 'Divide the grid into non-overlapping rectangles matching each numbered area.',
-      sudoku: 'Fill every row, column, and 3x3 box with digits 1–9 without repeating.',
-      pathlock: 'Navigate your pawn to the opposite edge while using 10 tactical barricades. Every barricade must keep both paths open.',
-      crownlock: 'Race 3 opponents to reach the central Crown first on an 11×11 board while blocking rival corridors legally.'
+      crossword: 'Select any cell or clue in the Across / Down list to navigate and fill intersecting words.'
     };
     const arenaGuide = (gameType === 'typing' && tournamentObj?.typingMode === 'blind')
       ? 'This is a Blind Typing examination using your printed reference passage. Type accurately in the blank editor; no passage text or live speed feedback is shown on screen.'
@@ -513,12 +489,6 @@ const ArenaRouter = () => {
       case 'quiz': return <QuizArena />;
       case 'map': return <MapArena />;
       case 'crossword': return <CrosswordArena />;
-      case 'logic-puzzle':
-      case 'nonogram': 
-      case 'shikaku':
-      case 'sudoku': return <MultiPuzzleArena />;
-      case 'pathlock': return <PathlockArena />;
-      case 'crownlock': return <CrownlockArena />;
       case 'typing':
       default:
         return tournamentObj?.typingMode === 'blind' && !isPractice
@@ -573,7 +543,7 @@ const ArenaRouter = () => {
       </div>
 
       {/* Optional Full Screen Toggle for Practice Mode on desktop */}
-      {isPractice && hasStarted && !isMobileDevice && !['pathlock', 'crownlock'].includes(gameType) && (
+      {isPractice && hasStarted && !isMobileDevice && (
         <button
           onClick={togglePracticeFullscreen}
           className="arena-fullscreen-fab"

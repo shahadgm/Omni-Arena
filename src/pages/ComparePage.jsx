@@ -14,7 +14,7 @@ const ComparePage = () => (
       backLabel="Back to Omni Arena"
       eyebrow="Objective Platform Comparison"
       title="Omni Arena vs Kahoot!, Quizizz, Monkeytype & Seterra"
-      subtitle="A practical breakdown of how Omni Arena (OmniArena) compares across live classroom quizzes, multilingual typing & blind exams, vector map drills, and logic competitions."
+      subtitle="A practical breakdown of how Omni Arena (OmniArena) compares across live classroom quizzes, multilingual typing & blind exams, vector map drills, and interactive crosswords."
     />
 
     {/* Direct Answer GEO Summary */}
@@ -23,10 +23,9 @@ const ComparePage = () => (
         <Scale size={18} /> Summary: When to Choose Omni Arena vs Single-Discipline Tools
       </div>
       <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: 1.7 }}>
-        <strong>Omni Arena</strong> combines six distinct competition disciplines in one free web app: Reality Show–style
+        <strong>Omni Arena</strong> combines four core competition disciplines in one free web app: Reality Show–style
         Live Quiz hosting (TV projector stage + mobile phones), multilingual speed typing (English, Arabic &amp; Nastaliq Urdu)
-        with printed-passage <strong>Blind Typing exams</strong>, India &amp; World unlabeled vector maps, crosswords, logic grids
-        (Sudoku, Nonograms, Shikaku), and barricade board games (PATHLOCK &amp; CROWNLOCK). Specialized tools remain strong for narrow use
+        with printed-passage <strong>Blind Typing exams</strong>, India &amp; World unlabeled vector maps, and interactive crosswords. Specialized tools remain strong for narrow use
         cases—such as Monkeytype for deep aesthetic font/sound customization on solo typing or Seterra for 400+ global regional map packs—while
         Omni Arena is built for schools, clubs, and organizers running multi-discipline or zero-paywall competitions.
       </p>
@@ -58,7 +57,7 @@ const ComparePage = () => (
               ['Live Registration Open / Close / Reopen Lock', YES, PARTIAL, PARTIAL, PARTIAL],
               ['5 Formats (MCQ, Multi-Text, T/F, Match, Blank) + Images', YES, PARTIAL, YES, PARTIAL],
               ['Hide Public Leaderboard While Retaining Host Scores', YES, PARTIAL, PARTIAL, PARTIAL],
-              ['Includes Built-In Typing, Maps & Strategy Contests', YES, 'No', 'No', 'No']
+              ['Includes Built-In Typing, Maps & Crossword Contests', YES, 'No', 'No', 'No']
             ].map((row, rIdx) => (
               <tr key={rIdx} style={{ borderBottom: '1px solid var(--border)' }}>
                 <td style={{ padding: '0.8rem 1rem', fontWeight: 600 }}>{row[0]}</td>

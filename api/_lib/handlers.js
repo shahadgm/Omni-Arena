@@ -15,8 +15,6 @@ import {
   scoreQuizSubmission,
   scoreCrosswordSubmission,
   scoreMapSubmission,
-  scoreLogicPuzzleSubmission,
-  scoreStrategySubmission,
   buildPublicLeaderboardProjection
 } from './scoreValidators.js';
 import {
@@ -24,7 +22,6 @@ import {
   normalizeBlindText,
   countBlindPassageMetrics
 } from './blindTypingScorer.js';
-import { createStrategyHandlers } from './strategyHandlers.js';
 import { createLiveQuizHandlers } from './liveQuizHandlers.js';
 import { normalizeQuizQuestion, sanitizePublicQuizQuestion } from './quizQuestions.js';
 
@@ -72,13 +69,7 @@ const ALLOWED_GAME_TYPES = new Set([
   'typing',
   'quiz',
   'map',
-  'crossword',
-  'logic-puzzle',
-  'nonogram',
-  'shikaku',
-  'sudoku',
-  'pathlock',
-  'crownlock'
+  'crossword'
 ]);
 
 async function pbkdf2Hex(password, salt) {
@@ -1910,7 +1901,6 @@ export const handlers = {
     const lbRef = db.collection('leaderboardEntries').doc(resultDocId);
 
     // Pre-read tournament, secrets, access, and legacy result checks OUTSIDE transaction so all 200+ concurrent submissions touch 100% disjoint per-student documents
-    const matchId = submission?.matchId ? String(submission.matchId).trim() : null;
     const [tSnap, sSnap, accessSnap, legacyResSnap] = await Promise.all([
       tRef.get(),
       sRef.get(),
@@ -1940,7 +1930,6 @@ export const handlers = {
     const allowedRetakes = Array.isArray(tournament.allowedRetakes) ? tournament.allowedRetakes : [];
     const hasLegacyConflict = !legacyResSnap.empty && !allowedRetakes.includes(studentId);
     const gType = tournament.gameType || 'typing';
-    const isStrategyTournament = gType === 'pathlock' || gType === 'crownlock';
 
     const isBlindTyping = gType === 'typing' && tournament.typingMode === 'blind';
 
@@ -1966,17 +1955,10 @@ export const handlers = {
       });
     }
 
-    if (isStrategyTournament && submission.abandoned !== true && !matchId) {
-      throw new ApiError('invalid-argument', 'A valid strategy matchId is required for competitive submission.', 400);
-    }
-
-    const matchRef = isStrategyTournament && matchId ? db.collection('strategyMatches').doc(matchId) : null;
-
     const savedResult = await db.runTransaction(async (tx) => {
-      const [attemptSnap, existingResSnap, matchSnap] = await Promise.all([
+      const [attemptSnap, existingResSnap] = await Promise.all([
         tx.get(attemptRef),
-        tx.get(resultRef),
-        matchRef ? tx.get(matchRef) : Promise.resolve(null)
+        tx.get(resultRef)
       ]);
 
       if (!attemptSnap.exists) {
@@ -2040,27 +2022,6 @@ export const handlers = {
         validatedMetrics = scoreCrosswordSubmission(tournament, secretDoc, submission, serverElapsedSec);
       } else if (gType === 'map') {
         validatedMetrics = scoreMapSubmission(tournament, submission, serverElapsedSec);
-      } else if (['nonogram', 'shikaku', 'sudoku', 'logic-puzzle'].includes(gType)) {
-        validatedMetrics = scoreLogicPuzzleSubmission(tournament, submission, serverElapsedSec);
-      } else if (isStrategyTournament) {
-        if (!matchSnap?.exists) {
-          throw new ApiError('not-found', 'Referenced strategy match does not exist.', 404);
-        }
-        const authorMatchDoc = matchSnap.data();
-        try {
-          validatedMetrics = scoreStrategySubmission(
-            { ...tournament, id: competitionId },
-            { _callerUid: uid },
-            serverElapsedSec,
-            authorMatchDoc
-          );
-        } catch (scoreErr) {
-          throw new ApiError(
-            scoreErr.code || 'failed-precondition',
-            scoreErr.message || 'Strategy match validation failed.',
-            scoreErr.status || 412
-          );
-        }
       } else {
         validatedMetrics = scoreTypingSubmission(tournament, submission, serverElapsedSec);
       }
@@ -2416,14 +2377,6 @@ export const handlers = {
       imageUrl: `quizimg://${docRef.id}`
     };
   },
-
-  ...createStrategyHandlers({
-    getOrInitAdmin,
-    ApiError,
-    assertActiveAccount,
-    sanitizeDisplayName,
-    clamp
-  }),
 
   ...createLiveQuizHandlers({
     getOrInitAdmin,

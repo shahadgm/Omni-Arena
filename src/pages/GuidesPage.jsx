@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import PageHeader from '../components/ui/PageHeader';
-import { Radio, Keyboard, HelpCircle, MapPin, Compass, ArrowRight, FileText } from 'lucide-react';
+import { Radio, Keyboard, HelpCircle, MapPin, Sparkles, ArrowRight, FileText } from 'lucide-react';
 
 const GuidesPage = () => (
   <div className="container" style={{ maxWidth: '960px', paddingTop: '1.5rem', paddingBottom: '4rem' }}>
@@ -11,7 +11,7 @@ const GuidesPage = () => (
       backLabel="Back to Omni Arena"
       eyebrow="Organizer & Contestant Playbooks"
       title="Omni Arena Competition Guides"
-      subtitle="Step-by-step instructions for hosting Reality Show Live Quizzes, conducting printed-passage Blind Typing exams, importing multi-format questions, and training on maps & strategy boards."
+      subtitle="Step-by-step instructions for hosting Reality Show Live Quizzes, conducting printed-passage Blind Typing exams, importing multi-format questions, and training on maps & crosswords."
     />
 
     {/* Quick Jump Navigation */}
@@ -24,7 +24,7 @@ const GuidesPage = () => (
         <a href="#typing-blind" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>Blind Typing Exams</a>
         <a href="#quiz-syntax" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>5-Type Quiz Block Syntax</a>
         <a href="#geography" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>India &amp; World Maps</a>
-        <a href="#strategy" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>PATHLOCK &amp; CROWNLOCK</a>
+        <a href="#crossword" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>Crossword Arena</a>
       </div>
     </Card>
 
@@ -113,7 +113,7 @@ France = Paris
 BLANK: A century contains [100/hundred] years and a week has [7/seven] days.`}</pre>
       </Card>
 
-      {/* Guide 4 & 5: Geography & Strategy */}
+      {/* Guide 4 & 5: Geography & Crossword */}
       <div className="responsive-2col" style={{ gap: '1.25rem' }}>
         <Card id="geography" style={{ padding: '1.5rem' }}>
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 800, marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -127,15 +127,15 @@ BLANK: A century contains [100/hundred] years and a week has [7/seven] days.`}</
           </Link>
         </Card>
 
-        <Card id="strategy" style={{ padding: '1.5rem' }}>
+        <Card id="crossword" style={{ padding: '1.5rem' }}>
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 800, marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-            <Compass size={18} color="var(--disc-strategy)" /> 5. PATHLOCK &amp; CROWNLOCK Rules
+            <Sparkles size={18} color="var(--disc-puzzle)" /> 5. Interactive Crossword Arena
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.65, marginBottom: '1rem' }}>
-            In <strong>PATHLOCK</strong> (9×9, 2 players) race to the opposite border; in <strong>CROWNLOCK</strong> (11×11, 4 players) race to the central Crown. Each player starts with 10 walls, and server-side BFS route validation prevents any wall from trapping a player without a path.
+            Create custom Across &amp; Down vocabulary grids in the Tournament Builder by entering word-and-clue pairs. Omni Arena auto-generates intersecting layouts with reading-order clue numbering and server-verified grading.
           </p>
-          <Link to="/strategy" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>
-            Open Strategy Hub <ArrowRight size={14} />
+          <Link to="/crossword" className="btn-ui btn-ui-secondary btn-ui-sm" style={{ textDecoration: 'none' }}>
+            Open Crossword Arena <ArrowRight size={14} />
           </Link>
         </Card>
       </div>

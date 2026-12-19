@@ -6,35 +6,7 @@ import { toast } from '../ui/Toast';
 import { dbService } from '../../services/db';
 import QuizQuestionImage, { compressImageFileToDataUrl } from '../quiz/QuizQuestionImage';
 import { parseBlankTemplate } from '../../../api/_lib/quizQuestions.js';
-import { Plus, Trash2, Globe, BookOpen, MapPin, AlertCircle, CheckCircle2, EyeOff, Printer, Lock, Image as ImageIcon, Upload, X } from 'lucide-react';
-
-const validateJsonGrid = (rawText) => {
-  if (!rawText || !rawText.trim()) return { valid: true, empty: true };
-  try {
-    const parsed = JSON.parse(rawText);
-    if (!Array.isArray(parsed) || parsed.length === 0 || !Array.isArray(parsed[0])) {
-      return { valid: false, message: 'Must be a non-empty 2D JSON array (e.g. [[...]]).' };
-    }
-    return { valid: true, empty: false, sizeLabel: `${parsed.length}×${parsed[0].length}` };
-  } catch (err) {
-    return { valid: false, message: err.message };
-  }
-};
-
-const LOGIC_STARTERS = [
-  { id: 'single-nonogram', label: '1× Nonogram (10×10)', preset: [{ type: 'nonogram', size: '10x10', customGrid: '' }] },
-  { id: 'single-shikaku', label: '1× Shikaku (7×7)', preset: [{ type: 'shikaku', size: '7x7', customGrid: '' }] },
-  { id: 'single-sudoku', label: '1× Sudoku (Medium)', preset: [{ type: 'sudoku', size: 'medium', customGrid: '' }] },
-  {
-    id: 'multi-mix',
-    label: 'Multi-Puzzle Mix (3 Stages)',
-    preset: [
-      { type: 'nonogram', size: '7x7', customGrid: '' },
-      { type: 'shikaku', size: '7x7', customGrid: '' },
-      { type: 'sudoku', size: 'easy', customGrid: '' }
-    ]
-  }
-];
+import { Plus, Trash2, Globe, BookOpen, MapPin, AlertCircle, EyeOff, Printer, Lock, Image as ImageIcon, Upload, X } from 'lucide-react';
 
 const TournamentFormatConfig = ({
   gameType,
@@ -63,9 +35,6 @@ const TournamentFormatConfig = ({
   bulkText,
   setBulkText,
   onBulkImportQuiz,
-  // Logic Puzzle props
-  puzzles,
-  setPuzzles,
   // Map props
   mapCategory,
   setMapCategory,
@@ -85,12 +54,7 @@ const TournamentFormatConfig = ({
   crosswordText,
   setCrosswordText,
   crosswordPreview,
-  onPreviewCrossword,
-  // Strategy props (PATHLOCK / CROWNLOCK)
-  strategyDifficulty = 'medium',
-  setStrategyDifficulty,
-  turnTimeSec = 180,
-  setTurnTimeSec
+  onPreviewCrossword
 }) => {
   const [uploadingImgIdx, setUploadingImgIdx] = useState(null);
 
@@ -881,182 +845,6 @@ IMG: https://...           → optional image line inside any question block`}
     );
   }
 
-  if (gameType === 'logic-puzzle') {
-    return (
-      <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
-        <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
-          <h2 className="section-heading">Logic &amp; Multi-Puzzle Configuration</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
-            Configure a single Nonogram, Shikaku, or Sudoku board—or stack multiple stages for a full Multi-Puzzle round.
-          </p>
-        </div>
-
-        {/* Starter Templates */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-          <span style={{ fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-tertiary)' }}>
-            Quick Sequence Starters
-          </span>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            {LOGIC_STARTERS.map(tpl => (
-              <Button
-                key={tpl.id}
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setPuzzles(tpl.preset.map(p => ({ ...p })))}
-              >
-                {tpl.label}
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        {fieldErrors.logic && (
-          <div className="wizard-field-error" role="alert">
-            <AlertCircle size={14} /> {fieldErrors.logic}
-          </div>
-        )}
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
-          {puzzles.map((puzzle, idx) => {
-            const jsonCheck = validateJsonGrid(puzzle.customGrid);
-            return (
-              <div key={idx} style={{ background: 'var(--surface-2)', padding: '1.15rem', borderRadius: '10px', border: '1px solid var(--border)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
-                  <h3 style={{ fontSize: '0.98rem', fontWeight: '700', margin: 0 }}>
-                    Stage {idx + 1}: {puzzle.type.charAt(0).toUpperCase() + puzzle.type.slice(1)}
-                  </h3>
-                  {puzzles.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setPuzzles(puzzles.filter((_, i) => i !== idx))}
-                      aria-label={`Remove puzzle stage ${idx + 1}`}
-                      style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'inline-flex', padding: '0.2rem' }}
-                    >
-                      <Trash2 size={17} />
-                    </button>
-                  )}
-                </div>
-
-                <div className="responsive-2col" style={{ marginBottom: '0.85rem' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Puzzle Type</label>
-                    <select
-                      className="select-ui"
-                      value={puzzle.type}
-                      onChange={(e) => {
-                        const updated = [...puzzles];
-                        const newType = e.target.value;
-                        updated[idx] = {
-                          ...updated[idx],
-                          type: newType,
-                          size: newType === 'sudoku'
-                            ? 'medium'
-                            : (['easy', 'medium', 'hard'].includes(updated[idx].size) ? '7x7' : updated[idx].size)
-                        };
-                        setPuzzles(updated);
-                      }}
-                    >
-                      <option value="nonogram">Nonogram (Picture Logic Grid)</option>
-                      <option value="shikaku">Shikaku (Area Partitioning)</option>
-                      <option value="sudoku">Sudoku (9×9 Number Grid)</option>
-                    </select>
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                      {puzzle.type === 'sudoku' ? 'Sudoku Difficulty' : 'Generated Grid Size'}
-                    </label>
-                    {puzzle.type === 'sudoku' ? (
-                      <select
-                        className="select-ui"
-                        value={puzzle.size || 'medium'}
-                        onChange={(e) => {
-                          const updated = [...puzzles];
-                          updated[idx] = { ...updated[idx], size: e.target.value };
-                          setPuzzles(updated);
-                        }}
-                      >
-                        <option value="easy">Easy (~42 Clues)</option>
-                        <option value="medium">Medium (~34 Clues)</option>
-                        <option value="hard">Hard (~28 Clues)</option>
-                      </select>
-                    ) : (
-                      <select
-                        className="select-ui"
-                        value={puzzle.size}
-                        onChange={(e) => {
-                          const updated = [...puzzles];
-                          updated[idx] = { ...updated[idx], size: e.target.value };
-                          setPuzzles(updated);
-                        }}
-                      >
-                        <option value="5x5">5×5 (Quick)</option>
-                        <option value="7x7">7×7 (Standard)</option>
-                        <option value="10x10">10×10 (Challenging)</option>
-                        <option value="15x15">15×15 (Master)</option>
-                      </select>
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem', flexWrap: 'wrap', gap: '0.4rem' }}>
-                    <label style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                      Custom Grid JSON (Optional — overrides procedural generation)
-                    </label>
-                    {!jsonCheck.empty && (
-                      <span style={{ fontSize: '0.75rem', fontWeight: '700', color: jsonCheck.valid ? 'var(--success)' : 'var(--danger)', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                        {jsonCheck.valid ? <><CheckCircle2 size={13} /> Valid {jsonCheck.sizeLabel} array</> : <><AlertCircle size={13} /> Invalid JSON</>}
-                      </span>
-                    )}
-                  </div>
-                  <textarea
-                    className="textarea-ui"
-                    rows={3}
-                    value={puzzle.customGrid}
-                    onChange={(e) => {
-                      const updated = [...puzzles];
-                      updated[idx] = { ...updated[idx], customGrid: e.target.value };
-                      setPuzzles(updated);
-                    }}
-                    placeholder={
-                      puzzle.type === 'sudoku'
-                        ? '[[5, 3, null, null, 7, null, null, null, null], ...]'
-                        : puzzle.type === 'shikaku'
-                          ? '[[null, null, 4], [null, 2, null]]'
-                          : '[[true, false], [false, true]]'
-                    }
-                    style={{
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.82rem',
-                      borderColor: !jsonCheck.valid ? 'var(--danger)' : undefined
-                    }}
-                  />
-                  {!jsonCheck.valid && (
-                    <div className="wizard-field-error">
-                      <AlertCircle size={13} /> {jsonCheck.message}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => setPuzzles([...puzzles, { type: 'nonogram', size: '10x10', customGrid: '' }])}
-            style={{ alignSelf: 'flex-start' }}
-          >
-            <Plus size={15} /> Add Puzzle Stage
-          </Button>
-        </div>
-      </Card>
-    );
-  }
-
   if (gameType === 'map') {
     return (
       <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
@@ -1389,72 +1177,6 @@ IMG: https://...           → optional image line inside any question block`}
               </div>
             </div>
           )}
-        </div>
-      </Card>
-    );
-  }
-
-  if (gameType === 'pathlock' || gameType === 'crownlock') {
-    const isCrownlock = gameType === 'crownlock';
-    return (
-      <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
-        <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
-          <h2 className="section-heading">
-            {isCrownlock ? 'CROWNLOCK (4-Player 11×11 Strategy)' : 'PATHLOCK (2-Player 9×9 Strategy)'} Configuration
-          </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0.25rem 0 0 0' }}>
-            {isCrownlock
-              ? 'Contestants compete on an 11×11 grid to claim the center Crown first against 3 AI strategists with server-verified moves.'
-              : 'Contestants duel on a 9×9 board to reach the opposite edge first with server-enforced BFS path preservation.'}
-          </p>
-        </div>
-
-        <div className="responsive-2col" style={{ marginTop: '1.25rem', gap: '1.25rem' }}>
-          <div>
-            <label htmlFor="strategy-ai-difficulty" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>
-              Opponent AI Difficulty
-            </label>
-            <select
-              id="strategy-ai-difficulty"
-              value={strategyDifficulty}
-              onChange={(e) => setStrategyDifficulty && setStrategyDifficulty(e.target.value)}
-              className="input-field"
-            >
-              <option value="easy">Easy (Novice Strategist)</option>
-              <option value="medium">Medium (Balanced Tactical AI)</option>
-              <option value="hard">Hard (Shortest-Path Lookahead)</option>
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="strategy-turn-clock" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>
-              Player Match Clock
-            </label>
-            <select
-              id="strategy-turn-clock"
-              value={turnTimeSec}
-              onChange={(e) => setTurnTimeSec && setTurnTimeSec(Number(e.target.value))}
-              className="input-field"
-            >
-              <option value={90}>1m 30s per player</option>
-              <option value={180}>3m 00s per player (Standard)</option>
-              <option value={300}>5m 00s per player</option>
-              <option value={600}>10m 00s per player</option>
-            </select>
-          </div>
-        </div>
-
-        <div style={{
-          marginTop: '1.25rem',
-          padding: '0.9rem 1rem',
-          borderRadius: '10px',
-          background: 'var(--surface-2)',
-          border: '1px solid var(--border)',
-          fontSize: '0.84rem',
-          color: 'var(--text-secondary)',
-          lineHeight: 1.55
-        }}>
-          <strong>Server Integrity:</strong> Every pawn step, jump, barricade placement, and clock deduction is validated inside <code>/api/rpc</code> before scoring the contestant on the tournament leaderboard.
         </div>
       </Card>
     );

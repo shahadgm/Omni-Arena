@@ -9,10 +9,9 @@ import EmptyState from '../components/ui/EmptyState';
 import { toast } from '../components/ui/Toast';
 import { dbService, authService } from '../services/db';
 import { 
-  Play, Trophy, Keyboard, Grid, Square, Grid3X3, HelpCircle, 
+  Play, Trophy, Keyboard, HelpCircle, 
   Globe, Copy, Check, Key, Plus, Trash2, Edit, Gamepad2,
-  Sparkles, ShieldCheck, ArrowRight, MapPin, UserPlus, Clock, Compass, CheckCircle2, Calendar, Radio,
-  Shield, Crown
+  Sparkles, ShieldCheck, ArrowRight, MapPin, UserPlus, Clock, Compass, CheckCircle2, Calendar, Radio
 } from 'lucide-react';
 
 const NewMapSetModal = lazy(() => import('../components/map/NewMapSetModal'));
@@ -22,7 +21,7 @@ const StudentDashboard = () => {
   const [upcomingTournaments, setUpcomingTournaments] = useState([]);
   const [endedTournaments, setEndedTournaments] = useState([]);
   const [compTab, setCompTab] = useState('live'); // 'live' | 'upcoming' | 'completed'
-  const [practiceFilter, setPracticeFilter] = useState('all'); // 'all' | 'Typing' | 'Quiz' | 'Map' | 'Puzzles'
+  const [practiceFilter, setPracticeFilter] = useState('all'); // 'all' | 'Typing' | 'Quiz' | 'Map' | 'Crossword'
   const [myTournaments, setMyTournaments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -236,14 +235,8 @@ const StudentDashboard = () => {
     { id: 'practice-arabic', name: 'Arabic Typing', format: 'Typing', desc: 'Arabic typography drills with authentic cursive joining.', icon: <Keyboard size={24} /> },
     { id: 'practice-urdu', name: 'Urdu Typing', format: 'Typing', desc: 'Nastaliq typing drills for speed, rhythm, and accuracy.', icon: <Keyboard size={24} /> },
     { id: 'practice-quiz-gk', name: 'General Quiz', format: 'Quiz', desc: 'MCQs & text questions across science and general knowledge.', icon: <HelpCircle size={24} /> },
-    { id: 'practice-nonogram-5x5', name: 'Nonogram (5x5)', format: 'Logic', desc: 'Deduce painted picture tiles using row and column clues.', icon: <Grid size={24} /> },
-    { id: 'practice-shikaku-5x5', name: 'Shikaku (5x5)', format: 'Logic', desc: 'Partition the grid into rectangles matching numbered areas.', icon: <Square size={24} /> },
-    { id: 'practice-sudoku-easy', name: 'Sudoku (Easy)', format: 'Logic', desc: 'Classic 9x9 number grid with generous starter clues.', icon: <Grid3X3 size={24} /> },
-    { id: 'practice-sudoku-medium', name: 'Sudoku (Medium)', format: 'Logic', desc: 'Deduce row, column, and box numbers with strategic elimination.', icon: <Grid3X3 size={24} /> },
     { id: 'practice-crossword', name: 'Crossword Puzzle', format: 'Crossword', desc: 'Fill intersecting across and down words from clues.', icon: <Sparkles size={24} /> },
     { id: 'practice-map', name: 'India & World Map Trainer', format: 'Map', desc: 'Unlabeled vector maps across Indian states, cities, landmarks, countries & landforms.', icon: <MapPin size={24} /> },
-    { id: 'practice-pathlock', name: 'PATHLOCK (2P Strategy)', format: 'Strategy', desc: '9×9 tactical barricade duel. Play Vs AI, Local 2P, or Online Multiplayer.', icon: <Shield size={24} /> },
-    { id: 'practice-crownlock', name: 'CROWNLOCK (4P Strategy)', format: 'Strategy', desc: '11×11 four-player race to the central Crown with BFS route validation.', icon: <Crown size={24} /> },
   ];
 
   const getBadgeClass = (gt = '') => {
@@ -251,8 +244,6 @@ const StudentDashboard = () => {
     if (norm === 'quiz') return 'badge-disc badge-disc-quiz';
     if (norm === 'map') return 'badge-disc badge-disc-map';
     if (norm === 'crossword') return 'badge-disc badge-disc-crossword';
-    if (norm === 'pathlock' || norm === 'crownlock' || norm === 'strategy') return 'badge-disc badge-disc-strategy';
-    if (norm === 'nonogram' || norm === 'shikaku' || norm === 'sudoku' || norm === 'logic' || norm === 'logic-puzzle') return 'badge-disc badge-disc-puzzle';
     return 'badge-disc badge-disc-typing';
   };
 
@@ -814,8 +805,7 @@ const StudentDashboard = () => {
             { id: 'Typing', label: 'Typing' },
             { id: 'Quiz', label: 'Quiz' },
             { id: 'Map', label: 'Geography' },
-            { id: 'Puzzles', label: 'Crosswords & Logic' },
-            { id: 'Strategy', label: 'Strategy Boards' }
+            { id: 'Crossword', label: 'Crossword' }
           ].map(pf => (
             <button
               key={pf.id}
@@ -834,7 +824,6 @@ const StudentDashboard = () => {
           {practiceList
             .filter(item => {
               if (practiceFilter === 'all') return true;
-              if (practiceFilter === 'Puzzles') return item.format === 'Logic' || item.format === 'Crossword';
               return item.format === practiceFilter;
             })
             .map(item => (
@@ -935,39 +924,6 @@ const StudentDashboard = () => {
                         title={`Practice ${c.label}`}
                       >
                         {c.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {item.format === 'Strategy' && (
-                <div style={{ marginBottom: '1rem' }}>
-                  <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                    {[
-                      { mode: 'bot', label: 'Vs AI' },
-                      { mode: 'local', label: item.id === 'practice-crownlock' ? 'Local 4P' : 'Local 2P' },
-                      { mode: 'online', label: 'Online' }
-                    ].map(m => (
-                      <button
-                        key={m.mode}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigate(`/arena/${item.id}?mode=${m.mode}`);
-                        }}
-                        style={{
-                          background: 'var(--surface-2)',
-                          border: '1px solid var(--border)',
-                          borderRadius: '6px',
-                          padding: '0.25rem 0.5rem',
-                          fontSize: '0.75rem',
-                          fontWeight: '600',
-                          color: 'var(--text-secondary)',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {m.label}
                       </button>
                     ))}
                   </div>

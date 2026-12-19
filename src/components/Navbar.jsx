@@ -4,7 +4,7 @@ import { sessionService, SESSION_EVENT } from '../services/session';
 import soundEngine from '../utils/soundEffects';
 import {
   Keyboard, LogOut, Shield, Sun, Moon, PlusCircle, Trophy, User, Menu, X,
-  Clock, MessageSquare, Volume2, VolumeX, MapPin, Grid, Award, ChevronDown, Compass, Radio
+  Clock, MessageSquare, Volume2, VolumeX, MapPin, Sparkles, Award, ChevronDown, Radio
 } from 'lucide-react';
 
 const Navbar = ({ theme, toggleTheme }) => {
@@ -50,8 +50,7 @@ const Navbar = ({ theme, toggleTheme }) => {
         { id: 'leaderboard', to: '/leaderboard', label: 'Standings', prefixMatch: true, icon: <Award size={15} color="var(--gold)" /> },
         { id: 'geography', to: '/geography', label: 'Geography', icon: <MapPin size={15} color="var(--disc-map)" /> },
         { id: 'typing', to: '/typing', label: 'Typing', icon: <Keyboard size={15} color="var(--disc-typing)" /> },
-        { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> },
-        { id: 'strategy', to: '/strategy', label: 'Strategy', icon: <Compass size={15} color="var(--disc-strategy)" /> },
+        { id: 'crossword', to: '/crossword', label: 'Crossword', icon: <Sparkles size={15} color="var(--disc-puzzle)" /> },
         { id: 'live-quiz', to: '/live-quiz', label: 'Live Show', prefixMatch: true, icon: <Radio size={15} color="#ec4899" /> }
       ];
       if (!isGuest) {
@@ -66,8 +65,7 @@ const Navbar = ({ theme, toggleTheme }) => {
       { id: 'leaderboard', to: '/leaderboard', label: 'Standings', prefixMatch: true, icon: <Award size={15} color="var(--gold)" /> },
       { id: 'geography', to: '/geography', label: 'Geography', icon: <MapPin size={15} color="var(--disc-map)" /> },
       { id: 'typing', to: '/typing', label: 'Typing', icon: <Keyboard size={15} color="var(--disc-typing)" /> },
-      { id: 'puzzles', to: '/puzzles', label: 'Puzzles', icon: <Grid size={15} color="var(--disc-puzzle)" /> },
-      { id: 'strategy', to: '/strategy', label: 'Strategy', icon: <Compass size={15} color="var(--disc-strategy)" /> },
+      { id: 'crossword', to: '/crossword', label: 'Crossword', icon: <Sparkles size={15} color="var(--disc-puzzle)" /> },
       { id: 'live-quiz', to: '/live-quiz', label: 'Live Show', prefixMatch: true, icon: <Radio size={15} color="#ec4899" /> },
       { id: 'feedback', to: '/feedback', label: 'Feedback', icon: <MessageSquare size={15} /> }
     ];
@@ -518,11 +516,8 @@ const Navbar = ({ theme, toggleTheme }) => {
               <Link to="/typing" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
                 <Keyboard size={18} color="var(--disc-typing)" /> Speed Typing
               </Link>
-              <Link to="/puzzles" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
-                <Grid size={18} color="var(--disc-puzzle)" /> Logic &amp; Crosswords
-              </Link>
-              <Link to="/strategy" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
-                <Compass size={18} color="var(--disc-strategy)" /> Strategy Boards
+              <Link to="/crossword" style={mobileLinkItemStyle} onClick={() => setMobileMenuOpen(false)}>
+                <Sparkles size={18} color="var(--disc-puzzle)" /> Interactive Crosswords
               </Link>
             </div>
 

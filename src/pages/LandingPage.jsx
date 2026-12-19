@@ -7,19 +7,19 @@ import { SkeletonCardGrid } from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import {
   Trophy, Zap, Gamepad2, Shield, Lock, User, AlertCircle, UserPlus,
-  Keyboard, HelpCircle, MapPin, Sparkles, Grid, ChevronDown, ChevronRight,
-  Award, Calendar, ArrowRight, CheckCircle2, Globe, Radio, Compass
+  Keyboard, HelpCircle, MapPin, Sparkles, ChevronDown, ChevronRight,
+  Award, Calendar, ArrowRight, CheckCircle2, Globe, Radio
 } from 'lucide-react';
 import { sessionService } from '../services/session';
 
 const FAQS = [
   {
     q: 'What is Omni Arena?',
-    a: 'Omni Arena is a free online multi-discipline educational and competitive gaming platform combining speed typing sprints, interactive geography map quizzes, crosswords, trivia, logic grids, and strategy games with real-time leaderboards.'
+    a: 'Omni Arena is a free online multi-discipline educational and competitive gaming platform combining speed typing sprints, interactive geography map quizzes, crosswords, and live trivia shows with real-time leaderboards.'
   },
   {
     q: 'What disciplines are supported on Omni Arena?',
-    a: 'Compete in speed typing sprints across English, Arabic, and Nastaliq Urdu (including Blind Typing exams); test India and world geography on interactive vector maps; solve crossword grids, Sudoku, Nonograms, and Shikaku puzzles; or duel in PATHLOCK & CROWNLOCK.'
+    a: 'Compete in speed typing sprints across English, Arabic, and Nastaliq Urdu (including Blind Typing exams); host Reality Show live quizzes or timed knowledge quizzes; test India and world geography on interactive vector maps; or solve intersecting crossword grids.'
   },
   {
     q: 'Is Omni Arena free to play online?',
@@ -69,31 +69,13 @@ const DISCIPLINES = [
     cta: 'Explore Map Arena'
   },
   {
-    to: '/puzzles',
+    to: '/crossword',
     badgeClass: 'badge-disc-crossword',
-    badgeText: 'Word Grid',
+    badgeText: 'Crossword Arena',
     icon: <Sparkles size={22} color="var(--disc-crossword)" />,
-    title: 'Crossword Grids',
-    desc: 'Intersecting clue grids with Across and Down navigation that challenge vocabulary and rapid recall.',
-    cta: 'Explore Word Puzzles'
-  },
-  {
-    to: '/puzzles',
-    badgeClass: 'badge-disc-puzzle',
-    badgeText: 'Logic Puzzles',
-    icon: <Grid size={22} color="var(--disc-puzzle)" />,
-    title: 'Sudoku, Nonograms & Shikaku',
-    desc: 'Spatial and numerical deduction arenas featuring 9x9 Sudoku, Picross grids, and geometric rectangle partitioning.',
-    cta: 'Explore Logic Games'
-  },
-  {
-    to: '/strategy',
-    badgeClass: 'badge-disc-strategy',
-    badgeText: 'Strategy',
-    icon: <Compass size={22} color="var(--disc-strategy)" />,
-    title: 'PATHLOCK & CROWNLOCK',
-    desc: 'Original 2-player 9×9 and 4-player 11×11 tactical barricade board arenas with AI, local, and live online multiplayer.',
-    cta: 'Enter Strategy Hub'
+    title: 'Interactive Crosswords',
+    desc: 'Generate or solve custom intersecting Across and Down word grids with reading-order clues and server-verified scoring.',
+    cta: 'Open Crossword Arena'
   }
 ];
 
@@ -299,7 +281,7 @@ const LandingPage = () => {
           </h1>
 
           <p style={{ fontSize: '1.05rem', color: 'var(--text-secondary)', maxWidth: '540px', margin: 0, lineHeight: 1.6 }}>
-            Omni Arena (OmniArena) is a free multi-discipline skill competition platform built for schools, quiz masters, and self-learners—featuring TV-style Live Quiz shows, multilingual and Blind Typing exams, interactive geography maps, puzzles, and board strategy.
+            Omni Arena (OmniArena) is a free multi-discipline skill competition platform built for schools, quiz masters, and self-learners—featuring TV-style Live Quiz shows, multilingual and Blind Typing exams, interactive geography maps, and crosswords.
           </p>
 
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
@@ -319,8 +301,7 @@ const LandingPage = () => {
             <span className="badge-disc badge-disc-quiz"><Radio size={12} /> Live Show Quiz</span>
             <span className="badge-disc badge-disc-map"><MapPin size={12} /> Maps</span>
             <span className="badge-disc badge-disc-crossword"><Sparkles size={12} /> Crossword</span>
-            <span className="badge-disc badge-disc-puzzle"><Grid size={12} /> Logic Grids</span>
-            <span className="badge-disc badge-disc-strategy"><Compass size={12} /> Pathlock &amp; Crownlock</span>
+            <span className="badge-disc badge-disc-crossword"><Sparkles size={12} /> Crosswords</span>
           </div>
         </header>
 
@@ -651,7 +632,7 @@ const LandingPage = () => {
                 <Card key={t.id} hoverEffect style={{ padding: '1.35rem', justifyContent: 'space-between' }}>
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
-                      <span className={`badge-disc badge-disc-${t.gameType === 'quiz' ? 'quiz' : t.gameType === 'map' ? 'map' : t.gameType === 'crossword' ? 'crossword' : ['pathlock', 'crownlock'].includes(t.gameType) ? 'strategy' : ['nonogram', 'shikaku', 'sudoku'].includes(t.gameType) ? 'puzzle' : 'typing'}`}>
+                      <span className={`badge-disc badge-disc-${t.gameType === 'quiz' ? 'quiz' : t.gameType === 'map' ? 'map' : t.gameType === 'crossword' ? 'crossword' : 'typing'}`}>
                         {(t.gameType || 'typing').toUpperCase()}
                       </span>
                       <span className={`status-pill ${isLive ? 'status-pill-live' : 'status-pill-upcoming'}`}>
@@ -809,7 +790,7 @@ const LandingPage = () => {
               icon: <Globe size={22} color="var(--disc-map)" />,
               step: 'Step 2',
               title: 'Pick a Practice Arena or Join by Code',
-              desc: 'Train on typing drills, maps, crosswords, and logic grids—or enter a host’s 6-character room code on your dashboard.'
+              desc: 'Train on typing drills, maps, quizzes, and crosswords—or enter a host’s 6-character room code on your dashboard.'
             },
             {
               icon: <Award size={22} color="var(--gold)" />,

@@ -652,7 +652,7 @@ async function runTests() {
     console.log('[PASS] 8. Phase 2 regression (unstarted submit, timer forgery, cross-user attempt, all engines, suspension) verified.');
 
     // ---------------------------------------------------------
-    // 9. STRATEGY GAMES: PATHLOCK & CROWNLOCK RULES, RPC & TOURNAMENTS
+    // 9. REMOVED PUZZLE & STRATEGY FORMATS REJECTION
     // ---------------------------------------------------------
     // Re-login student2Client after Suite 8 suspension revoked its prior refresh/ID token
     const relogin2 = await callRpc(rpcUrl, anonClient, 'authLogin', {
@@ -661,330 +661,22 @@ async function runTests() {
     }, { 'x-test-client-ip': '198.51.100.99' });
     await signInWithCustomToken(student2Client.auth, relogin2.customToken);
 
-    const pathRoom = await callRpc(rpcUrl, studentClient, 'createStrategyMatch', {
-      gameType: 'pathlock',
-      mode: 'online',
-      fillWithBots: false,
-      turnTimeSec: 180
-    });
-    assert.equal(pathRoom.status, 'waiting');
-    assert.equal(pathRoom.maxPlayers, 2);
-
-    // Waiting rooms readable by signed-in users, never unauthenticated, never client-writable
-    await expectPermissionDenied(
-      getDoc(doc(anonClient.db, 'strategyMatches', pathRoom.matchId)),
-      'unauthenticated read of strategyMatches denied'
-    );
-    const waitingRead = await getDoc(doc(student2Client.db, 'strategyMatches', pathRoom.matchId));
-    assert.equal(waitingRead.exists(), true, 'Signed-in user can inspect waiting room');
-
-    await expectPermissionDenied(
-      updateDoc(doc(studentClient.db, 'strategyMatches', pathRoom.matchId), { winnerIdx: 0 }),
-      'direct client write to strategyMatches denied'
-    );
-
-    // Join waiting room by roomCode -> becomes active
-    const joinedPath = await callRpc(rpcUrl, student2Client, 'joinStrategyMatch', {
-      roomCode: pathRoom.roomCode
-    });
-    assert.equal(joinedPath.status, 'active');
-
-    // Non-participant cannot read active match directly
-    await expectPermissionDenied(
-      getDoc(doc(guestClient.db, 'strategyMatches', pathRoom.matchId)),
-      'non-participant read of active strategyMatches denied'
-    );
-    const partRead = await getDoc(doc(student2Client.db, 'strategyMatches', pathRoom.matchId));
-    assert.equal(partRead.exists(), true, 'Joined participant can subscribe/read active match');
-
-    // Reject out-of-turn move
+    // Removed game types (logic puzzles & strategy) must be rejected cleanly by server allow-list
+    for (const removedType of ['nonogram', 'shikaku', 'sudoku', 'logic-puzzle', 'pathlock', 'crownlock']) {
+      await assert.rejects(
+        callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+          tournament: { name: 'Removed Format Test', gameType: removedType }
+        }),
+        (err) => err?.statusCode === 400,
+        `Removed format "${removedType}" must be rejected by server allow-list (400)`
+      );
+    }
     await assert.rejects(
-      callRpc(rpcUrl, student2Client, 'submitStrategyMove', {
-        matchId: pathRoom.matchId,
-        action: { type: 'move', r: 1, c: 4 }
-      }),
-      (err) => err?.statusCode >= 400,
-      'Out-of-turn move must be rejected'
+      callRpc(rpcUrl, studentClient, 'createStrategyMatch', { gameType: 'pathlock' }),
+      (err) => err?.statusCode === 404 || err?.statusCode === 400,
+      'Removed strategy RPC createStrategyMatch must not exist'
     );
-
-    // Seat 0 legal step forward (8,4 -> 7,4)
-    const afterStep = await callRpc(rpcUrl, studentClient, 'submitStrategyMove', {
-      matchId: pathRoom.matchId,
-      action: { type: 'move', r: 7, c: 4 }
-    });
-    assert.equal(afterStep.currentTurn, 1);
-    assert.deepEqual(afterStep.players[0].pos, { r: 7, c: 4 });
-
-    // Seat 1 illegal wall rejected
-    await assert.rejects(
-      callRpc(rpcUrl, student2Client, 'submitStrategyMove', {
-        matchId: pathRoom.matchId,
-        action: { type: 'barricade', row: 99, col: 0, dir: 'H' }
-      }),
-      (err) => err?.statusCode >= 400,
-      'Out-of-bounds barricade must be rejected'
-    );
-
-    // Seat 1 legal barricade accepted
-    const afterWall = await callRpc(rpcUrl, student2Client, 'submitStrategyMove', {
-      matchId: pathRoom.matchId,
-      action: { type: 'barricade', row: 6, col: 3, dir: 'H' }
-    });
-    assert.equal(afterWall.barricades.length, 1);
-    assert.equal(afterWall.players[1].barricadesRemaining, 9);
-
-    // Resignation finishes 2P match; rejoined seat preserves match view & completed state
-    const rejoinedPath = await callRpc(rpcUrl, student2Client, 'joinStrategyMatch', {
-      matchId: pathRoom.matchId
-    });
-    assert.equal(rejoinedPath.seats[1].uid, student2Client.auth.currentUser.uid);
-    assert.equal(rejoinedPath.currentTurn, 0);
-
-    // Concurrent simultaneous move protection on turn 3 (Seat 0 moves twice simultaneously; only 1 executes)
-    const [m1, m2] = await Promise.all([
-      callRpc(rpcUrl, studentClient, 'submitStrategyMove', {
-        matchId: pathRoom.matchId,
-        action: { type: 'move', r: 7, c: 3 }
-      }).then((v) => ({ ok: true, v })).catch((e) => ({ ok: false, e })),
-      callRpc(rpcUrl, studentClient, 'submitStrategyMove', {
-        matchId: pathRoom.matchId,
-        action: { type: 'move', r: 7, c: 5 }
-      }).then((v) => ({ ok: true, v })).catch((e) => ({ ok: false, e }))
-    ]);
-    assert.equal([m1.ok, m2.ok].filter(Boolean).length, 1, 'Simultaneous double move on same turn must only allow one transaction');
-
-    const resignedPath = await callRpc(rpcUrl, student2Client, 'resignStrategyMatch', {
-      matchId: pathRoom.matchId
-    });
-    assert.equal(resignedPath.status, 'finished');
-    assert.equal(resignedPath.winnerIdx, 0);
-
-    // CROWNLOCK 4P full 4-human session lifecycle (create, 3 joins, seat assignment, 4-way turns, rejoin, Crown victory)
-    const guest2Auth = await callRpc(rpcUrl, anonClient, 'createGuestSession', {
-      displayName: 'Strategist Four'
-    });
-    await signInWithCustomToken(guest2Client.auth, guest2Auth.customToken);
-
-    const crown4p = await callRpc(rpcUrl, studentClient, 'createStrategyMatch', {
-      gameType: 'crownlock',
-      mode: 'online',
-      fillWithBots: false,
-      turnTimeSec: 180
-    });
-    assert.equal(crown4p.status, 'waiting');
-    const cJoin1 = await callRpc(rpcUrl, student2Client, 'joinStrategyMatch', { roomCode: crown4p.roomCode });
-    assert.equal(cJoin1.status, 'waiting');
-    const cJoin2 = await callRpc(rpcUrl, guestClient, 'joinStrategyMatch', { roomCode: crown4p.roomCode });
-    assert.equal(cJoin2.status, 'waiting');
-    const cJoin3 = await callRpc(rpcUrl, guest2Client, 'joinStrategyMatch', { roomCode: crown4p.roomCode });
-    assert.equal(cJoin3.status, 'active', '4th human join activates CROWNLOCK without bots');
-    assert.equal(cJoin3.seats.filter((s) => s.isBot).length, 0);
-
-    // 4-player turn rotation & out-of-turn rejection
-    const c0 = await callRpc(rpcUrl, studentClient, 'submitStrategyMove', {
-      matchId: crown4p.matchId,
-      action: { type: 'move', r: 1, c: 5 }
-    });
-    assert.equal(c0.currentTurn, 1);
-    await assert.rejects(
-      callRpc(rpcUrl, guest2Client, 'submitStrategyMove', {
-        matchId: crown4p.matchId,
-        action: { type: 'move', r: 5, c: 1 }
-      }),
-      (err) => err?.statusCode >= 400,
-      'CROWNLOCK seat 3 cannot move on seat 1 turn'
-    );
-    const c1 = await callRpc(rpcUrl, student2Client, 'submitStrategyMove', {
-      matchId: crown4p.matchId,
-      action: { type: 'move', r: 5, c: 9 }
-    });
-    assert.equal(c1.currentTurn, 2);
-    const c2 = await callRpc(rpcUrl, guestClient, 'submitStrategyMove', {
-      matchId: crown4p.matchId,
-      action: { type: 'move', r: 9, c: 5 }
-    });
-    assert.equal(c2.currentTurn, 3);
-    const c3 = await callRpc(rpcUrl, guest2Client, 'submitStrategyMove', {
-      matchId: crown4p.matchId,
-      action: { type: 'move', r: 5, c: 1 }
-    });
-    assert.equal(c3.currentTurn, 0);
-
-    // CROWNLOCK 3-human + 1-bot room + disconnect timeout elimination + rejoin
-    const crownRoom = await callRpc(rpcUrl, studentClient, 'createStrategyMatch', {
-      gameType: 'crownlock',
-      mode: 'online',
-      fillWithBots: false,
-      turnTimeSec: 180
-    });
-    await callRpc(rpcUrl, student2Client, 'joinStrategyMatch', { matchId: crownRoom.matchId });
-    await callRpc(rpcUrl, guestClient, 'joinStrategyMatch', { matchId: crownRoom.matchId });
-    const startedCrown = await callRpc(rpcUrl, studentClient, 'startStrategyMatch', { matchId: crownRoom.matchId });
-    assert.equal(startedCrown.status, 'active');
-    assert.equal(startedCrown.seats[3].isBot, true, 'Empty 4th seat filled with AI bot');
-
-    // Seat 0 moves toward center Crown ((0,5) -> (1,5))
-    const afterCrownMove = await callRpc(rpcUrl, studentClient, 'submitStrategyMove', {
-      matchId: crownRoom.matchId,
-      action: { type: 'move', r: 1, c: 5 }
-    });
-    assert.equal(afterCrownMove.currentTurn, 1);
-
-    // Rejoin preserves seat & refreshes presence
-    const rejoinCrown = await callRpc(rpcUrl, guestClient, 'joinStrategyMatch', { matchId: crownRoom.matchId });
-    assert.equal(rejoinCrown.seats[2].uid, guestClient.auth.currentUser.uid);
-
-    // Simulate Seat 1 disconnect past grace period + claim timeout
-    const staleSeats = [...afterCrownMove.seats];
-    staleSeats[1] = { ...staleSeats[1], lastSeenAtMs: Date.now() - 120000 };
-    await adminDb.collection('strategyMatches').doc(crownRoom.matchId).update({
-      seats: staleSeats,
-      turnStartedAtMs: Date.now() - 120000
-    });
-    const afterElim = await callRpc(rpcUrl, studentClient, 'claimStrategyTimeout', {
-      matchId: crownRoom.matchId
-    });
-    assert.equal(afterElim.players[1].eliminated, true);
-    assert.equal(afterElim.players[1].pos, null, 'Eliminated CROWNLOCK pawn cleared from board');
-    assert.equal(afterElim.status, 'active', 'Match continues with remaining contenders');
-
-    // PATHLOCK & CROWNLOCK Tournament creation + STRICT server-authoritative security regression checks
-    const stratTourney = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
-      tournament: {
-        name: 'Official PATHLOCK Grandmaster Cup',
-        gameType: 'pathlock',
-        strategyDifficulty: 'hard',
-        turnTimeSec: 180,
-        startTime: new Date(Date.now() - 60000).toISOString(),
-        endTime: new Date(Date.now() + 3600000).toISOString()
-      }
-    });
-    assert.equal(stratTourney.gameType, 'pathlock');
-
-    const stratBotMatch = await callRpc(rpcUrl, studentClient, 'createStrategyMatch', {
-      gameType: 'pathlock',
-      mode: 'tournament',
-      fillWithBots: true,
-      botDifficulty: 'hard',
-      tournamentId: stratTourney.id
-    });
-    await callRpc(rpcUrl, studentClient, 'startTournamentAttempt', { competitionId: stratTourney.id });
-
-    // Regression 1: Missing matchId rejected
-    await assert.rejects(
-      callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
-        competitionId: stratTourney.id,
-        submission: { won: true, score: 9999, difficulty: 'hard' }
-      }),
-      (err) => err?.statusCode === 400,
-      'Strategy tournament submission without matchId must be rejected (400)'
-    );
-
-    // Regression 2: Non-existent matchId rejected
-    await assert.rejects(
-      callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
-        competitionId: stratTourney.id,
-        submission: { matchId: 'nonexistent_match_999', won: true }
-      }),
-      (err) => err?.statusCode === 404,
-      'Non-existent strategy matchId must be rejected (404)'
-    );
-
-    // Regression 3: Unfinished/active matchId rejected
-    await assert.rejects(
-      callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
-        competitionId: stratTourney.id,
-        submission: { matchId: stratBotMatch.matchId, won: true }
-      }),
-      (err) => err?.statusCode === 412,
-      'Unfinished active strategy matchId must be rejected (412)'
-    );
-
-    // Regression 4: Practice/other-tournament finished matchId rejected
-    await assert.rejects(
-      callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
-        competitionId: stratTourney.id,
-        submission: { matchId: resignedPath.matchId, won: true }
-      }),
-      (err) => err?.statusCode === 403,
-      'Finished match from outside this tournament must be rejected (403)'
-    );
-
-    // Finish studentClient's tournament match properly as a WIN
-    await adminDb.collection('strategyMatches').doc(stratBotMatch.matchId).update({
-      status: 'finished',
-      winnerIdx: 0,
-      winReason: 'reached_destination',
-      moveCount: 14
-    });
-
-    // Regression 5: Unrelated UID (student2Client) cannot submit studentClient's winning match
-    await callRpc(rpcUrl, student2Client, 'startTournamentAttempt', { competitionId: stratTourney.id });
-    await assert.rejects(
-      callRpc(rpcUrl, student2Client, 'submitTournamentResult', {
-        competitionId: stratTourney.id,
-        submission: { matchId: stratBotMatch.matchId, won: true }
-      }),
-      (err) => err?.statusCode === 403,
-      'Player cannot submit a strategy match they do not occupy a seat in (403)'
-    );
-
-    // Regression 6: Student2 creates own match, loses to Bot (winnerIdx: 1), tries to forge won=true & score=9999 -> gets authoritative loss!
-    const lossMatch = await callRpc(rpcUrl, student2Client, 'createStrategyMatch', {
-      gameType: 'pathlock',
-      mode: 'tournament',
-      fillWithBots: true,
-      botDifficulty: 'easy', // Note: server overrides to tournament hard difficulty!
-      tournamentId: stratTourney.id
-    });
-    assert.equal(lossMatch.botDifficulty, 'hard', 'Tournament match difficulty locked to tournament config');
-    const lossPlayers = [...lossMatch.players];
-    lossPlayers[0] = { ...lossPlayers[0], pos: { r: 6, c: 4 }, barricadesRemaining: 6 };
-    await adminDb.collection('strategyMatches').doc(lossMatch.matchId).update({
-      status: 'finished',
-      winnerIdx: 1,
-      winReason: 'reached_destination',
-      moveCount: 10,
-      players: lossPlayers
-    });
-    const forgedAttemptRes = await callRpc(rpcUrl, student2Client, 'submitTournamentResult', {
-      competitionId: stratTourney.id,
-      submission: {
-        matchId: lossMatch.matchId,
-        won: true,
-        outcome: 'win',
-        score: 99999,
-        progress: 100,
-        barricadesUsed: 0,
-        movesCount: 99
-      }
-    });
-    assert.equal(forgedAttemptRes.verifiedByServer, true);
-    assert.equal(forgedAttemptRes.strategyDetails.outcome, 'reached_destination');
-    assert.equal(forgedAttemptRes.strategyDetails.barricadesUsed, 4, 'Derived strictly from server barricadesRemaining (10 - 6)');
-    assert.equal(forgedAttemptRes.strategyDetails.movesCount, 10, 'Derived strictly from server moveCount');
-    assert.ok(forgedAttemptRes.score <= 260, `Forged win must score as loss (got ${forgedAttemptRes.score})`);
-
-    // Legitimate winning submission by studentClient succeeds & duplicate submission is blocked (409)
-    const stratSubmit = await callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
-      competitionId: stratTourney.id,
-      submission: { matchId: stratBotMatch.matchId }
-    });
-    assert.equal(stratSubmit.verifiedByServer, true);
-    assert.equal(stratSubmit.gameType, 'pathlock');
-    assert.equal(stratSubmit.strategyDetails.outcome, 'win');
-    assert.ok(stratSubmit.score >= 1200, 'Tournament PATHLOCK win receives validated base + difficulty + speed score');
-
-    await assert.rejects(
-      callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
-        competitionId: stratTourney.id,
-        submission: { matchId: stratBotMatch.matchId }
-      }),
-      (err) => err?.statusCode === 409,
-      'Duplicate submission for same completed strategy attempt must return 409'
-    );
-
-    console.log('[PASS] 9. Strategy games (PATHLOCK 2P & CROWNLOCK 4P rules, multiplayer sync/rejoin/timeout, & strict tournament scoring security) verified.');
+    console.log('[PASS] 9. Removed puzzle & strategy formats/RPCs rejection verified.');
 
     // ---------------------------------------------------------
     // 10. BLIND TYPING EXAMINATION SECURITY, SECRECY & STANDINGS ISOLATION
@@ -1342,6 +1034,9 @@ async function runTests() {
       identifier: 'C-102'
     });
     assert.equal(joinedS2.participant.status, 'approved');
+
+    const g2Res = await callRpc(rpcUrl, anonClient, 'createGuestSession', { displayName: 'Guest Two' });
+    await signInWithCustomToken(guest2Client.auth, g2Res.customToken);
 
     // Close registration before starting -> blocks new entrant, allows existing participant reconnect
     const closedReg = await callRpc(rpcUrl, studentClient, 'controlLiveQuizRegistration', {
@@ -1727,32 +1422,6 @@ async function runTests() {
     });
     assert.equal(forgedMapRes.score, 0, 'Far-away coordinates must score 0 even when client sends ok=true');
 
-    // Crownlock resign in tournament finishes bot-only match cleanly and records 0-pt loss
-    const crownTourney = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
-      tournament: {
-        name: 'Crownlock Resign Audit',
-        gameType: 'crownlock',
-        turnTimeSec: 90,
-        startTime: new Date(Date.now() - 60000).toISOString(),
-        endTime: new Date(Date.now() + 3600000).toISOString()
-      }
-    });
-    const crownMatch = await callRpc(rpcUrl, studentClient, 'createStrategyMatch', {
-      gameType: 'crownlock',
-      mode: 'tournament',
-      fillWithBots: true,
-      tournamentId: crownTourney.id
-    });
-    await callRpc(rpcUrl, studentClient, 'startTournamentAttempt', { competitionId: crownTourney.id });
-    const afterCrownResign = await callRpc(rpcUrl, studentClient, 'resignStrategyMatch', { matchId: crownMatch.matchId });
-    assert.equal(afterCrownResign.status, 'finished', 'Bot-only Crownlock match settles as finished on solo human resign');
-    const crownSaved = await callRpc(rpcUrl, studentClient, 'submitTournamentResult', {
-      competitionId: crownTourney.id,
-      submission: { matchId: crownMatch.matchId }
-    });
-    assert.equal(crownSaved.score, 0, 'Resigned Crownlock tournament match scores 0 pts');
-    assert.equal(crownSaved.won, false, 'Resigned match marked won=false');
-
     // Admin feedback status transition RPC check
     const fbCreated = await callRpc(rpcUrl, guestClient, 'submitFeedback', {
       type: 'bug',
@@ -1794,7 +1463,7 @@ async function runTests() {
     assert.equal(acResult.antiCheat.strikes, 1);
     assert.equal(acResult.antiCheat.violationCount, 2);
 
-    console.log('[PASS] 14. Room code uniqueness/strength, server map grading, Crownlock resign save, feedback resolution, and anti-cheat telemetry verified.');
+    console.log('[PASS] 14. Room code uniqueness/strength, server map grading, feedback resolution, and anti-cheat telemetry verified.');
 
     await signOut(anonClient.auth).catch(() => {});
     console.log('\nALL EMULATOR SECURITY TESTS PASSED (14/14 SUITES).');

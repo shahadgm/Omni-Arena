@@ -31,7 +31,7 @@ const AdminDashboard = () => {
   const [tournamentsError, setTournamentsError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'upcoming' | 'ended'
-  const [disciplineFilter, setDisciplineFilter] = useState('all'); // 'all' | 'typing' | 'quiz' | 'map' | 'crossword' | 'logic-puzzle'
+  const [disciplineFilter, setDisciplineFilter] = useState('all'); // 'all' | 'typing' | 'quiz' | 'map' | 'crossword'
   const [revealedCodes, setRevealedCodes] = useState({});
   const [copiedId, setCopiedId] = useState(null);
   const [copiedLinkId, setCopiedLinkId] = useState(null);
@@ -577,17 +577,12 @@ const AdminDashboard = () => {
     if (norm === 'quiz') return 'badge-disc badge-disc-quiz';
     if (norm === 'map') return 'badge-disc badge-disc-map';
     if (norm === 'crossword') return 'badge-disc badge-disc-crossword';
-    if (norm === 'pathlock' || norm === 'crownlock' || norm === 'strategy') return 'badge-disc badge-disc-strategy';
-    if (norm === 'nonogram' || norm === 'shikaku' || norm === 'sudoku' || norm === 'logic' || norm === 'logic-puzzle') return 'badge-disc badge-disc-puzzle';
     return 'badge-disc badge-disc-typing';
   };
 
   const getFormatLabel = (gt = 'typing', tObj = null) => {
     const norm = gt.toLowerCase();
     if (norm === 'typing' && tObj?.typingMode === 'blind') return 'BLIND TYPING';
-    if (norm === 'logic-puzzle') return 'LOGIC PUZZLE';
-    if (norm === 'pathlock') return 'PATHLOCK 2P';
-    if (norm === 'crownlock') return 'CROWNLOCK 4P';
     return norm.toUpperCase();
   };
 
@@ -599,15 +594,8 @@ const AdminDashboard = () => {
     { id: 'practice-trilingual', name: 'Trilingual Master', format: 'Typing', desc: 'English, Arabic, and Urdu in one test.' },
     { id: 'practice-quiz-gk', name: 'General Knowledge', format: 'Quiz', desc: 'Mock quiz trivia questions across world facts.' },
     { id: 'practice-quiz-tech', name: 'Tech & Science', format: 'Quiz', desc: 'Coding, physics, and science MCQ practice.' },
-    { id: 'practice-nonogram-5x5', name: '5x5 Easy Nonogram', format: 'Logic', desc: 'Row and column clue painting deduction.' },
-    { id: 'practice-nonogram-10x10', name: '10x10 Medium Nonogram', format: 'Logic', desc: 'Medium picture tile deduction challenge.' },
-    { id: 'practice-shikaku-5x5', name: '5x5 Beginner Shikaku', format: 'Logic', desc: 'Rectangular grid area partitioning.' },
-    { id: 'practice-sudoku-easy', name: 'Sudoku (Easy)', format: 'Logic', desc: 'Classic 9x9 number grid with starter clues.' },
-    { id: 'practice-sudoku-medium', name: 'Sudoku (Medium)', format: 'Logic', desc: '9x9 logical number placement deduction.' },
     { id: 'practice-map', name: 'World Geography', format: 'Map', desc: 'Pinpoint world capitals, flags, and countries.' },
-    { id: 'practice-crossword', name: 'Cryptic Crossword', format: 'Crossword', desc: 'Intersecting clue word puzzle practice.' },
-    { id: 'practice-pathlock', name: 'PATHLOCK (2P)', format: 'Strategy', desc: '9×9 two-player tactical barricade race.' },
-    { id: 'practice-crownlock', name: 'CROWNLOCK (4P)', format: 'Strategy', desc: '11×11 four-player Crown center race.' }
+    { id: 'practice-crossword', name: 'Cryptic Crossword', format: 'Crossword', desc: 'Intersecting clue word puzzle practice.' }
   ];
 
   // Executive Metrics Calculations
@@ -622,8 +610,6 @@ const AdminDashboard = () => {
   const quizCount = tournaments.filter(t => t.gameType === 'quiz').length;
   const mapCount = tournaments.filter(t => t.gameType === 'map').length;
   const crosswordCount = tournaments.filter(t => t.gameType === 'crossword').length;
-  const puzzleCount = tournaments.filter(t => ['logic-puzzle', 'nonogram', 'shikaku', 'sudoku'].includes(t.gameType)).length;
-  const strategyCount = tournaments.filter(t => ['pathlock', 'crownlock'].includes(t.gameType)).length;
 
   // Filtered Tournaments
   const upcomingCount = tournaments.filter(t => now < new Date(t.startTime)).length;
@@ -631,14 +617,8 @@ const AdminDashboard = () => {
 
   const filteredTournaments = tournaments.filter(t => {
     const gType = t.gameType || 'typing';
-    if (disciplineFilter !== 'all') {
-      if (disciplineFilter === 'logic-puzzle') {
-        if (!['logic-puzzle', 'nonogram', 'shikaku', 'sudoku'].includes(gType)) return false;
-      } else if (disciplineFilter === 'strategy') {
-        if (!['pathlock', 'crownlock'].includes(gType)) return false;
-      } else if (gType !== disciplineFilter) {
-        return false;
-      }
+    if (disciplineFilter !== 'all' && gType !== disciplineFilter) {
+      return false;
     }
 
     if (statusFilter !== 'all') {
@@ -1028,9 +1008,7 @@ const AdminDashboard = () => {
               { id: 'typing', label: 'Speed Typing', count: typingCount },
               { id: 'quiz', label: 'Live Quiz', count: quizCount },
               { id: 'map', label: 'Geography Map', count: mapCount },
-              { id: 'crossword', label: 'Crossword', count: crosswordCount },
-              { id: 'logic-puzzle', label: 'Logic Puzzles', count: puzzleCount },
-              { id: 'strategy', label: 'Strategy Boards', count: strategyCount }
+              { id: 'crossword', label: 'Crossword', count: crosswordCount }
             ].map(disc => {
               const isSelected = disciplineFilter === disc.id;
               return (
@@ -2421,7 +2399,7 @@ const AdminDashboard = () => {
               Permanent Practice Leaderboards
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>
-              Inspect global scores and leaderboards for unseeded training arenas across all 6 disciplines.
+              Inspect global scores and leaderboards for unseeded training arenas across all 4 disciplines.
             </p>
           </div>
 
