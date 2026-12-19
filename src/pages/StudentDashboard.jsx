@@ -271,7 +271,7 @@ const StudentDashboard = () => {
             <Sparkles size={14} /> OmniArena Platform
           </div>
           <h1 style={{ fontSize: '2.25rem', fontWeight: '800', letterSpacing: '-0.02em', marginBottom: '0.35rem' }}>
-            {isGuest && recentResults.length === 0 ? 'Welcome,' : 'Welcome back,'} <span className="text-gradient">{studentDisplayName}</span>
+            {isGuest && recentHistory.length === 0 ? 'Welcome,' : 'Welcome back,'} <span className="text-gradient">{studentDisplayName}</span>
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', marginBottom: '0.9rem' }}>
             Compete in live tournaments, join private match rooms, or train in solo practice arenas.

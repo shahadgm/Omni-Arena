@@ -114,7 +114,7 @@ const StudentHistory = () => {
 
   const getScoreDisplay = (entry) => {
     if (entry.abandoned) return { main: '0', sub: 'Voided', isDanger: true };
-    const category = getDisciplineLabel(entry);
+    const category = getFormatLabel(entry);
     if (category === 'Typing' || category === 'Typing Practice') {
       if (entry.wpm !== undefined) {
         return { main: `${Math.round(entry.wpm)}`, sub: 'Net WPM' };
