@@ -64,7 +64,9 @@ const TournamentFormatConfig = ({
     const blindWords = normBlind.trim() ? normBlind.trim().split(/\s+/).length : 0;
     const blindLines = normBlind ? normBlind.split('\n').length : 0;
     const isBlindRtl = type === 'Arabic' || type === 'Urdu';
-    const blindDir = isBlindRtl ? 'rtl' : (type === 'Multilingual' || type === 'Bilingual' || type === 'Trilingual' ? 'auto' : 'ltr');
+    const isBlindKannada = type === 'Kannada';
+    const isBlindMixed = type === 'Multilingual' || type === 'Bilingual' || type === 'Trilingual';
+    const blindDir = isBlindRtl ? 'rtl' : (isBlindMixed ? 'auto' : 'ltr');
 
     return (
       <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
@@ -112,7 +114,10 @@ const TournamentFormatConfig = ({
                 role="radio"
                 aria-checked={typingMode === 'standard'}
                 disabled={isPassageLocked}
-                onClick={() => setTypingMode('standard')}
+                onClick={() => {
+                  setTypingMode('standard');
+                  if (type === 'Kannada' || type === 'Multilingual') setType('English');
+                }}
                 className={`wizard-format-card${typingMode === 'standard' ? ' is-selected' : ''}`}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: typingMode === 'standard' ? 'var(--primary-text)' : 'var(--text-secondary)' }}>
@@ -189,6 +194,7 @@ const TournamentFormatConfig = ({
                   onChange={(e) => setType(e.target.value)}
                 >
                   <option value="English">English (LTR)</option>
+                  <option value="Kannada">Kannada (LTR)</option>
                   <option value="Arabic">Arabic (RTL)</option>
                   <option value="Urdu">Urdu (RTL)</option>
                   <option value="Multilingual">Multilingual / Mixed (Auto Direction)</option>
@@ -227,6 +233,7 @@ const TournamentFormatConfig = ({
                 className="textarea-ui"
                 rows={10}
                 dir={blindDir}
+                lang={isBlindKannada ? 'kn' : type === 'Arabic' ? 'ar' : type === 'Urdu' ? 'ur' : undefined}
                 spellCheck={false}
                 autoCorrect="off"
                 autoCapitalize="off"
@@ -239,9 +246,15 @@ const TournamentFormatConfig = ({
                 }}
                 placeholder="Paste or type the exact examination passage here. Paragraphs, punctuation, spaces, and line breaks are preserved verbatim..."
                 style={{
-                  fontFamily: isBlindRtl ? 'Arial, sans-serif' : 'var(--font-mono)',
-                  fontSize: isBlindRtl ? '1.05rem' : '0.92rem',
-                  lineHeight: 1.7,
+                  fontFamily: isBlindKannada
+                    ? 'var(--font-kannada)'
+                    : isBlindRtl
+                      ? '"Noto Naskh Arabic", Arial, sans-serif'
+                      : isBlindMixed
+                        ? 'var(--font-mono), "Noto Sans Kannada", "Noto Naskh Arabic", sans-serif'
+                        : 'var(--font-mono)',
+                  fontSize: (isBlindKannada || isBlindRtl) ? '1.08rem' : '0.92rem',
+                  lineHeight: isBlindKannada ? 1.85 : 1.7,
                   whiteSpace: 'pre-wrap',
                   opacity: isPassageLocked ? 0.82 : 1,
                   borderColor: fieldErrors.blindPassage ? 'var(--danger)' : undefined

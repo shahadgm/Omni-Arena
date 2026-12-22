@@ -28,7 +28,16 @@ const BlindPassagePrintModal = ({
 }) => {
   const stats = useMemo(() => countPassageStats(passage), [passage]);
   const isRtl = language === 'Arabic' || language === 'Urdu';
-  const dir = isRtl ? 'rtl' : language === 'Multilingual' || language === 'Bilingual' || language === 'Trilingual' ? 'auto' : 'ltr';
+  const isKannada = language === 'Kannada';
+  const isMixed = language === 'Multilingual' || language === 'Bilingual' || language === 'Trilingual';
+  const dir = isRtl ? 'rtl' : isMixed ? 'auto' : 'ltr';
+  const printFontFamily = isKannada
+    ? 'var(--font-kannada)'
+    : isRtl
+      ? '"Noto Naskh Arabic", "Jameel Noori Nastaleeq", Arial, sans-serif'
+      : isMixed
+        ? 'Georgia, "Noto Sans Kannada", "Noto Naskh Arabic", serif'
+        : 'Georgia, "Times New Roman", serif';
 
   const handlePrint = () => {
     document.body.classList.add('printing-blind-sheet');
@@ -114,14 +123,15 @@ const BlindPassagePrintModal = ({
 
         <div
           dir={dir}
+          lang={isKannada ? 'kn' : language === 'Arabic' ? 'ar' : language === 'Urdu' ? 'ur' : undefined}
           style={{
-            fontFamily: isRtl ? '"Noto Naskh Arabic", "Jameel Noori Nastaleeq", Arial, sans-serif' : 'Georgia, "Times New Roman", serif',
-            fontSize: isRtl ? '19px' : '15px',
-            lineHeight: 1.85,
+            fontFamily: printFontFamily,
+            fontSize: (isRtl || isKannada) ? '18px' : '15px',
+            lineHeight: (isRtl || isKannada) ? 1.95 : 1.85,
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
             color: '#111827',
-            letterSpacing: isRtl ? 'normal' : '0.005em'
+            letterSpacing: (isRtl || isKannada) ? 'normal' : '0.005em'
           }}
         >
           {passage || 'No reference passage configured.'}

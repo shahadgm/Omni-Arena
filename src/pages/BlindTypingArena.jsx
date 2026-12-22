@@ -59,9 +59,17 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
   const clientEventsRef = useRef([]);
 
   const lang = tournament?.type || 'English';
-  const dir = lang === 'Arabic' || lang === 'Urdu'
-    ? 'rtl'
-    : (lang === 'Multilingual' || lang === 'Bilingual' || lang === 'Trilingual' ? 'auto' : 'ltr');
+  const isRtl = lang === 'Arabic' || lang === 'Urdu';
+  const isKannada = lang === 'Kannada';
+  const isMixed = lang === 'Multilingual' || lang === 'Bilingual' || lang === 'Trilingual';
+  const dir = isRtl ? 'rtl' : (isMixed ? 'auto' : 'ltr');
+  const editorFontFamily = isKannada
+    ? 'var(--font-kannada)'
+    : isRtl
+      ? '"Noto Naskh Arabic", Arial, sans-serif'
+      : isMixed
+        ? 'var(--font-mono), "Noto Sans Kannada", "Noto Naskh Arabic", sans-serif'
+        : 'var(--font-mono)';
 
   const recordClientEvent = (eventType) => {
     clientEventsRef.current = [
@@ -290,6 +298,7 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
           onPaste={handlePaste}
           onContextMenu={handleContextMenu}
           dir={dir}
+          lang={isKannada ? 'kn' : lang === 'Arabic' ? 'ar' : lang === 'Urdu' ? 'ur' : undefined}
           spellCheck={false}
           autoCorrect="off"
           autoComplete="off"
@@ -308,9 +317,9 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
             border: '1px solid var(--border)',
             borderRadius: '10px',
             padding: '1.15rem 1.25rem',
-            fontFamily: (lang === 'Arabic' || lang === 'Urdu') ? '"Noto Naskh Arabic", Arial, sans-serif' : 'var(--font-mono)',
-            fontSize: (lang === 'Arabic' || lang === 'Urdu') ? '1.25rem' : '1.05rem',
-            lineHeight: 1.75,
+            fontFamily: editorFontFamily,
+            fontSize: (isRtl || isKannada) ? '1.25rem' : '1.05rem',
+            lineHeight: (isRtl || isKannada) ? 1.85 : 1.75,
             outline: 'none',
             boxSizing: 'border-box'
           }}

@@ -126,4 +126,20 @@ test('Passage metrics count words, lines, paragraphs, and chars accurately', () 
   assert.equal(m.charCount, 26);
 });
 
+test('Kannada script with ottakshara conjuncts and matras scores and aligns accurately', () => {
+  const knRef = 'ಕನ್ನಡ ಭಾಷೆಯ ಬೆರಳಚ್ಚು ಪರೀಕ್ಷೆ: ನಿಖರತೆ ಮತ್ತು ವೇಗ ಮುಖ್ಯವಾಗಿದೆ.';
+  const exactRes = evaluateBlindTypingSubmission(knRef, knRef, 60);
+  assert.equal(exactRes.accuracy, 100);
+  assert.equal(exactRes.totalErrors, 0);
+  assert.equal(exactRes.correctChars, Array.from(knRef).length);
+  assert.ok(exactRes.netWpm > 0);
+
+  // Single missing vowel/conjunct character isolates 1 deletion cleanly
+  const knMissing = 'ಕನ್ನಡ ಭಾಷೆಯ ಬೆರಳಚ್ಚು ಪರೀಕ್ಷೆ: ನಿಖರತೆ ಮತು ವೇಗ ಮುಖ್ಯವಾಗಿದೆ.'; // 'ಮತ್ತು' -> 'ಮತು' (missing virama + ತ)
+  const knAl = alignBlindTyping(knRef, knMissing);
+  assert.equal(knAl.deletions, 2);
+  assert.equal(knAl.substitutions, 0);
+  assert.equal(knAl.insertions, 0);
+});
+
 console.log(`\nALL BLIND TYPING SCORER TESTS PASSED (${passed} suites).`);
