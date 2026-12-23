@@ -26,7 +26,7 @@ const formatCountdown = (seconds) => {
  * - Shows zero live performance metrics (no WPM, accuracy, errors, or char feedback).
  * - Preserves typed characters, punctuation, spaces, and line breaks verbatim.
  */
-const BlindTypingArena = ({ tournament, attemptInfo }) => {
+const BlindTypingArena = ({ tournament, attemptInfo, onComplete }) => {
   const { id } = useParams();
   const navigate = useNavigate();
   const studentId = localStorage.getItem('studentId');
@@ -162,6 +162,7 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
         payload.sectionTexts = sectionTextsRef.current;
       }
       const res = await dbService.submitBlindTyping(id, payload);
+      if (typeof onComplete === 'function') onComplete();
       setSubmittedConfirmation({
         message: res?.message || 'Your submission has been recorded successfully.'
       });
@@ -193,7 +194,16 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
     if (isSubmittingRef.current || submittedConfirmation) return;
     recordClientEvent('tab_blur');
     submitExam({ abandoned: true, reasonEvent: 'tab_blur' });
-  }, false);
+  }, Boolean(submittedConfirmation));
+
+  useEffect(() => {
+    if (!submittedConfirmation) return;
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch (_e) {}
+  }, [submittedConfirmation]);
 
   const handlePaste = (e) => {
     e.preventDefault();
@@ -207,12 +217,6 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
   };
 
   if (submittedConfirmation) {
-    try {
-      if (document.fullscreenElement && document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      }
-    } catch (_e) {}
-
     return (
       <div className="container" style={{ maxWidth: '580px', margin: '3rem auto', padding: '1rem' }}>
         <Card padding="2.5rem 2rem" style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.1rem' }}>

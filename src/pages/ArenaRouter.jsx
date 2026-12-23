@@ -32,6 +32,7 @@ const ArenaRouter = () => {
   const [routeModal, setRouteModal] = useState(null);
   const [isStarting, setIsStarting] = useState(false);
   const [attemptInfo, setAttemptInfo] = useState(null);
+  const [isExamCompleted, setIsExamCompleted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(() => {
     return !!(
       document.fullscreenElement ||
@@ -65,7 +66,11 @@ const ArenaRouter = () => {
   };
 
   useEffect(() => {
-    if (!isPractice && hasStarted && attemptInfo?.attemptId) {
+    setIsExamCompleted(false);
+  }, [id]);
+
+  useEffect(() => {
+    if (!isPractice && hasStarted && !isExamCompleted && attemptInfo?.attemptId) {
       try {
         sessionStorage.setItem('omni_active_attempt', JSON.stringify({
           competitionId: id,
@@ -82,13 +87,13 @@ const ArenaRouter = () => {
         sessionStorage.removeItem('omni_active_attempt');
       } catch (_e) {}
     };
-  }, [id, isPractice, hasStarted, attemptInfo?.attemptId]);
+  }, [id, isPractice, hasStarted, isExamCompleted, attemptInfo?.attemptId]);
 
   useEffect(() => {
-    if (!isPractice && !isMobileDevice && everEnteredFullscreen && !isFullscreen && hasStarted && attemptInfo?.attemptId) {
+    if (!isPractice && !isMobileDevice && !isExamCompleted && everEnteredFullscreen && !isFullscreen && hasStarted && attemptInfo?.attemptId) {
       dbService.logTournamentEvent(id, attemptInfo.attemptId, 'fullscreen_exit').catch(() => {});
     }
-  }, [id, isPractice, isMobileDevice, everEnteredFullscreen, isFullscreen, hasStarted, attemptInfo?.attemptId]);
+  }, [id, isPractice, isMobileDevice, isExamCompleted, everEnteredFullscreen, isFullscreen, hasStarted, attemptInfo?.attemptId]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -115,32 +120,6 @@ const ArenaRouter = () => {
   }, []);
 
   useEffect(() => {
-    if (!isPractice && hasStarted && attemptInfo?.attemptId) {
-      try {
-        sessionStorage.setItem('omni_active_attempt', JSON.stringify({
-          competitionId: id,
-          attemptId: attemptInfo.attemptId
-        }));
-      } catch (_e) {}
-    } else {
-      try {
-        sessionStorage.removeItem('omni_active_attempt');
-      } catch (_e) {}
-    }
-    return () => {
-      try {
-        sessionStorage.removeItem('omni_active_attempt');
-      } catch (_e) {}
-    };
-  }, [id, isPractice, hasStarted, attemptInfo?.attemptId]);
-
-  useEffect(() => {
-    if (!isPractice && !isMobileDevice && everEnteredFullscreen && !isFullscreen && hasStarted && attemptInfo?.attemptId) {
-      dbService.logTournamentEvent(id, attemptInfo.attemptId, 'fullscreen_exit').catch(() => {});
-    }
-  }, [id, isPractice, isMobileDevice, everEnteredFullscreen, isFullscreen, hasStarted, attemptInfo?.attemptId]);
-
-  useEffect(() => {
     const fetchTournament = async () => {
       if (id.startsWith('practice-')) {
         if (id.startsWith('practice-quiz')) {
@@ -158,7 +137,8 @@ const ArenaRouter = () => {
           setTournamentName(`${langTitle} Typing Practice Drill`);
           setGameType('typing');
         }
-        setHasStarted(true);
+        setIsExamCompleted(false);
+    setHasStarted(true);
         return;
       }
       
@@ -319,6 +299,7 @@ const ArenaRouter = () => {
       setIsStarting(false);
     }
 
+    setIsExamCompleted(false);
     setHasStarted(true);
 
     // Request full screen asynchronously on desktop tournaments without blocking arena mount
@@ -505,15 +486,15 @@ const ArenaRouter = () => {
       case 'typing':
       default:
         return tournamentObj?.typingMode === 'blind' && !isPractice
-          ? <BlindTypingArena tournament={tournamentObj} attemptInfo={attemptInfo} />
+          ? <BlindTypingArena tournament={tournamentObj} attemptInfo={attemptInfo} onComplete={() => setIsExamCompleted(true)} />
           : <CompetitionArena attemptInfo={attemptInfo} />;
     }
   };
 
   return (
     <>
-      {/* Full screen enforcement ONLY after browser has entered full screen on desktop */}
-      {!isPractice && !isMobileDevice && everEnteredFullscreen && !isFullscreen && hasStarted && (
+      {/* Full screen enforcement ONLY while active exam is in progress (not after submission) */}
+      {!isPractice && !isMobileDevice && !isExamCompleted && everEnteredFullscreen && !isFullscreen && hasStarted && (
         <div style={{
           position: 'fixed',
           top: 0, left: 0, right: 0, bottom: 0,
@@ -547,8 +528,8 @@ const ArenaRouter = () => {
       
       {/* Render the arena - hide only if user exited full screen after entering it */}
       <div
-        className={!isPractice && hasStarted ? 'arena-proctored' : undefined}
-        style={{ display: !isPractice && !isMobileDevice && everEnteredFullscreen && !isFullscreen && hasStarted ? 'none' : 'flex', width: '100%', flex: 1, flexDirection: 'column' }}
+        className={!isPractice && hasStarted && !isExamCompleted ? 'arena-proctored' : undefined}
+        style={{ display: !isPractice && !isMobileDevice && !isExamCompleted && everEnteredFullscreen && !isFullscreen && hasStarted ? 'none' : 'flex', width: '100%', flex: 1, flexDirection: 'column' }}
       >
         <Suspense fallback={<div className="container" style={{ maxWidth: '820px', padding: '3rem 1rem' }}><SkeletonCardGrid count={1} minWidth="280px" /></div>}>
           {renderArena()}
