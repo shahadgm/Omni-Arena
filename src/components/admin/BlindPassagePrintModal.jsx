@@ -13,6 +13,25 @@ const countPassageStats = (text = '') => {
   };
 };
 
+const resolvePrintStyle = (lang = 'English') => {
+  const isRtl = lang === 'Arabic' || lang === 'Urdu';
+  const isKannada = lang === 'Kannada';
+  const isMixed = lang === 'Multilingual' || lang === 'Bilingual' || lang === 'Trilingual';
+  return {
+    isRtl,
+    isKannada,
+    dir: isRtl ? 'rtl' : isMixed ? 'auto' : 'ltr',
+    langAttr: isKannada ? 'kn' : lang === 'Arabic' ? 'ar' : lang === 'Urdu' ? 'ur' : undefined,
+    fontFamily: isKannada
+      ? 'var(--font-kannada)'
+      : isRtl
+        ? '"Noto Naskh Arabic", "Jameel Noori Nastaleeq", Arial, sans-serif'
+        : isMixed
+          ? 'Georgia, "Noto Sans Kannada", "Noto Naskh Arabic", serif'
+          : 'Georgia, "Times New Roman", serif'
+  };
+};
+
 /**
  * Organizer-only printable exam sheet modal for Blind Typing reference passages.
  * Outputs clean black-on-white typography with tournament header and instructions only
@@ -24,20 +43,23 @@ const BlindPassagePrintModal = ({
   tournamentName = 'Blind Typing Examination',
   language = 'English',
   timeLimit = 0,
-  passage = ''
+  passage = '',
+  sections = []
 }) => {
-  const stats = useMemo(() => countPassageStats(passage), [passage]);
-  const isRtl = language === 'Arabic' || language === 'Urdu';
-  const isKannada = language === 'Kannada';
-  const isMixed = language === 'Multilingual' || language === 'Bilingual' || language === 'Trilingual';
-  const dir = isRtl ? 'rtl' : isMixed ? 'auto' : 'ltr';
-  const printFontFamily = isKannada
-    ? 'var(--font-kannada)'
-    : isRtl
-      ? '"Noto Naskh Arabic", "Jameel Noori Nastaleeq", Arial, sans-serif'
-      : isMixed
-        ? 'Georgia, "Noto Sans Kannada", "Noto Naskh Arabic", serif'
-        : 'Georgia, "Times New Roman", serif';
+  const validSections = useMemo(
+    () => (Array.isArray(sections) ? sections.filter((s) => String(s?.passage || '').trim().length > 0) : []),
+    [sections]
+  );
+  const isMulti = validSections.length > 0;
+  const combinedPassage = useMemo(
+    () => (isMulti ? validSections.map((s) => String(s.passage || '')).join('\n\n') : passage),
+    [isMulti, validSections, passage]
+  );
+  const stats = useMemo(() => countPassageStats(combinedPassage), [combinedPassage]);
+  const displayLanguage = isMulti
+    ? validSections.map((s) => s.language || 'English').join(' · ')
+    : (language || 'English');
+  const singleStyle = resolvePrintStyle(language);
 
   const handlePrint = () => {
     document.body.classList.add('printing-blind-sheet');
@@ -103,7 +125,7 @@ const BlindPassagePrintModal = ({
             </h2>
           </div>
           <div style={{ textAlign: 'right', fontSize: '12px', color: '#374151', lineHeight: 1.5 }}>
-            <div><strong>Language:</strong> {language || 'English'}</div>
+            <div><strong>{isMulti ? 'Languages' : 'Language'}:</strong> {displayLanguage}</div>
             <div><strong>Duration:</strong> {Number(timeLimit) > 0 ? `${timeLimit} Minutes` : 'Competition Window'}</div>
           </div>
         </div>
@@ -121,21 +143,62 @@ const BlindPassagePrintModal = ({
           <strong>Instructions:</strong> Type the passage below accurately on your terminal without any on-screen reference. Preserve all punctuation marks, spacing, capitalization, and paragraph line breaks exactly as printed.
         </div>
 
-        <div
-          dir={dir}
-          lang={isKannada ? 'kn' : language === 'Arabic' ? 'ar' : language === 'Urdu' ? 'ur' : undefined}
-          style={{
-            fontFamily: printFontFamily,
-            fontSize: (isRtl || isKannada) ? '18px' : '15px',
-            lineHeight: (isRtl || isKannada) ? 1.95 : 1.85,
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-word',
-            color: '#111827',
-            letterSpacing: (isRtl || isKannada) ? 'normal' : '0.005em'
-          }}
-        >
-          {passage || 'No reference passage configured.'}
-        </div>
+        {isMulti ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            {validSections.map((sec, idx) => {
+              const secStyle = resolvePrintStyle(sec.language || 'English');
+              const secTitle = sec.label && sec.label.trim() && sec.label.trim().toLowerCase() !== (sec.language || '').toLowerCase()
+                ? `Part ${idx + 1} — ${sec.label.trim()} (${sec.language || 'English'})`
+                : `Part ${idx + 1} — ${sec.language || 'English'}`;
+              return (
+                <div key={sec.id || idx} style={{ borderTop: idx > 0 ? '1px dashed #d1d5db' : 'none', paddingTop: idx > 0 ? '1.15rem' : 0 }}>
+                  <div style={{
+                    fontSize: '12px',
+                    fontWeight: '800',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.06em',
+                    color: '#1f2937',
+                    marginBottom: '0.55rem',
+                    fontFamily: 'system-ui, -apple-system, sans-serif'
+                  }}>
+                    {secTitle}
+                  </div>
+                  <div
+                    dir={secStyle.dir}
+                    lang={secStyle.langAttr}
+                    style={{
+                      fontFamily: secStyle.fontFamily,
+                      fontSize: (secStyle.isRtl || secStyle.isKannada) ? '18px' : '15px',
+                      lineHeight: (secStyle.isRtl || secStyle.isKannada) ? 1.95 : 1.85,
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      color: '#111827',
+                      letterSpacing: (secStyle.isRtl || secStyle.isKannada) ? 'normal' : '0.005em'
+                    }}
+                  >
+                    {sec.passage}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div
+            dir={singleStyle.dir}
+            lang={singleStyle.langAttr}
+            style={{
+              fontFamily: singleStyle.fontFamily,
+              fontSize: (singleStyle.isRtl || singleStyle.isKannada) ? '18px' : '15px',
+              lineHeight: (singleStyle.isRtl || singleStyle.isKannada) ? 1.95 : 1.85,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              color: '#111827',
+              letterSpacing: (singleStyle.isRtl || singleStyle.isKannada) ? 'normal' : '0.005em'
+            }}
+          >
+            {passage || 'No reference passage configured.'}
+          </div>
+        )}
       </div>
     </Modal>
   );

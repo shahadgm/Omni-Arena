@@ -18,6 +18,8 @@ const TournamentFormatConfig = ({
   setTypingMode,
   blindPassage = '',
   setBlindPassage,
+  blindSections = [],
+  onSetBlindSections,
   isPassageLocked = false,
   onOpenBlindPrintPreview,
   useCustomText,
@@ -59,14 +61,116 @@ const TournamentFormatConfig = ({
   const [uploadingImgIdx, setUploadingImgIdx] = useState(null);
 
   if (gameType === 'typing') {
-    const normBlind = String(blindPassage || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const isMultiBlind = Array.isArray(blindSections) && blindSections.length > 0;
+    const normBlind = isMultiBlind
+      ? blindSections.map((s) => String(s?.passage || '')).join('\n\n').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+      : String(blindPassage || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const blindChars = Array.from(normBlind).length;
     const blindWords = normBlind.trim() ? normBlind.trim().split(/\s+/).length : 0;
     const blindLines = normBlind ? normBlind.split('\n').length : 0;
+    const hasPrintableBlind = isMultiBlind
+      ? blindSections.some((s) => String(s?.passage || '').trim().length > 0)
+      : Boolean(String(blindPassage || '').trim());
     const isBlindRtl = type === 'Arabic' || type === 'Urdu';
     const isBlindKannada = type === 'Kannada';
     const isBlindMixed = type === 'Multilingual' || type === 'Bilingual' || type === 'Trilingual';
     const blindDir = isBlindRtl ? 'rtl' : (isBlindMixed ? 'auto' : 'ltr');
+
+    const resolveSectionDir = (lang) => {
+      if (lang === 'Arabic' || lang === 'Urdu') return 'rtl';
+      if (lang === 'Multilingual') return 'auto';
+      return 'ltr';
+    };
+
+    const getBlindFont = (lang) => {
+      if (lang === 'Kannada') return 'var(--font-kannada)';
+      if (lang === 'Arabic' || lang === 'Urdu') return '"Noto Naskh Arabic", Arial, sans-serif';
+      if (lang === 'Multilingual') return 'var(--font-mono), "Noto Sans Kannada", "Noto Naskh Arabic", sans-serif';
+      return 'var(--font-mono)';
+    };
+
+    const applyBlindPreset = (languages) => {
+      if (isPassageLocked || typeof onSetBlindSections !== 'function') return;
+      const existingByLang = new Map();
+      blindSections.forEach((sec) => {
+        if (sec?.language && !existingByLang.has(sec.language)) {
+          existingByLang.set(sec.language, sec.passage || '');
+        }
+      });
+      const next = languages.map((lang, idx) => ({
+        id: `sec_${idx + 1}`,
+        language: lang,
+        label: '',
+        dir: resolveSectionDir(lang),
+        passage: existingByLang.get(lang) || (idx === 0 && !isMultiBlind ? String(blindPassage || '') : '')
+      }));
+      onSetBlindSections(next);
+    };
+
+    const handleSwitchBlindLayout = (mode) => {
+      if (isPassageLocked || typeof onSetBlindSections !== 'function') return;
+      if (mode === 'multi') {
+        if (isMultiBlind) return;
+        const defaultLang = ['English', 'Kannada', 'Arabic', 'Urdu', 'Multilingual'].includes(type) ? type : 'English';
+        onSetBlindSections([
+          {
+            id: 'sec_1',
+            language: defaultLang,
+            label: '',
+            dir: resolveSectionDir(defaultLang),
+            passage: String(blindPassage || '')
+          },
+          {
+            id: 'sec_2',
+            language: defaultLang === 'Arabic' ? 'English' : 'Arabic',
+            label: '',
+            dir: resolveSectionDir(defaultLang === 'Arabic' ? 'English' : 'Arabic'),
+            passage: ''
+          }
+        ]);
+      } else {
+        if (!isMultiBlind) return;
+        const merged = blindSections.map((s) => String(s?.passage || '').trim()).filter(Boolean).join('\n\n');
+        if (typeof setBlindPassage === 'function') setBlindPassage(merged || String(blindPassage || ''));
+        onSetBlindSections([]);
+        if (blindSections[0]?.language && typeof setType === 'function') {
+          setType(blindSections.length > 1 ? 'Multilingual' : blindSections[0].language);
+        }
+      }
+    };
+
+    const handleUpdateBlindSection = (idx, field, value) => {
+      if (isPassageLocked || typeof onSetBlindSections !== 'function') return;
+      const next = blindSections.map((sec, i) => {
+        if (i !== idx) return sec;
+        if (field === 'language') {
+          return { ...sec, language: value, dir: resolveSectionDir(value) };
+        }
+        return { ...sec, [field]: value };
+      });
+      onSetBlindSections(next);
+    };
+
+    const handleAddBlindSection = () => {
+      if (isPassageLocked || typeof onSetBlindSections !== 'function' || blindSections.length >= 10) return;
+      const used = new Set(blindSections.map((s) => s.language));
+      const fallbackLang = ['English', 'Kannada', 'Arabic', 'Urdu'].find((l) => !used.has(l)) || 'English';
+      onSetBlindSections([
+        ...blindSections,
+        {
+          id: `sec_${Date.now()}_${blindSections.length + 1}`,
+          language: fallbackLang,
+          label: '',
+          dir: resolveSectionDir(fallbackLang),
+          passage: ''
+        }
+      ]);
+    };
+
+    const handleRemoveBlindSection = (idx) => {
+      if (isPassageLocked || typeof onSetBlindSections !== 'function' || blindSections.length <= 1) return;
+      onSetBlindSections(blindSections.filter((_, i) => i !== idx));
+    };
 
     return (
       <Card padding="1.75rem" style={{ marginBottom: '1.5rem' }}>
@@ -181,32 +285,53 @@ const TournamentFormatConfig = ({
               </div>
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', alignItems: 'end' }}>
-              <div>
-                <label htmlFor="blind-language-select" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.35rem' }}>
-                  Passage Language / Script
-                </label>
-                <select
-                  id="blind-language-select"
-                  className="select-ui"
-                  value={type}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div style={{ display: 'inline-flex', gap: '0.4rem', padding: '0.25rem', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: '8px' }} role="group" aria-label="Blind Passage Layout">
+                <button
+                  type="button"
                   disabled={isPassageLocked}
-                  onChange={(e) => setType(e.target.value)}
+                  onClick={() => handleSwitchBlindLayout('single')}
+                  style={{
+                    padding: '0.4rem 0.75rem',
+                    borderRadius: '6px',
+                    border: 'none',
+                    cursor: isPassageLocked ? 'not-allowed' : 'pointer',
+                    fontSize: '0.82rem',
+                    fontWeight: '700',
+                    background: !isMultiBlind ? 'var(--primary)' : 'transparent',
+                    color: !isMultiBlind ? '#ffffff' : 'var(--text-secondary)'
+                  }}
                 >
-                  <option value="English">English (LTR)</option>
-                  <option value="Kannada">Kannada (LTR)</option>
-                  <option value="Arabic">Arabic (RTL)</option>
-                  <option value="Urdu">Urdu (RTL)</option>
-                  <option value="Multilingual">Multilingual / Mixed (Auto Direction)</option>
-                </select>
+                  Single Passage
+                </button>
+                <button
+                  type="button"
+                  disabled={isPassageLocked}
+                  onClick={() => handleSwitchBlindLayout('multi')}
+                  style={{
+                    padding: '0.4rem 0.75rem',
+                    borderRadius: '6px',
+                    border: 'none',
+                    cursor: isPassageLocked ? 'not-allowed' : 'pointer',
+                    fontSize: '0.82rem',
+                    fontWeight: '700',
+                    background: isMultiBlind ? 'var(--primary)' : 'transparent',
+                    color: isMultiBlind ? '#ffffff' : 'var(--text-secondary)'
+                  }}
+                >
+                  Multi-Language Sections
+                </button>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.55rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '0.55rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className="font-mono-numbers" style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
+                  Total: {blindWords} words · {blindChars} chars
+                </span>
                 <Button
                   type="button"
                   variant="secondary"
                   onClick={() => onOpenBlindPrintPreview?.()}
-                  disabled={!blindPassage.trim()}
+                  disabled={!hasPrintableBlind}
                 >
                   <Printer size={15} /> Preview &amp; Print Passage Sheet
                 </Button>
@@ -219,48 +344,187 @@ const TournamentFormatConfig = ({
               </div>
             )}
 
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.4rem' }}>
-                <label htmlFor="blind-passage-textarea" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                  Official Reference Passage <span style={{ color: 'var(--danger)' }}>*</span>
-                </label>
-                <span className="font-mono-numbers" style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                  {blindWords} words · {blindChars} chars · {blindLines} lines
-                </span>
+            {!isMultiBlind ? (
+              <>
+                <div style={{ maxWidth: '320px' }}>
+                  <label htmlFor="blind-language-select" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.35rem' }}>
+                    Passage Language / Script
+                  </label>
+                  <select
+                    id="blind-language-select"
+                    className="select-ui"
+                    value={type}
+                    disabled={isPassageLocked}
+                    onChange={(e) => setType(e.target.value)}
+                  >
+                    <option value="English">English (LTR)</option>
+                    <option value="Kannada">Kannada (LTR)</option>
+                    <option value="Arabic">Arabic (RTL)</option>
+                    <option value="Urdu">Urdu (RTL)</option>
+                    <option value="Multilingual">Multilingual / Mixed (Auto Direction)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.4rem' }}>
+                    <label htmlFor="blind-passage-textarea" style={{ fontSize: '0.86rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                      Official Reference Passage <span style={{ color: 'var(--danger)' }}>*</span>
+                    </label>
+                    <span className="font-mono-numbers" style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
+                      {blindWords} words · {blindChars} chars · {blindLines} lines
+                    </span>
+                  </div>
+                  <textarea
+                    id="blind-passage-textarea"
+                    className="textarea-ui"
+                    rows={10}
+                    dir={blindDir}
+                    lang={isBlindKannada ? 'kn' : type === 'Arabic' ? 'ar' : type === 'Urdu' ? 'ur' : undefined}
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    readOnly={isPassageLocked}
+                    value={blindPassage}
+                    onChange={(e) => {
+                      if (!isPassageLocked && typeof setBlindPassage === 'function') {
+                        setBlindPassage(e.target.value);
+                      }
+                    }}
+                    placeholder="Paste or type the exact examination passage here. Paragraphs, punctuation, spaces, and line breaks are preserved verbatim..."
+                    style={{
+                      fontFamily: isBlindKannada
+                        ? 'var(--font-kannada)'
+                        : isBlindRtl
+                          ? '"Noto Naskh Arabic", Arial, sans-serif'
+                          : isBlindMixed
+                            ? 'var(--font-mono), "Noto Sans Kannada", "Noto Naskh Arabic", sans-serif'
+                            : 'var(--font-mono)',
+                      fontSize: (isBlindKannada || isBlindRtl) ? '1.08rem' : '0.92rem',
+                      lineHeight: isBlindKannada ? 1.85 : 1.7,
+                      whiteSpace: 'pre-wrap',
+                      opacity: isPassageLocked ? 0.82 : 1,
+                      borderColor: fieldErrors.blindPassage ? 'var(--danger)' : undefined
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', padding: '0.7rem 0.9rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    Contestants switch freely between language tabs during the exam; each part is scored independently with its exact script direction.
+                  </span>
+                  {!isPassageLocked && (
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => applyBlindPreset(['English', 'Arabic', 'Urdu'])}>
+                        Trilingual (EN · AR · UR)
+                      </Button>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => applyBlindPreset(['English', 'Kannada'])}>
+                        Bilingual (EN · KN)
+                      </Button>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => applyBlindPreset(['English', 'Kannada', 'Urdu'])}>
+                        Trilingual (EN · KN · UR)
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {blindSections.map((sec, idx) => {
+                  const secText = String(sec?.passage || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+                  const secChars = Array.from(secText).length;
+                  const secWords = secText.trim() ? secText.trim().split(/\s+/).length : 0;
+                  const secDir = resolveSectionDir(sec?.language);
+                  const secKannada = sec?.language === 'Kannada';
+                  return (
+                    <div key={sec?.id || idx} style={{ padding: '1rem', borderRadius: '10px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.7rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <span className="status-pill" style={{ background: 'var(--surface-1)', border: '1px solid var(--border)', color: 'var(--text-primary)', fontWeight: '700' }}>
+                            Part {idx + 1}
+                          </span>
+                          <span className="font-mono-numbers" style={{ fontSize: '0.76rem', color: 'var(--text-tertiary)' }}>
+                            {secWords} words · {secChars} chars ({secDir.toUpperCase()})
+                          </span>
+                        </div>
+                        {blindSections.length > 1 && !isPassageLocked && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveBlindSection(idx)}
+                            aria-label={`Remove blind section ${idx + 1}`}
+                            style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'inline-flex', padding: '0.2rem' }}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="responsive-2col" style={{ gap: '0.75rem', marginBottom: '0.75rem' }}>
+                        <div>
+                          <label style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.3rem' }}>
+                            Language / Script
+                          </label>
+                          <select
+                            className="select-ui"
+                            value={sec?.language || 'English'}
+                            disabled={isPassageLocked}
+                            onChange={(e) => handleUpdateBlindSection(idx, 'language', e.target.value)}
+                          >
+                            <option value="English">English (LTR)</option>
+                            <option value="Kannada">Kannada (LTR)</option>
+                            <option value="Arabic">Arabic (RTL)</option>
+                            <option value="Urdu">Urdu (RTL)</option>
+                            <option value="Multilingual">Multilingual / Mixed (Auto)</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.3rem' }}>
+                            Section Tab Label (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            className="input-ui"
+                            maxLength={48}
+                            readOnly={isPassageLocked}
+                            placeholder={sec?.language || 'e.g. Part A — Translation'}
+                            value={sec?.label || ''}
+                            onChange={(e) => handleUpdateBlindSection(idx, 'label', e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <textarea
+                        className="textarea-ui"
+                        rows={6}
+                        dir={secDir}
+                        lang={secKannada ? 'kn' : sec?.language === 'Arabic' ? 'ar' : sec?.language === 'Urdu' ? 'ur' : undefined}
+                        spellCheck={false}
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        readOnly={isPassageLocked}
+                        value={sec?.passage || ''}
+                        onChange={(e) => handleUpdateBlindSection(idx, 'passage', e.target.value)}
+                        placeholder={`Paste or type official ${sec?.language || 'Section'} passage...`}
+                        style={{
+                          fontFamily: getBlindFont(sec?.language),
+                          fontSize: (secKannada || secDir === 'rtl') ? '1.06rem' : '0.91rem',
+                          lineHeight: secKannada ? 1.85 : 1.7,
+                          whiteSpace: 'pre-wrap',
+                          opacity: isPassageLocked ? 0.82 : 1,
+                          borderColor: fieldErrors.blindPassage && !secText.trim() ? 'var(--danger)' : undefined
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+
+                {!isPassageLocked && blindSections.length < 10 && (
+                  <Button type="button" variant="secondary" size="sm" onClick={handleAddBlindSection} style={{ alignSelf: 'flex-start' }}>
+                    <Plus size={15} /> Add Language Section
+                  </Button>
+                )}
               </div>
-              <textarea
-                id="blind-passage-textarea"
-                className="textarea-ui"
-                rows={10}
-                dir={blindDir}
-                lang={isBlindKannada ? 'kn' : type === 'Arabic' ? 'ar' : type === 'Urdu' ? 'ur' : undefined}
-                spellCheck={false}
-                autoCorrect="off"
-                autoCapitalize="off"
-                readOnly={isPassageLocked}
-                value={blindPassage}
-                onChange={(e) => {
-                  if (!isPassageLocked && typeof setBlindPassage === 'function') {
-                    setBlindPassage(e.target.value);
-                  }
-                }}
-                placeholder="Paste or type the exact examination passage here. Paragraphs, punctuation, spaces, and line breaks are preserved verbatim..."
-                style={{
-                  fontFamily: isBlindKannada
-                    ? 'var(--font-kannada)'
-                    : isBlindRtl
-                      ? '"Noto Naskh Arabic", Arial, sans-serif'
-                      : isBlindMixed
-                        ? 'var(--font-mono), "Noto Sans Kannada", "Noto Naskh Arabic", sans-serif'
-                        : 'var(--font-mono)',
-                  fontSize: (isBlindKannada || isBlindRtl) ? '1.08rem' : '0.92rem',
-                  lineHeight: isBlindKannada ? 1.85 : 1.7,
-                  whiteSpace: 'pre-wrap',
-                  opacity: isPassageLocked ? 0.82 : 1,
-                  borderColor: fieldErrors.blindPassage ? 'var(--danger)' : undefined
-                }}
-              />
-            </div>
+            )}
           </div>
         ) : !useCustomText ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -286,7 +550,7 @@ const TournamentFormatConfig = ({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
             <div style={{ padding: '0.7rem 0.95rem', borderRadius: '8px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', color: 'var(--warning)', fontSize: '0.84rem', fontWeight: '500' }}>
-              Contestants complete each custom section in order. Text direction (LTR/RTL) updates automatically when you switch languages.
+              Contestants can switch freely between language sections using the language tabs or Prev/Next controls. Text direction (LTR/RTL) updates automatically when you switch languages.
             </div>
 
             {fieldErrors.customText && (
@@ -323,6 +587,7 @@ const TournamentFormatConfig = ({
                       onChange={(e) => onUpdateSection(idx, 'language', e.target.value)}
                     >
                       <option value="English">English (LTR)</option>
+                      <option value="Kannada">Kannada (LTR)</option>
                       <option value="Arabic">Arabic (RTL)</option>
                       <option value="Urdu">Urdu (RTL)</option>
                     </select>
@@ -338,9 +603,12 @@ const TournamentFormatConfig = ({
                       value={section.text}
                       onChange={(e) => onUpdateSection(idx, 'text', e.target.value)}
                       dir={section.dir}
+                      lang={section.language === 'Kannada' ? 'kn' : section.language === 'Arabic' ? 'ar' : section.language === 'Urdu' ? 'ur' : undefined}
                       rows={4}
                       style={{
-                        fontFamily: section.dir === 'rtl' ? 'Arial, sans-serif' : 'inherit',
+                        fontFamily: section.language === 'Kannada' ? 'var(--font-kannada)' : section.dir === 'rtl' ? 'Arial, sans-serif' : 'inherit',
+                        fontSize: (section.language === 'Kannada' || section.dir === 'rtl') ? '1.05rem' : undefined,
+                        lineHeight: section.language === 'Kannada' ? 1.85 : undefined,
                         borderColor: fieldErrors.customText && !section.text.trim() ? 'var(--danger)' : undefined
                       }}
                     />

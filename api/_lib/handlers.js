@@ -19,7 +19,11 @@ import {
 } from './scoreValidators.js';
 import {
   evaluateBlindTypingSubmission,
+  evaluateMultiSectionBlindTypingSubmission,
   normalizeBlindText,
+  normalizeBlindSections,
+  extractBlindSectionPublicMeta,
+  combineBlindSectionsText,
   countBlindPassageMetrics
 } from './blindTypingScorer.js';
 import { createLiveQuizHandlers } from './liveQuizHandlers.js';
@@ -189,6 +193,9 @@ function mergeTournamentWithSecret(docSnap, secretData = {}) {
       blindPassage: s.blindPassage,
       blindPassageMeta: countBlindPassageMetrics(s.blindPassage)
     } : {}),
+    ...(Array.isArray(s.blindSections) && s.blindSections.length > 0 ? {
+      blindSections: s.blindSections
+    } : {}),
     ...(Array.isArray(s.quizAnswerKey) ? { quizQuestions: s.quizAnswerKey } : {}),
     ...(s.crosswordLayout ? { crosswordLayout: s.crosswordLayout } : {})
   };
@@ -284,13 +291,25 @@ async function performCreateTournament(db, raw, verifiedAuth) {
     'Organizer'
   );
   const isBlindTyping = gameType === 'typing' && raw.typingMode === 'blind';
+  let normalizedBlindSections = [];
   if (isBlindTyping) {
-    const normalizedPassage = normalizeBlindText(raw.blindPassage);
-    if (!normalizedPassage.trim()) {
-      throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
-    }
-    if (normalizedPassage.length > 100000) {
-      throw new ApiError('invalid-argument', 'Reference passage must be 100,000 characters or fewer.', 400);
+    if (Array.isArray(raw.blindSections) && raw.blindSections.length > 0) {
+      normalizedBlindSections = normalizeBlindSections(raw.blindSections);
+      if (normalizedBlindSections.some((s) => !s.passage.trim())) {
+        throw new ApiError('invalid-argument', 'Every Blind Typing language section must have a reference passage.', 400);
+      }
+      const totalChars = normalizedBlindSections.reduce((acc, s) => acc + s.passage.length, 0);
+      if (totalChars > 100000) {
+        throw new ApiError('invalid-argument', 'Combined Blind Typing passages must be 100,000 characters or fewer.', 400);
+      }
+    } else {
+      const normalizedPassage = normalizeBlindText(raw.blindPassage);
+      if (!normalizedPassage.trim()) {
+        throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
+      }
+      if (normalizedPassage.length > 100000) {
+        throw new ApiError('invalid-argument', 'Reference passage must be 100,000 characters or fewer.', 400);
+      }
     }
   }
 
@@ -334,7 +353,25 @@ async function performCreateTournament(db, raw, verifiedAuth) {
     name,
     gameType,
     ...(gameType === 'typing' ? { typingMode: isBlindTyping ? 'blind' : 'standard' } : {}),
-    ...(isBlindTyping ? { hideLeaderboard: true, resultsReleased: false } : {}),
+    ...(isBlindTyping ? {
+      hideLeaderboard: true,
+      resultsReleased: false,
+      blindSections: normalizedBlindSections,
+      blindPassage: normalizedBlindSections.length > 0
+        ? combineBlindSectionsText(normalizedBlindSections)
+        : normalizeBlindText(raw.blindPassage),
+      blindSectionMeta: normalizedBlindSections.length > 0
+        ? extractBlindSectionPublicMeta(normalizedBlindSections)
+        : [],
+      ...(normalizedBlindSections.length > 0 ? {
+        type: (() => {
+          const langs = new Set(normalizedBlindSections.map((s) => s.language));
+          if (langs.size >= 3) return 'Trilingual';
+          if (langs.size === 2) return 'Bilingual';
+          return [...langs][0] || raw.type || 'English';
+        })()
+      } : {})
+    } : {}),
     createdBy: creatorUsername,
     creatorName: creatorDisplayName,
     creatorUid: verifiedAuth.uid,
@@ -408,13 +445,39 @@ async function performUpdateTournament(db, tournamentId, updates, ownerCheckUid 
   );
   const targetTypingMode = safeUpdates.typingMode || existingPublic.typingMode || 'standard';
   if ((safeUpdates.gameType || existingPublic.gameType || 'typing') === 'typing' && targetTypingMode === 'blind') {
-    if (Object.prototype.hasOwnProperty.call(safeUpdates, 'blindPassage')) {
+    const hasSectionsField = Object.prototype.hasOwnProperty.call(safeUpdates, 'blindSections');
+    const hasPassageField = Object.prototype.hasOwnProperty.call(safeUpdates, 'blindPassage');
+
+    if (hasSectionsField && Array.isArray(safeUpdates.blindSections) && safeUpdates.blindSections.length > 0) {
+      const nextSections = normalizeBlindSections(safeUpdates.blindSections);
+      if (nextSections.some((s) => !s.passage.trim())) {
+        throw new ApiError('invalid-argument', 'Every Blind Typing language section must have a reference passage.', 400);
+      }
+      const totalChars = nextSections.reduce((acc, s) => acc + s.passage.length, 0);
+      if (totalChars > 100000) {
+        throw new ApiError('invalid-argument', 'Combined Blind Typing passages must be 100,000 characters or fewer.', 400);
+      }
+      const prevSections = normalizeBlindSections(existingSecret.blindSections || []);
+      const prevSig = JSON.stringify(prevSections);
+      const nextSig = JSON.stringify(nextSections);
+      if (tournamentHasStarted && prevSig !== nextSig) {
+        throw new ApiError(
+          'failed-precondition',
+          'Reference passage is locked after the tournament begins.',
+          412
+        );
+      }
+      safeUpdates.blindSections = nextSections;
+      safeUpdates.blindPassage = combineBlindSectionsText(nextSections);
+      safeUpdates.blindSectionMeta = extractBlindSectionPublicMeta(nextSections);
+    } else if (hasPassageField) {
       const nextPassage = normalizeBlindText(safeUpdates.blindPassage);
       if (!nextPassage.trim()) {
         throw new ApiError('invalid-argument', 'Reference passage cannot be empty for Blind Typing tournaments.', 400);
       }
       const prevPassage = normalizeBlindText(existingSecret.blindPassage || '');
-      if (tournamentHasStarted && nextPassage !== prevPassage) {
+      const prevHadMulti = Array.isArray(existingSecret.blindSections) && existingSecret.blindSections.length > 0;
+      if (tournamentHasStarted && (nextPassage !== prevPassage || (hasSectionsField && prevHadMulti))) {
         throw new ApiError(
           'failed-precondition',
           'Reference passage is locked after the tournament begins.',
@@ -422,7 +485,11 @@ async function performUpdateTournament(db, tournamentId, updates, ownerCheckUid 
         );
       }
       safeUpdates.blindPassage = nextPassage;
-    } else if (!existingSecret.blindPassage) {
+      if (hasSectionsField) {
+        safeUpdates.blindSections = [];
+        safeUpdates.blindSectionMeta = [];
+      }
+    } else if (!existingSecret.blindPassage && !(Array.isArray(existingSecret.blindSections) && existingSecret.blindSections.length > 0)) {
       throw new ApiError('invalid-argument', 'Reference passage is required for Blind Typing tournaments.', 400);
     }
   }
@@ -568,6 +635,7 @@ function sanitizeTournamentForPublic(tournamentData, { stripQuizAnswers = true }
   const {
     accessCode: _accessCode,
     blindPassage: _blindPassage,
+    blindSections: _blindSections,
     referencePassage: _refPassage,
     passage: _passage,
     blindPassageMeta: _blindPassageMeta,
@@ -583,8 +651,17 @@ function sanitizeTournamentForPublic(tournamentData, { stripQuizAnswers = true }
     publicFields.hideLeaderboard = true;
     publicFields.resultsReleased = Boolean(tournamentData.resultsReleased);
     publicFields.passageConfigured = Boolean(
-      tournamentData.blindPassage || tournamentData.passageConfigured
+      tournamentData.blindPassage ||
+      (Array.isArray(tournamentData.blindSections) && tournamentData.blindSections.length > 0) ||
+      tournamentData.passageConfigured
     );
+    if (Array.isArray(tournamentData.blindSections) && tournamentData.blindSections.length > 0) {
+      publicFields.blindSectionMeta = extractBlindSectionPublicMeta(tournamentData.blindSections);
+    } else if (Array.isArray(tournamentData.blindSectionMeta)) {
+      publicFields.blindSectionMeta = extractBlindSectionPublicMeta(tournamentData.blindSectionMeta);
+    } else {
+      publicFields.blindSectionMeta = [];
+    }
   }
 
   if (stripQuizAnswers && !publicFields.showQuizAnswers && Array.isArray(publicFields.quizQuestions)) {
@@ -616,8 +693,15 @@ function buildTournamentSecrets(tournamentData) {
   if (tournamentData.isPrivate && tournamentData.accessCode) {
     secrets.accessCode = String(tournamentData.accessCode).trim().toUpperCase();
   }
-  if (tournamentData.typingMode === 'blind' && typeof tournamentData.blindPassage === 'string') {
-    secrets.blindPassage = normalizeBlindText(tournamentData.blindPassage);
+  if (tournamentData.typingMode === 'blind') {
+    if (Array.isArray(tournamentData.blindSections) && tournamentData.blindSections.length > 0) {
+      const normalizedSections = normalizeBlindSections(tournamentData.blindSections);
+      secrets.blindSections = normalizedSections;
+      secrets.blindPassage = combineBlindSectionsText(normalizedSections);
+    } else if (typeof tournamentData.blindPassage === 'string') {
+      secrets.blindSections = [];
+      secrets.blindPassage = normalizeBlindText(tournamentData.blindPassage);
+    }
   }
   if (Array.isArray(tournamentData.quizQuestions) && tournamentData.quizQuestions.length > 0) {
     secrets.quizAnswerKey = tournamentData.quizQuestions;
@@ -701,7 +785,12 @@ async function processBlindTypingSubmission({
     throw new ApiError('invalid-argument', 'Valid attemptId is required for Blind Typing submission.', 400);
   }
 
-  const referencePassage = typeof secretDoc?.blindPassage === 'string' ? secretDoc.blindPassage : null;
+  const secretSections = Array.isArray(secretDoc?.blindSections) && secretDoc.blindSections.length > 0
+    ? normalizeBlindSections(secretDoc.blindSections)
+    : [];
+  const referencePassage = secretSections.length > 0
+    ? combineBlindSectionsText(secretSections)
+    : (typeof secretDoc?.blindPassage === 'string' ? secretDoc.blindPassage : null);
   if (!isAbandoned && (!referencePassage || !referencePassage.trim())) {
     throw new ApiError('failed-precondition', 'Reference passage unavailable for evaluation.', 412);
   }
@@ -780,7 +869,24 @@ async function processBlindTypingSubmission({
       ? clamp(rawElapsedSec, 1, timeLimitMin * 60)
       : clamp(rawElapsedSec, 1, 86400);
 
-    const submittedText = isAbandoned ? '' : normalizeBlindText(submission?.typedText || '');
+    const submittedSectionTexts = secretSections.length > 0
+      ? secretSections.map((_, idx) => {
+          if (isAbandoned) return '';
+          if (Array.isArray(submission?.sectionTexts)) {
+            return normalizeBlindText(typeof submission.sectionTexts[idx] === 'string' ? submission.sectionTexts[idx] : '');
+          }
+          return idx === 0 ? normalizeBlindText(submission?.typedText || '') : '';
+        })
+      : null;
+
+    const submittedText = isAbandoned
+      ? ''
+      : (secretSections.length > 0
+          ? secretSections
+              .map((sec, idx) => `[${sec.label || sec.language}]\n${submittedSectionTexts[idx]}`)
+              .join('\n\n')
+          : normalizeBlindText(submission?.typedText || ''));
+
     const metrics = isAbandoned
       ? {
           grossWpm: 0,
@@ -801,9 +907,12 @@ async function processBlindTypingSubmission({
           timeElapsed: effectiveElapsedSec,
           score: 0,
           displayScore: 0,
-          completedPassage: false
+          completedPassage: false,
+          ...(secretSections.length > 0 ? { sectionResults: [] } : {})
         }
-      : evaluateBlindTypingSubmission(referencePassage, submittedText, effectiveElapsedSec);
+      : (secretSections.length > 0
+          ? evaluateMultiSectionBlindTypingSubmission(secretSections, submittedSectionTexts, effectiveElapsedSec)
+          : evaluateBlindTypingSubmission(referencePassage, submittedText, effectiveElapsedSec));
 
     const existingEvents = Array.isArray(attempt.events) ? attempt.events : [];
     const mergedEvents = [
@@ -1811,7 +1920,10 @@ export const handlers = {
       timeLimitMinutes,
       maxSubmitAtMs,
       canSubmit: true,
-      typingMode: t.typingMode || 'standard'
+      typingMode: t.typingMode || 'standard',
+      ...(t.typingMode === 'blind' && Array.isArray(t.blindSectionMeta) && t.blindSectionMeta.length > 0
+        ? { blindSectionMeta: extractBlindSectionPublicMeta(t.blindSectionMeta) }
+        : {})
     };
   },
 
@@ -1948,7 +2060,10 @@ export const handlers = {
         submission: {
           ...submission,
           attemptId: submission.attemptId || data?.attemptId || null,
-          typedText: submission.typedText ?? data?.typedText ?? ''
+          typedText: submission.typedText ?? data?.typedText ?? '',
+          ...(Array.isArray(submission.sectionTexts)
+            ? { sectionTexts: submission.sectionTexts }
+            : (Array.isArray(data?.sectionTexts) ? { sectionTexts: data.sectionTexts } : {}))
         },
         now,
         nowIso
@@ -2089,6 +2204,7 @@ export const handlers = {
         submission: {
           attemptId: data?.attemptId,
           typedText: data?.typedText ?? '',
+          ...(Array.isArray(data?.sectionTexts) ? { sectionTexts: data.sectionTexts } : {}),
           clientEvents: data?.clientEvents,
           abandoned: data?.abandoned === true
         }
@@ -2164,9 +2280,14 @@ export const handlers = {
     }
 
     const tournament = { id: tSnap.id, ...tSnap.data() };
-    const referencePassage = sSnap.exists && typeof sSnap.data()?.blindPassage === 'string'
-      ? sSnap.data().blindPassage
-      : '';
+    const referenceSections = sSnap.exists && Array.isArray(sSnap.data()?.blindSections)
+      ? normalizeBlindSections(sSnap.data().blindSections)
+      : [];
+    const referencePassage = referenceSections.length > 0
+      ? combineBlindSectionsText(referenceSections)
+      : (sSnap.exists && typeof sSnap.data()?.blindPassage === 'string'
+          ? sSnap.data().blindPassage
+          : '');
 
     const rawRows = resSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     // Deterministic Exam Ranking Rule: Non-abandoned -> Net WPM desc -> Accuracy desc -> Errors asc -> Time asc -> Chars desc
@@ -2200,6 +2321,7 @@ export const handlers = {
     return {
       tournament,
       referencePassage,
+      referenceSections,
       referenceMeta: countBlindPassageMetrics(referencePassage),
       results: ranked,
       scoringFormula: 'Net WPM = max(0, Gross WPM - Errors/min); Accuracy = Correct Chars / Submitted Chars × 100'

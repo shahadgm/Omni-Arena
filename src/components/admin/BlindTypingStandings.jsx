@@ -73,6 +73,7 @@ const BlindTypingStandings = ({ tournamentId, onResetComplete }) => {
   const results = data?.results || [];
   const tournament = data?.tournament || {};
   const referencePassage = data?.referencePassage || '';
+  const referenceSections = Array.isArray(data?.referenceSections) ? data.referenceSections : [];
   const resultsReleased = Boolean(tournament.resultsReleased);
 
   const sortedAndFiltered = useMemo(() => {
@@ -101,7 +102,7 @@ const BlindTypingStandings = ({ tournamentId, onResetComplete }) => {
     const headers = [
       'Rank', 'Student Name', 'Student ID', 'Gross WPM', 'Net WPM', 'Accuracy (%)',
       'Total Errors', 'Substitutions', 'Insertions', 'Deletions', 'Correct Chars',
-      'Total Typed Chars', 'Elapsed (s)', 'Status', 'Submitted At'
+      'Total Typed Chars', 'Elapsed (s)', 'Status', 'Submitted At', 'Language Sections'
     ];
     const csvRows = [
       headers.map(sanitizeCsvCell).join(','),
@@ -120,7 +121,10 @@ const BlindTypingStandings = ({ tournamentId, onResetComplete }) => {
         r.charsTyped ?? 0,
         r.timeElapsed ?? 0,
         r.completionStatus || (r.abandoned ? 'voided' : 'completed'),
-        r.date || ''
+        r.date || '',
+        Array.isArray(r.sectionResults) && r.sectionResults.length > 0
+          ? r.sectionResults.map((s) => `${s.label || s.language}: ${Number(s.netWpm ?? 0).toFixed(1)} WPM (${s.accuracy ?? 0}%, ${s.totalErrors ?? 0} err)`).join(' | ')
+          : ''
       ].map(sanitizeCsvCell).join(','))
     ];
     const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -434,24 +438,75 @@ const BlindTypingStandings = ({ tournamentId, onResetComplete }) => {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
-              <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
-                <div style={{ fontSize: '0.75rem', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-tertiary)', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                  <CheckCircle2 size={13} color="var(--success)" /> Reference Passage ({inspectedRow.referenceChars ?? referencePassage.length} chars)
+            {Array.isArray(inspectedRow.sectionResults) && inspectedRow.sectionResults.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-tertiary)' }}>
+                  Language Section Breakdown ({inspectedRow.sectionResults.length})
                 </div>
-                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: '0.84rem', lineHeight: 1.55, maxHeight: '220px', overflowY: 'auto' }}>
-                  {referencePassage}
-                </pre>
+                {inspectedRow.sectionResults.map((sec, sIdx) => {
+                  const secRef = referenceSections[sIdx] || {};
+                  const secLang = sec.language || secRef.language || 'English';
+                  const secDir = sec.dir || secRef.dir || ((secLang === 'Arabic' || secLang === 'Urdu') ? 'rtl' : 'ltr');
+                  const secFont = secLang === 'Kannada'
+                    ? 'var(--font-kannada)'
+                    : (secLang === 'Arabic' || secLang === 'Urdu')
+                      ? '"Noto Naskh Arabic", Arial, sans-serif'
+                      : 'inherit';
+                  return (
+                    <div key={sec.id || sIdx} style={{ padding: '0.85rem', borderRadius: '10px', background: 'var(--surface-2)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                          Part {sIdx + 1}: {sec.label || secLang} {sec.label && sec.label !== secLang ? `(${secLang})` : ''}
+                        </strong>
+                        <div className="font-mono-numbers" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                          <span>Net WPM: <strong>{Number(sec.netWpm ?? 0).toFixed(1)}</strong></span>
+                          <span>Accuracy: <strong>{sec.accuracy ?? 0}%</strong></span>
+                          <span>Errors: <strong>{sec.totalErrors ?? 0}</strong> ({sec.substitutions ?? 0}/{sec.insertions ?? 0}/{sec.deletions ?? 0})</span>
+                          <span>Chars: <strong>{sec.correctChars ?? 0}/{sec.charsTyped ?? 0}</strong></span>
+                        </div>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.65rem' }}>
+                        <div style={{ padding: '0.7rem', borderRadius: '8px', background: 'var(--surface-1)', border: '1px solid var(--border)' }}>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-tertiary)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <CheckCircle2 size={12} color="var(--success)" /> Reference ({sec.referenceChars ?? (secRef.passage || '').length} chars)
+                          </div>
+                          <pre dir={secDir} style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: secFont, fontSize: '0.84rem', lineHeight: 1.6, maxHeight: '160px', overflowY: 'auto' }}>
+                            {secRef.passage || '—'}
+                          </pre>
+                        </div>
+                        <div style={{ padding: '0.7rem', borderRadius: '8px', background: 'var(--surface-1)', border: '1px solid var(--border)' }}>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-tertiary)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <Clock size={12} color="var(--primary-text)" /> Submitted ({sec.charsTyped ?? 0} chars)
+                          </div>
+                          <pre dir={secDir} style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: secFont, fontSize: '0.84rem', lineHeight: 1.6, maxHeight: '160px', overflowY: 'auto' }}>
+                            {sec.submittedText || '(Empty submission)'}
+                          </pre>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-              <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
-                <div style={{ fontSize: '0.75rem', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-tertiary)', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                  <Clock size={13} color="var(--primary-text)" /> Contestant Submission ({inspectedRow.charsTyped ?? 0} chars)
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.75rem' }}>
+                <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-tertiary)', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                    <CheckCircle2 size={13} color="var(--success)" /> Reference Passage ({inspectedRow.referenceChars ?? referencePassage.length} chars)
+                  </div>
+                  <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: '0.84rem', lineHeight: 1.55, maxHeight: '220px', overflowY: 'auto' }}>
+                    {referencePassage}
+                  </pre>
                 </div>
-                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: '0.84rem', lineHeight: 1.55, maxHeight: '220px', overflowY: 'auto' }}>
-                  {inspectedRow.submittedText || '(Empty submission)'}
-                </pre>
+                <div style={{ padding: '0.85rem', borderRadius: '8px', background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: '700', textTransform: 'uppercase', color: 'var(--text-tertiary)', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                    <Clock size={13} color="var(--primary-text)" /> Contestant Submission ({inspectedRow.charsTyped ?? 0} chars)
+                  </div>
+                  <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: '0.84rem', lineHeight: 1.55, maxHeight: '220px', overflowY: 'auto' }}>
+                    {inspectedRow.submittedText || '(Empty submission)'}
+                  </pre>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
       </Modal>
@@ -463,6 +518,7 @@ const BlindTypingStandings = ({ tournamentId, onResetComplete }) => {
         language={tournament.type || 'English'}
         timeLimit={tournament.timeLimit || 0}
         passage={referencePassage}
+        sections={referenceSections}
       />
 
       {confirmModal && (

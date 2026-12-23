@@ -31,7 +31,17 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
   const navigate = useNavigate();
   const studentId = localStorage.getItem('studentId');
 
+  const blindSectionMeta = useMemo(() => {
+    if (Array.isArray(attemptInfo?.blindSectionMeta) && attemptInfo.blindSectionMeta.length > 0) {
+      return attemptInfo.blindSectionMeta;
+    }
+    return Array.isArray(tournament?.blindSectionMeta) ? tournament.blindSectionMeta : [];
+  }, [attemptInfo, tournament]);
+  const isMultiSection = blindSectionMeta.length > 1;
+
   const [typedText, setTypedText] = useState('');
+  const [sectionTexts, setSectionTexts] = useState(() => blindSectionMeta.map(() => ''));
+  const [activeSectionIdx, setActiveSectionIdx] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [submittedConfirmation, setSubmittedConfirmation] = useState(null);
   const [submitError, setSubmitError] = useState('');
@@ -55,13 +65,24 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
 
   const textareaRef = useRef(null);
   const typedTextRef = useRef('');
+  const sectionTextsRef = useRef(sectionTexts);
   const isSubmittingRef = useRef(false);
   const clientEventsRef = useRef([]);
 
-  const lang = tournament?.type || 'English';
-  const isRtl = lang === 'Arabic' || lang === 'Urdu';
+  useEffect(() => {
+    if (blindSectionMeta.length > 0 && sectionTextsRef.current.length !== blindSectionMeta.length) {
+      const resized = blindSectionMeta.map((_, idx) => sectionTextsRef.current[idx] || '');
+      sectionTextsRef.current = resized;
+      setSectionTexts(resized);
+      setActiveSectionIdx((prev) => Math.min(prev, Math.max(0, blindSectionMeta.length - 1)));
+    }
+  }, [blindSectionMeta]);
+
+  const activeSection = blindSectionMeta[activeSectionIdx] || null;
+  const lang = activeSection?.language || tournament?.type || 'English';
+  const isRtl = activeSection?.dir === 'rtl' || lang === 'Arabic' || lang === 'Urdu';
   const isKannada = lang === 'Kannada';
-  const isMixed = lang === 'Multilingual' || lang === 'Bilingual' || lang === 'Trilingual';
+  const isMixed = activeSection?.dir === 'auto' || (!activeSection && (lang === 'Multilingual' || lang === 'Bilingual' || lang === 'Trilingual'));
   const dir = isRtl ? 'rtl' : (isMixed ? 'auto' : 'ltr');
   const editorFontFamily = isKannada
     ? 'var(--font-kannada)'
@@ -86,10 +107,33 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
   }, [typedText]);
 
   useEffect(() => {
+    sectionTextsRef.current = sectionTexts;
+  }, [sectionTexts]);
+
+  useEffect(() => {
     if (!submittedConfirmation && textareaRef.current) {
       textareaRef.current.focus();
     }
-  }, [submittedConfirmation]);
+  }, [submittedConfirmation, activeSectionIdx]);
+
+  const handleSelectSection = (nextIdx) => {
+    if (!isMultiSection || nextIdx < 0 || nextIdx >= blindSectionMeta.length) return;
+    setActiveSectionIdx(nextIdx);
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  };
+
+  const handleEditorChange = (val) => {
+    if (isMultiSection) {
+      const next = blindSectionMeta.map((_, i) => (i === activeSectionIdx ? val : (sectionTextsRef.current[i] || '')));
+      sectionTextsRef.current = next;
+      setSectionTexts(next);
+    } else {
+      typedTextRef.current = val;
+      setTypedText(val);
+    }
+  };
+
+  const activeEditorValue = isMultiSection ? (sectionTexts[activeSectionIdx] ?? '') : typedText;
 
   const submitExam = async ({ abandoned = false, reasonEvent = 'manual_submitted' } = {}) => {
     if (isSubmittingRef.current || submittedConfirmation) return;
@@ -106,12 +150,18 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
         ...clientEventsRef.current,
         { type: reasonEvent, atMs: Date.now() }
       ];
-      const res = await dbService.submitBlindTyping(id, {
+      const payload = {
         attemptId: attemptInfo?.attemptId || null,
-        typedText: abandoned ? '' : typedTextRef.current,
+        typedText: abandoned
+          ? ''
+          : (isMultiSection ? sectionTextsRef.current.join('\n\n') : typedTextRef.current),
         clientEvents: eventsToSend,
         abandoned
-      });
+      };
+      if (!abandoned && isMultiSection) {
+        payload.sectionTexts = sectionTextsRef.current;
+      }
+      const res = await dbService.submitBlindTyping(id, payload);
       setSubmittedConfirmation({
         message: res?.message || 'Your submission has been recorded successfully.'
       });
@@ -285,6 +335,64 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
         </div>
       )}
 
+      {/* Language Section Switcher for Multi-Language Blind Exams (No passage/length leakage) */}
+      {isMultiSection && (
+        <div
+          role="tablist"
+          aria-label="Exam Language Sections"
+          style={{
+            display: 'flex',
+            gap: '0.45rem',
+            flexWrap: 'wrap',
+            marginBottom: '0.8rem'
+          }}
+        >
+          {blindSectionMeta.map((sec, idx) => {
+            const isSelected = idx === activeSectionIdx;
+            const hasTyped = Boolean((sectionTexts[idx] || '').trim());
+            const tabLabel = sec.label && sec.label !== sec.language
+              ? `${sec.label} (${sec.language})`
+              : (sec.language || `Part ${idx + 1}`);
+            return (
+              <button
+                key={sec.id || idx}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => handleSelectSection(idx)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  padding: '0.45rem 0.85rem',
+                  borderRadius: '8px',
+                  border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
+                  background: isSelected ? 'var(--primary)' : 'var(--surface-2)',
+                  color: isSelected ? '#ffffff' : 'var(--text-primary)',
+                  fontSize: '0.84rem',
+                  fontWeight: '700',
+                  cursor: 'pointer'
+                }}
+              >
+                <span>{idx + 1}. {tabLabel}</span>
+                {hasTyped && (
+                  <span style={{
+                    fontSize: '0.68rem',
+                    padding: '0.1rem 0.4rem',
+                    borderRadius: '999px',
+                    background: isSelected ? 'rgba(255,255,255,0.22)' : 'var(--surface-1)',
+                    color: isSelected ? '#ffffff' : 'var(--text-secondary)',
+                    fontWeight: '700'
+                  }}>
+                    Typed
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Clean Blank Typing Editor */}
       <Card padding="1rem" style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: '340px' }}>
         <label htmlFor="blind-typing-input" className="skip-link">
@@ -293,8 +401,8 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
         <textarea
           id="blind-typing-input"
           ref={textareaRef}
-          value={typedText}
-          onChange={(e) => setTypedText(e.target.value)}
+          value={activeEditorValue}
+          onChange={(e) => handleEditorChange(e.target.value)}
           onPaste={handlePaste}
           onContextMenu={handleContextMenu}
           dir={dir}
@@ -306,7 +414,9 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
           data-gramm="false"
           data-enable-grammarly="false"
           disabled={submitting}
-          placeholder="Begin typing the printed passage here..."
+          placeholder={isMultiSection
+            ? `Type Part ${activeSectionIdx + 1} (${lang}) from your printed passage sheet...`
+            : 'Begin typing the printed passage here...'}
           style={{
             flex: 1,
             width: '100%',
@@ -325,7 +435,29 @@ const BlindTypingArena = ({ tournament, attemptInfo }) => {
           }}
         />
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.75rem', paddingTop: '0.9rem' }}>
+        <div style={{ display: 'flex', justifyContent: isMultiSection ? 'space-between' : 'flex-end', alignItems: 'center', gap: '0.75rem', paddingTop: '0.9rem', flexWrap: 'wrap' }}>
+          {isMultiSection && (
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={submitting || activeSectionIdx <= 0}
+                onClick={() => handleSelectSection(activeSectionIdx - 1)}
+              >
+                Prev Section
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={submitting || activeSectionIdx >= blindSectionMeta.length - 1}
+                onClick={() => handleSelectSection(activeSectionIdx + 1)}
+              >
+                Next Section
+              </Button>
+            </div>
+          )}
           <Button
             type="button"
             variant="primary"

@@ -206,15 +206,27 @@ const CompetitionArena = ({ attemptInfo = null }) => {
           }, 120);
         }
       } else {
-        // Tournament mode with fixed sections
-        if (currentSectionIdx < sections.length - 1) {
+        // Tournament mode with fixed sections: allow jumping between language sections cleanly
+        const allSectionsTyped = newInputs.every(
+          (inp, idx) => (inp || '').length >= (sections[idx]?.text || '').length
+        );
+        if (allSectionsTyped) {
+          setTimeout(() => {
+            handleFinish(newInputs);
+          }, 150);
+        } else if (currentSectionIdx < sections.length - 1) {
           setTimeout(() => {
             setCurrentSectionIdx(prev => prev + 1);
           }, 150);
         } else {
-          setTimeout(() => {
-            handleFinish(newInputs);
-          }, 150);
+          const nextIncomplete = newInputs.findIndex(
+            (inp, idx) => (inp || '').length < (sections[idx]?.text || '').length
+          );
+          if (nextIncomplete >= 0) {
+            setTimeout(() => {
+              setCurrentSectionIdx(nextIncomplete);
+            }, 150);
+          }
         }
       }
     }
@@ -314,7 +326,14 @@ const CompetitionArena = ({ attemptInfo = null }) => {
   const handlePrev = () => {
     if (currentSectionIdx > 0) {
       setCurrentSectionIdx(prev => prev - 1);
+      setTimeout(() => inputRef.current?.focus(), 0);
     }
+  };
+
+  const handleSelectSection = (idx) => {
+    if (idx < 0 || idx >= sections.length) return;
+    setCurrentSectionIdx(idx);
+    setTimeout(() => inputRef.current?.focus(), 0);
   };
 
   const handleFinish = (overrideInputs = null) => {
@@ -612,12 +631,15 @@ const CompetitionArena = ({ attemptInfo = null }) => {
       currentSection.language.toLowerCase() === 'urdu'
     ));
   const isUrdu = currentSection.language && currentSection.language.toLowerCase() === 'urdu';
+  const isKannada = currentSection.language && currentSection.language.toLowerCase() === 'kannada';
 
-  const fontStack = isUrdu 
-    ? "'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', 'Segoe UI', Tahoma, sans-serif" 
-    : isRtl 
-      ? "'Segoe UI', 'Noto Sans Arabic', Tahoma, 'Traditional Arabic', sans-serif" 
-      : 'var(--font-mono)';
+  const fontStack = isKannada
+    ? 'var(--font-kannada)'
+    : isUrdu
+      ? "'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', 'Segoe UI', Tahoma, sans-serif"
+      : isRtl
+        ? "'Segoe UI', 'Noto Sans Arabic', Tahoma, 'Traditional Arabic', sans-serif"
+        : 'var(--font-mono)';
 
   // Cumulative Real-Time HUD Metrics across all sections (with a 2.5s / 10-char warmup window to avoid early WPM spikes)
   const rawElapsedMs = startTime ? Math.max(0, nowTick - startTime) : 0;
@@ -957,6 +979,59 @@ const CompetitionArena = ({ attemptInfo = null }) => {
         </div>
       </div>
 
+      {/* Language Section Switcher Tabs (Multi-Section Standard Tournaments) */}
+      {!isPractice && sections.length > 1 && (
+        <div
+          role="tablist"
+          aria-label="Tournament Language Sections"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.4rem',
+            flexWrap: 'wrap',
+            flexShrink: 0
+          }}
+        >
+          {sections.map((sec, idx) => {
+            const isSelected = idx === currentSectionIdx;
+            const secTargetLen = (sec?.text || '').length;
+            const secTypedLen = (inputs[idx] || '').length;
+            const secDone = secTargetLen > 0 && secTypedLen >= secTargetLen;
+            const secPct = secTargetLen > 0 ? Math.min(100, Math.round((secTypedLen / secTargetLen) * 100)) : 0;
+            return (
+              <button
+                key={`${sec.language || 'sec'}_${idx}`}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => handleSelectSection(idx)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  padding: '0.32rem 0.72rem',
+                  borderRadius: '7px',
+                  border: `1px solid ${isSelected ? 'var(--primary)' : secDone ? 'rgba(16, 185, 129, 0.45)' : 'var(--border)'}`,
+                  background: isSelected ? 'var(--primary)' : secDone ? 'rgba(16, 185, 129, 0.12)' : 'var(--surface-2)',
+                  color: isSelected ? '#ffffff' : 'var(--text-primary)',
+                  fontSize: '0.78rem',
+                  fontWeight: '700',
+                  cursor: 'pointer'
+                }}
+              >
+                <span>{idx + 1}. {sec.language || `Section ${idx + 1}`}</span>
+                <span className="font-mono-numbers" style={{
+                  fontSize: '0.69rem',
+                  opacity: isSelected ? 0.92 : 0.75
+                }}>
+                  {secDone ? '✓' : secTypedLen > 0 ? `${secPct}%` : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Monkeytype-Style In-Place Typing Card */}
       <Card
         style={{
@@ -985,6 +1060,7 @@ const CompetitionArena = ({ attemptInfo = null }) => {
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
           dir={isRtl ? 'rtl' : 'ltr'}
+          lang={isKannada ? 'kn' : isUrdu ? 'ur' : isRtl ? 'ar' : undefined}
           autoFocus
           autoCapitalize="none"
           autoCorrect="off"
@@ -1012,9 +1088,10 @@ const CompetitionArena = ({ attemptInfo = null }) => {
 
         <div
           ref={containerRef}
+          lang={isKannada ? 'kn' : isUrdu ? 'ur' : isRtl ? 'ar' : undefined}
           style={{
-            fontSize: isRtl ? (isUrdu ? '1.7rem' : '1.6rem') : 'clamp(1.08rem, 2.5vw, 1.4rem)',
-            lineHeight: isRtl ? (isUrdu ? '3.1rem' : '2.85rem') : '2.25rem',
+            fontSize: isRtl ? (isUrdu ? '1.7rem' : '1.6rem') : isKannada ? 'clamp(1.15rem, 2.5vw, 1.45rem)' : 'clamp(1.08rem, 2.5vw, 1.4rem)',
+            lineHeight: isRtl ? (isUrdu ? '3.1rem' : '2.85rem') : isKannada ? '2.55rem' : '2.25rem',
             letterSpacing: isRtl ? 'normal' : '0.02em',
             direction: isRtl ? 'rtl' : 'ltr',
             textAlign: isRtl ? 'right' : 'left',
@@ -1088,10 +1165,12 @@ const CompetitionArena = ({ attemptInfo = null }) => {
               Prev
             </Button>
           )}
-          <Button onClick={handleNext} variant="secondary" size="sm">
-            Next <ArrowRight size={14} />
-          </Button>
-          <Button onClick={handleFinish} size="sm">
+          {(isPractice || currentSectionIdx < sections.length - 1) && (
+            <Button onClick={handleNext} variant="secondary" size="sm">
+              Next <ArrowRight size={14} />
+            </Button>
+          )}
+          <Button onClick={() => handleFinish()} size="sm">
             Finish
           </Button>
         </div>

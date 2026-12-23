@@ -3,7 +3,10 @@ import {
   normalizeBlindText,
   countBlindPassageMetrics,
   alignBlindTyping,
-  evaluateBlindTypingSubmission
+  evaluateBlindTypingSubmission,
+  normalizeBlindSections,
+  extractBlindSectionPublicMeta,
+  evaluateMultiSectionBlindTypingSubmission
 } from '../api/_lib/blindTypingScorer.js';
 
 let passed = 0;
@@ -140,6 +143,52 @@ test('Kannada script with ottakshara conjuncts and matras scores and aligns accu
   assert.equal(knAl.deletions, 2);
   assert.equal(knAl.substitutions, 0);
   assert.equal(knAl.insertions, 0);
+});
+
+test('Multi-section normalizer and public metadata extraction strip all secret passages and lengths', () => {
+  const sections = normalizeBlindSections([
+    { id: 's1', language: 'English', label: 'Part A', passage: 'Hello world.' },
+    { id: 's2', language: 'Kannada', label: 'Part B', passage: 'ಕನ್ನಡ ಪಠ್ಯ' },
+    { id: 's3', language: 'Arabic', label: 'Part C', passage: 'مرحبا بالعالم' }
+  ]);
+  assert.equal(sections.length, 3);
+  assert.equal(sections[0].dir, 'ltr');
+  assert.equal(sections[1].dir, 'ltr');
+  assert.equal(sections[2].dir, 'rtl');
+
+  const publicMeta = extractBlindSectionPublicMeta(sections);
+  assert.deepEqual(publicMeta, [
+    { id: 's1', index: 0, language: 'English', label: 'Part A', dir: 'ltr' },
+    { id: 's2', index: 1, language: 'Kannada', label: 'Part B', dir: 'ltr' },
+    { id: 's3', index: 2, language: 'Arabic', label: 'Part C', dir: 'rtl' }
+  ]);
+  const serialized = JSON.stringify(publicMeta);
+  assert.equal(serialized.includes('Hello world'), false);
+  assert.equal(serialized.includes('ಕನ್ನಡ'), false);
+  assert.equal(serialized.includes('مرحبا'), false);
+});
+
+test('Multi-section evaluator scores English + Kannada + Arabic independently and handles partial sections', () => {
+  const secretSections = normalizeBlindSections([
+    { id: 'en', language: 'English', label: 'Part 1', passage: 'Accuracy matters.' },
+    { id: 'kn', language: 'Kannada', label: 'Part 2', passage: 'ಕನ್ನಡ ಪಠ್ಯ' },
+    { id: 'ar', language: 'Arabic', label: 'Part 3', passage: 'اكتب بدقة' }
+  ]);
+  const res = evaluateMultiSectionBlindTypingSubmission(
+    secretSections,
+    ['Accuracy matters.', 'ಕನ್ನಡ ಪಠ್ಯ', ''],
+    60
+  );
+  assert.equal(res.sectionResults.length, 3);
+  assert.equal(res.sectionResults[0].accuracy, 100);
+  assert.equal(res.sectionResults[1].accuracy, 100);
+  assert.equal(res.sectionResults[2].charsTyped, 0);
+  assert.equal(res.sectionResults[2].progress, 0);
+  assert.equal(res.sectionResults[2].accuracy, 0);
+  assert.equal(res.totalErrors, 0);
+  assert.equal(res.accuracy, 100);
+  assert.equal(res.completedPassage, false);
+  assert.ok(res.progress > 50 && res.progress < 100);
 });
 
 console.log(`\nALL BLIND TYPING SCORER TESTS PASSED (${passed} suites).`);

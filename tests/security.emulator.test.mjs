@@ -885,7 +885,87 @@ async function runTests() {
     const stdSnap = await adminDb.collection('leaderboardEntries').where('competitionId', '==', typingTourney.id).get();
     assert.equal(stdSnap.empty, false, 'Standard typing tournaments still publish normally to leaderboardEntries');
 
-    console.log('[PASS] 10. Blind Typing secrecy, server alignment scoring, private standings, and anti-leakage verified.');
+    // 17. Multi-Language Blind Typing (Trilingual English + Kannada + Arabic) secrecy, lock & per-section scoring
+    const multiBlindSections = [
+      { id: 'p1', language: 'English', label: 'English Part', passage: 'Translate accurately.' },
+      { id: 'p2', language: 'Kannada', label: 'Kannada Part', passage: 'ಕನ್ನಡ ಪರೀಕ್ಷೆ' },
+      { id: 'p3', language: 'Arabic', label: 'Arabic Part', passage: 'الاختبار العربي' }
+    ];
+    const multiBlindTourney = await callRpc(rpcUrl, adminClient, 'adminCreateTournament', {
+      tournament: {
+        name: 'Trilingual Blind Exam 2026',
+        gameType: 'typing',
+        typingMode: 'blind',
+        type: 'Multilingual',
+        blindSections: multiBlindSections,
+        timeLimit: 3,
+        startTime: futureStart,
+        endTime: futureEnd
+      }
+    });
+    assert.equal(multiBlindTourney.type, 'Trilingual');
+    assert.equal(Array.isArray(multiBlindTourney.blindSectionMeta), true);
+    assert.equal(multiBlindTourney.blindSectionMeta.length, 3);
+    assert.equal(multiBlindTourney.blindSections, undefined, 'Create response must not leak secret blindSections');
+
+    const pubMultiSnap = await getDoc(doc(anonClient.db, 'tournaments', multiBlindTourney.id));
+    assert.equal(pubMultiSnap.data().blindSections, undefined, 'Public doc must never include blindSections');
+    assert.equal(pubMultiSnap.data().blindPassage, undefined, 'Public doc must never include blindPassage');
+    assert.deepEqual(
+      pubMultiSnap.data().blindSectionMeta,
+      [
+        { id: 'p1', index: 0, language: 'English', label: 'English Part', dir: 'ltr' },
+        { id: 'p2', index: 1, language: 'Kannada', label: 'Kannada Part', dir: 'ltr' },
+        { id: 'p3', index: 2, language: 'Arabic', label: 'Arabic Part', dir: 'rtl' }
+      ],
+      'Public blindSectionMeta must contain only non-secret navigation metadata'
+    );
+    assert.equal(JSON.stringify(pubMultiSnap.data()).includes('ಕನ್ನಡ ಪರೀಕ್ಷೆ'), false);
+
+    // Move startTime into past -> multi-section lock rejects blindSections changes
+    await adminDb.collection('tournaments').doc(multiBlindTourney.id).update({
+      startTime: new Date(Date.now() - 60000).toISOString()
+    });
+    await assert.rejects(
+      callRpc(rpcUrl, adminClient, 'adminUpdateTournament', {
+        tournamentId: multiBlindTourney.id,
+        updates: { blindSections: [{ id: 'p1', language: 'English', passage: 'Tampered' }] }
+      }),
+      (err) => err?.statusCode === 412,
+      'Multi-section Blind Typing update after start must be rejected (412)'
+    );
+
+    const startMultiBlind = await callRpc(rpcUrl, studentClient, 'startTournamentAttempt', {
+      competitionId: multiBlindTourney.id
+    });
+    assert.equal(startMultiBlind.blindSectionMeta.length, 3);
+    assert.equal(JSON.stringify(startMultiBlind).includes('الاختبار العربي'), false);
+
+    await adminDb.collection('tournamentAttempts').doc(`${multiBlindTourney.id}_${studentClient.auth.currentUser.uid}`).update({
+      startedAtMs: Date.now() - 30000
+    });
+    const submitMultiRes = await callRpc(rpcUrl, studentClient, 'submitBlindTyping', {
+      competitionId: multiBlindTourney.id,
+      attemptId: startMultiBlind.attemptId,
+      typedText: 'Translate accurately.\n\nಕನ್ನಡ ಪರೀಕ್ಷೆ\n\nالاختبار العربي',
+      sectionTexts: ['Translate accurately.', 'ಕನ್ನಡ ಪರೀಕ್ಷೆ', 'الاختبار العربي']
+    });
+    assert.equal(submitMultiRes.ok, true);
+    assert.equal(submitMultiRes.submitted, true);
+    assert.equal(submitMultiRes.blindTyping, true);
+    assert.equal(submitMultiRes.sectionResults, undefined, 'Contestant confirmation must not leak section breakdown');
+
+    const multiOrgStandings = await callRpc(rpcUrl, adminClient, 'adminGetBlindTypingResults', {
+      competitionId: multiBlindTourney.id
+    });
+    assert.equal(multiOrgStandings.referenceSections.length, 3);
+    assert.equal(multiOrgStandings.results.length, 1);
+    assert.equal(multiOrgStandings.results[0].sectionResults.length, 3);
+    assert.equal(multiOrgStandings.results[0].accuracy, 100);
+    assert.equal(multiOrgStandings.results[0].sectionResults[1].language, 'Kannada');
+    assert.equal(multiOrgStandings.results[0].sectionResults[2].dir, 'rtl');
+
+    console.log('[PASS] 10. Blind Typing secrecy, server alignment scoring, multi-language sections, private standings, and anti-leakage verified.');
 
     // =========================================================================
     // 11. MEMBER TOURNAMENT HOSTING OWNERSHIP, STABLE GUEST ID, & ABANDON TIME

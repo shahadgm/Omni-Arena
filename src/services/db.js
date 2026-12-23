@@ -410,13 +410,14 @@ export const dbService = {
     });
   },
 
-  async submitBlindTyping(competitionId, { attemptId, typedText, clientEvents, abandoned = false } = {}) {
+  async submitBlindTyping(competitionId, { attemptId, typedText, sectionTexts = null, clientEvents, abandoned = false } = {}) {
     invalidateLeaderboardCache(competitionId);
     historyCache.clear();
     return callFn('submitBlindTyping', {
       competitionId,
       attemptId,
       typedText: typedText ?? '',
+      ...(Array.isArray(sectionTexts) ? { sectionTexts } : {}),
       clientEvents: Array.isArray(clientEvents) ? clientEvents : [],
       abandoned: Boolean(abandoned)
     });

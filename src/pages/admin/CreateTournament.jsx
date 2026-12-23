@@ -137,6 +137,7 @@ const CreateTournament = () => {
   // Step 2: Format Specific Configuration
   const [typingMode, setTypingMode] = useState('standard'); // 'standard' | 'blind'
   const [blindPassage, setBlindPassage] = useState('');
+  const [blindSections, setBlindSections] = useState([]);
   const [showBlindPrintModal, setShowBlindPrintModal] = useState(false);
   const [useCustomText, setUseCustomText] = useState(false);
   const [customSections, setCustomSections] = useState(DEFAULT_CUSTOM_SECTIONS);
@@ -195,6 +196,7 @@ const CreateTournament = () => {
       type: overrides.type ?? type,
       typingMode: overrides.typingMode ?? typingMode,
       blindPassage: overrides.blindPassage ?? blindPassage,
+      blindSections: overrides.blindSections ?? blindSections,
       useCustomText: overrides.useCustomText ?? useCustomText,
       customSections: overrides.customSections ?? customSections,
       quizQuestions: overrides.quizQuestions ?? quizQuestions,
@@ -215,7 +217,7 @@ const CreateTournament = () => {
       showQuizAnswers: Boolean(overrides.showQuizAnswers ?? showQuizAnswers)
     })
   }), [
-    name, gameType, type, typingMode, blindPassage, useCustomText, customSections, quizQuestions,
+    name, gameType, type, typingMode, blindPassage, blindSections, useCustomText, customSections, quizQuestions,
     mapCategory, mapQuestionType, mapLocations, crosswordText,
     startTime, endTime, timeLimit, isPrivate, accessCode, hideLeaderboard, showQuizAnswers
   ]);
@@ -226,6 +228,7 @@ const CreateTournament = () => {
     type: 'English',
     typingMode: 'standard',
     blindPassage: '',
+    blindSections: [],
     useCustomText: false,
     customSections: DEFAULT_CUSTOM_SECTIONS,
     quizQuestions: DEFAULT_QUIZ_QUESTIONS,
@@ -326,6 +329,7 @@ const CreateTournament = () => {
           const loadedHideLb = Boolean(t.hideLeaderboard);
           const loadedTypingMode = t.typingMode === 'blind' ? 'blind' : 'standard';
           const loadedBlindPassage = typeof t.blindPassage === 'string' ? t.blindPassage : '';
+          const loadedBlindSections = Array.isArray(t.blindSections) ? t.blindSections : [];
           const loadedShowQuiz = Boolean(t.showQuizAnswers);
           const loadedUseCustom = Boolean(t.customText);
           const loadedCustomSections = t.customText || DEFAULT_CUSTOM_SECTIONS;
@@ -349,6 +353,7 @@ const CreateTournament = () => {
           setType(loadedType);
           setTypingMode(loadedTypingMode);
           setBlindPassage(loadedBlindPassage);
+          setBlindSections(loadedBlindSections);
           setStartTime(loadedStart);
           setEndTime(loadedEnd);
           setTimeLimit(loadedTimeLimit);
@@ -370,6 +375,7 @@ const CreateTournament = () => {
             type: loadedType,
             typingMode: loadedTypingMode,
             blindPassage: loadedBlindPassage,
+            blindSections: loadedBlindSections,
             useCustomText: loadedUseCustom,
             customSections: loadedCustomSections,
             quizQuestions: loadedQuiz,
@@ -605,13 +611,19 @@ const CreateTournament = () => {
       if (prev.customText && (!useCustomText || (customSections.length > 0 && customSections.every(s => s.text.trim())))) {
         clearKey('customText');
       }
-      if (prev.blindPassage && blindPassage.trim()) clearKey('blindPassage');
+      if (prev.blindPassage) {
+        if (blindSections.length > 0 && blindSections.every((s) => String(s?.passage || '').trim())) {
+          clearKey('blindPassage');
+        } else if (blindSections.length === 0 && blindPassage.trim()) {
+          clearKey('blindPassage');
+        }
+      }
       if (prev.quiz && !validateQuizQuestionsClient(quizQuestions)) clearKey('quiz');
       if (prev.map && !validateMapLocationsConfig(mapLocations, mapCategory)) clearKey('map');
       if (prev.crossword) clearKey('crossword');
       return next;
     });
-  }, [useCustomText, customSections, blindPassage, quizQuestions, mapLocations, mapCategory, crosswordText]);
+  }, [useCustomText, customSections, blindPassage, blindSections, quizQuestions, mapLocations, mapCategory, crosswordText]);
 
   const handlePreviewCrossword = async () => {
     const { error, entries } = parseCrosswordEntries(crosswordText);
@@ -646,7 +658,14 @@ const CreateTournament = () => {
 
     if (stepIdx === 1) {
       if (gameType === 'typing' && typingMode === 'blind') {
-        if (!blindPassage.trim()) {
+        if (blindSections.length > 0) {
+          const totalLen = blindSections.reduce((sum, s) => sum + String(s?.passage || '').length, 0);
+          if (blindSections.some((s) => !String(s?.passage || '').trim())) {
+            errs.blindPassage = 'Fill in the reference passage for every language section or remove empty sections.';
+          } else if (totalLen > 100000) {
+            errs.blindPassage = 'Combined Blind Typing passages must be 100,000 characters or fewer.';
+          }
+        } else if (!blindPassage.trim()) {
           errs.blindPassage = 'Enter the complete reference passage for Blind Typing.';
         }
       } else if (gameType === 'typing' && useCustomText) {
@@ -804,7 +823,24 @@ const CreateTournament = () => {
 
       if (gameType === 'typing') {
         if (isBlindTyping) {
-          tournament.blindPassage = blindPassage;
+          if (blindSections.length > 0) {
+            const cleanSections = blindSections.map((s, idx) => ({
+              id: s?.id || `sec_${idx + 1}`,
+              language: s?.language || 'English',
+              label: String(s?.label || '').trim(),
+              dir: (s?.language === 'Arabic' || s?.language === 'Urdu') ? 'rtl' : (s?.language === 'Multilingual' ? 'auto' : 'ltr'),
+              passage: String(s?.passage || '')
+            }));
+            tournament.blindSections = cleanSections;
+            tournament.blindPassage = cleanSections.map((s) => s.passage).join('\n\n');
+            const langs = new Set(cleanSections.map((s) => s.language));
+            if (langs.size > 2) tournament.type = 'Trilingual';
+            else if (langs.size === 2) tournament.type = 'Bilingual';
+            else tournament.type = [...langs][0] || 'English';
+          } else {
+            tournament.blindSections = [];
+            tournament.blindPassage = blindPassage;
+          }
         } else if (useCustomText) {
           tournament.customText = customSections;
           const langs = new Set(customSections.map(s => s.language));
@@ -1129,6 +1165,8 @@ const CreateTournament = () => {
             setTypingMode={setTypingMode}
             blindPassage={blindPassage}
             setBlindPassage={setBlindPassage}
+            blindSections={blindSections}
+            onSetBlindSections={setBlindSections}
             isPassageLocked={isEditMode && Boolean(tournamentData?.startTime && Date.now() >= new Date(tournamentData.startTime).getTime())}
             onOpenBlindPrintPreview={() => setShowBlindPrintModal(true)}
             useCustomText={useCustomText}
@@ -1434,6 +1472,7 @@ const CreateTournament = () => {
             type={type}
             typingMode={typingMode}
             blindPassage={blindPassage}
+            blindSections={blindSections}
             useCustomText={useCustomText}
             customSections={customSections}
             quizQuestions={quizQuestions}
@@ -1633,6 +1672,7 @@ const CreateTournament = () => {
           language={type}
           timeLimit={timeLimit}
           passage={blindPassage}
+          sections={blindSections}
         />
       )}
     </div>

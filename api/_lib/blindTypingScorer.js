@@ -340,3 +340,169 @@ export function evaluateBlindTypingSubmission(referencePassage, submittedText, s
     completedPassage: unreachedChars === 0 && totalTypedChars > 0
   };
 }
+
+const MAX_BLIND_SECTIONS = 10;
+
+export function resolveBlindLanguageDirection(language = 'English') {
+  const norm = String(language || '').trim().toLowerCase();
+  if (norm === 'arabic' || norm === 'urdu') return 'rtl';
+  if (norm === 'multilingual' || norm === 'bilingual' || norm === 'trilingual') return 'auto';
+  return 'ltr';
+}
+
+/**
+ * Normalize organizer-supplied Blind Typing multi-language sections cleanly.
+ */
+export function normalizeBlindSections(rawSections = []) {
+  if (!Array.isArray(rawSections)) return [];
+  return rawSections.slice(0, MAX_BLIND_SECTIONS).map((sec, idx) => {
+    const language = String(sec?.language || 'English').trim().slice(0, 40) || 'English';
+    const dir = resolveBlindLanguageDirection(language);
+    const defaultLabel = `${language}`;
+    const label = String(sec?.label || defaultLabel).trim().slice(0, 80) || defaultLabel;
+    const rawId = String(sec?.id || `sec_${idx + 1}`).trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    const id = rawId || `sec_${idx + 1}`;
+    const passage = normalizeBlindText(sec?.passage ?? sec?.text ?? '');
+    return {
+      id,
+      language,
+      label,
+      dir,
+      passage
+    };
+  });
+}
+
+/**
+ * Return contestant-safe metadata for multi-section Blind Typing (ZERO passage text or lengths).
+ */
+export function extractBlindSectionPublicMeta(rawSections = []) {
+  if (!Array.isArray(rawSections)) return [];
+  return rawSections.slice(0, MAX_BLIND_SECTIONS).map((sec, idx) => {
+    const language = String(sec?.language || 'English').trim().slice(0, 40) || 'English';
+    const dir = resolveBlindLanguageDirection(language);
+    const label = String(sec?.label || language).trim().slice(0, 80) || language;
+    const rawId = String(sec?.id || `sec_${idx + 1}`).trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    return {
+      id: rawId || `sec_${idx + 1}`,
+      index: idx,
+      language,
+      label,
+      dir
+    };
+  });
+}
+
+export function combineBlindSectionsText(sections = []) {
+  if (!Array.isArray(sections) || sections.length === 0) return '';
+  return sections
+    .map((s) => normalizeBlindText(s?.passage ?? s?.text ?? ''))
+    .filter((t) => t.length > 0)
+    .join('\n\n');
+}
+
+/**
+ * Deterministically score a multi-section (e.g. Trilingual) Blind Typing submission.
+ * Evaluates each language section independently so errors or skips in one script
+ * never misalign another script, then computes aggregate exam metrics.
+ */
+export function evaluateMultiSectionBlindTypingSubmission(secretSections, submittedSectionTexts, serverElapsedSec) {
+  const sections = normalizeBlindSections(secretSections);
+  if (sections.length === 0) {
+    const joined = Array.isArray(submittedSectionTexts)
+      ? submittedSectionTexts.map((t) => normalizeBlindText(t || '')).join('\n\n')
+      : '';
+    return {
+      ...evaluateBlindTypingSubmission('', joined, serverElapsedSec),
+      sectionResults: []
+    };
+  }
+
+  const safeSecs = Math.max(1, Math.round(Number(serverElapsedSec) || 1));
+  const timeMins = Math.max(safeSecs / 60, 1 / 60);
+  const inputs = Array.isArray(submittedSectionTexts) ? submittedSectionTexts : [];
+
+  let referenceChars = 0;
+  let totalTypedChars = 0;
+  let correctChars = 0;
+  let substitutions = 0;
+  let insertions = 0;
+  let deletions = 0;
+  let refReachedChars = 0;
+  let unreachedChars = 0;
+
+  const sectionResults = sections.map((sec, idx) => {
+    const subNorm = normalizeBlindText(typeof inputs[idx] === 'string' ? inputs[idx] : '');
+    const al = alignBlindTyping(sec.passage, subNorm);
+    referenceChars += al.referenceChars;
+    totalTypedChars += al.totalTypedChars;
+    correctChars += al.correctChars;
+    substitutions += al.substitutions;
+    insertions += al.insertions;
+    deletions += al.deletions;
+    refReachedChars += al.refReachedChars;
+    unreachedChars += al.unreachedChars;
+
+    const secGross = al.totalTypedChars === 0 ? 0 : Number(clamp((al.totalTypedChars / 5) / timeMins, 0, 260).toFixed(2));
+    const secNet = al.totalTypedChars === 0 ? 0 : Number(clamp(Math.max(0, secGross - (al.totalErrors / timeMins)), 0, 260).toFixed(2));
+    const secAcc = al.totalTypedChars === 0 ? 0 : Number(clamp((al.correctChars / al.totalTypedChars) * 100, 0, 100).toFixed(1));
+    const secProg = al.referenceChars === 0 ? 0 : Math.round(clamp((al.refReachedChars / al.referenceChars) * 100, 0, 100));
+
+    return {
+      id: sec.id,
+      language: sec.language,
+      label: sec.label,
+      dir: sec.dir,
+      referenceChars: al.referenceChars,
+      charsTyped: al.totalTypedChars,
+      correctChars: al.correctChars,
+      incorrectChars: al.incorrectChars,
+      totalErrors: al.totalErrors,
+      substitutions: al.substitutions,
+      insertions: al.insertions,
+      deletions: al.deletions,
+      unreachedChars: al.unreachedChars,
+      accuracy: secAcc,
+      progress: secProg,
+      grossWpm: secGross,
+      netWpm: secNet,
+      submittedText: subNorm
+    };
+  });
+
+  const totalErrors = substitutions + insertions + deletions;
+  const incorrectChars = totalErrors;
+  const rawGrossWpm = totalTypedChars === 0 ? 0 : (totalTypedChars / 5) / timeMins;
+  const grossWpm = Number(clamp(rawGrossWpm, 0, 260).toFixed(2));
+  const rawNetWpm = totalTypedChars === 0 ? 0 : Math.max(0, rawGrossWpm - (totalErrors / timeMins));
+  const netWpm = Number(clamp(rawNetWpm, 0, 260).toFixed(2));
+  const accuracyPct = totalTypedChars === 0
+    ? 0
+    : Number(clamp((correctChars / totalTypedChars) * 100, 0, 100).toFixed(2));
+  const completionPct = referenceChars === 0
+    ? 0
+    : Number(clamp((refReachedChars / referenceChars) * 100, 0, 100).toFixed(2));
+
+  return {
+    grossWpm,
+    netWpm,
+    wpm: Math.round(netWpm),
+    netSpeed: Math.round(netWpm),
+    accuracy: Number(accuracyPct.toFixed(1)),
+    progress: Math.round(completionPct),
+    charsTyped: totalTypedChars,
+    referenceChars,
+    correctChars,
+    incorrectChars,
+    totalErrors,
+    substitutions,
+    insertions,
+    deletions,
+    unreachedChars,
+    timeElapsed: safeSecs,
+    score: netWpm,
+    displayScore: Number(netWpm.toFixed(1)),
+    completedPassage: unreachedChars === 0 && totalTypedChars > 0,
+    sectionResults
+  };
+}
