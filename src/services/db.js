@@ -503,16 +503,17 @@ export const dbService = {
     return null;
   },
 
-  async getLeaderboard(competitionId, maxEntries = 200, { includeOwnDetails = true, forceRefresh = false } = {}) {
+  async getLeaderboard(competitionId, maxEntries = 200, { includeOwnDetails = true, forceRefresh = false, asHost = false } = {}) {
     if (!competitionId) return [];
     const now = Date.now();
+    const cacheKey = asHost ? `${competitionId}__host` : competitionId;
     if (!forceRefresh) {
-      const mem = leaderboardCache.get(competitionId);
+      const mem = leaderboardCache.get(cacheKey);
       if (mem && now - mem.ts < LEADERBOARD_TTL_MS) {
         return mem.data;
       }
-      if (leaderboardInFlight.has(competitionId)) {
-        return leaderboardInFlight.get(competitionId);
+      if (leaderboardInFlight.has(cacheKey)) {
+        return leaderboardInFlight.get(cacheKey);
       }
     }
 
@@ -521,6 +522,13 @@ export const dbService = {
         const activeAuth = getSafeAuth() || auth;
         const fbUser = activeAuth?.currentUser;
         const isManager = authService.isAdmin();
+
+        if (asHost && !isManager && fbUser && !competitionId.startsWith('practice-')) {
+          const res = await callFn('hostGetLeaderboard', { competitionId, limit: maxEntries });
+          const hostEntries = Array.isArray(res?.entries) ? res.entries : [];
+          leaderboardCache.set(cacheKey, { data: hostEntries, ts: Date.now() });
+          return hostEntries;
+        }
 
         const lbQuery = query(
           collection(db, 'leaderboardEntries'),
@@ -580,18 +588,20 @@ export const dbService = {
         });
 
         const cacheEntry = { data: deduped, ts: Date.now() };
-        leaderboardCache.set(competitionId, cacheEntry);
-        writeStorageJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, `omni_lb_v1_${competitionId}`, cacheEntry);
+        leaderboardCache.set(cacheKey, cacheEntry);
+        if (!asHost) {
+          writeStorageJson(typeof sessionStorage !== 'undefined' ? sessionStorage : null, `omni_lb_v1_${competitionId}`, cacheEntry);
+        }
         return deduped;
       } catch (error) {
         console.error('Error fetching leaderboard:', error);
         return [];
       } finally {
-        leaderboardInFlight.delete(competitionId);
+        leaderboardInFlight.delete(cacheKey);
       }
     })();
 
-    leaderboardInFlight.set(competitionId, fetchPromise);
+    leaderboardInFlight.set(cacheKey, fetchPromise);
     return fetchPromise;
   },
 
@@ -939,8 +949,13 @@ export const authService = {
     return sessionService.isGuest();
   },
 
+  getUid() {
+    const activeAuth = getSafeAuth() || auth;
+    return activeAuth?.currentUser?.uid || sessionService.getCurrentUser()?.uid || null;
+  },
+
   canHost() {
-    return this.isAdmin();
+    return this.isAuthenticated() && !this.isGuest();
   },
 
   isAuthenticated() {

@@ -183,6 +183,26 @@ async function assertHostAccess(db, auth) {
   return auth;
 }
 
+async function assertTournamentManager(db, auth, competitionId) {
+  const verifiedAuth = await assertHostAccess(db, auth);
+  const tRef = db.collection('tournaments').doc(competitionId);
+  const tSnap = await tRef.get();
+  if (!tSnap.exists) {
+    throw new ApiError('not-found', 'Tournament not found.', 404);
+  }
+  const tData = tSnap.data();
+  const isAdmin = verifiedAuth.token?.role === 'admin';
+  const callerUsername = String(verifiedAuth.token?.username || '').toLowerCase();
+  const isOwner = Boolean(
+    (tData.creatorUid && tData.creatorUid === verifiedAuth.uid) ||
+    (!tData.creatorUid && tData.createdBy && callerUsername && String(tData.createdBy).toLowerCase() === callerUsername)
+  );
+  if (!isAdmin && !isOwner) {
+    throw new ApiError('permission-denied', 'Only the tournament host or an administrator can view or manage these standings.', 403);
+  }
+  return { verifiedAuth, tRef, tSnap, tData, isAdmin };
+}
+
 function mergeTournamentWithSecret(docSnap, secretData = {}) {
   const s = secretData || {};
   return {
@@ -1431,11 +1451,11 @@ export const handlers = {
 
   async adminResetLeaderboard({ auth, data }) {
     const { db } = getOrInitAdmin();
-    await assertAdmin(db, auth);
     const competitionId = String(data?.competitionId || '').trim();
     if (!competitionId) {
       throw new ApiError('invalid-argument', 'competitionId required.', 400);
     }
+    await assertTournamentManager(db, auth, competitionId);
 
     await Promise.all([
       deleteQueryInBatches(db, db.collection('results').where('competitionId', '==', competitionId)),
@@ -1449,18 +1469,13 @@ export const handlers = {
 
   async adminAllowStudentRetake({ auth, data }) {
     const { db } = getOrInitAdmin();
-    await assertAdmin(db, auth);
     const competitionId = String(data?.competitionId || '').trim();
     const studentId = String(data?.studentId || '').trim();
     if (!competitionId || !studentId) {
       throw new ApiError('invalid-argument', 'competitionId and studentId required.', 400);
     }
 
-    const tRef = db.collection('tournaments').doc(competitionId);
-    const tSnap = await tRef.get();
-    if (!tSnap.exists) {
-      throw new ApiError('not-found', 'Tournament not found.', 404);
-    }
+    const { tRef } = await assertTournamentManager(db, auth, competitionId);
 
     await Promise.all([
       deleteQueryInBatches(
@@ -1490,7 +1505,7 @@ export const handlers = {
 
   async adminGrantQuizMark({ auth, data }) {
     const { db } = getOrInitAdmin();
-    await assertAdmin(db, auth);
+    const verifiedCaller = await assertHostAccess(db, auth);
     const entryId = String(data?.entryId || '').trim();
     const questionIndex = data?.questionIndex;
     if (!entryId || !Number.isInteger(questionIndex) || questionIndex < 0) {
@@ -1499,6 +1514,14 @@ export const handlers = {
 
     const resultRef = db.collection('results').doc(entryId);
     const lbRef = db.collection('leaderboardEntries').doc(entryId);
+    const preSnap = await resultRef.get();
+    if (!preSnap.exists) {
+      throw new ApiError('not-found', 'Result entry not found.', 404);
+    }
+    const preEntry = preSnap.data();
+    if (verifiedCaller.token?.role !== 'admin') {
+      await assertTournamentManager(db, auth, String(preEntry.competitionId || '').trim());
+    }
 
     const updated = await db.runTransaction(async (tx) => {
       const snap = await tx.get(resultRef);
@@ -1731,6 +1754,62 @@ export const handlers = {
     }
 
     return mergeTournamentWithSecret(tSnap, sSnap.exists ? sSnap.data() : {});
+  },
+
+  async hostGetLeaderboard({ auth, data }) {
+    const { db } = getOrInitAdmin();
+    const competitionId = String(data?.competitionId || '').trim();
+    if (!competitionId || competitionId.startsWith('practice-')) {
+      throw new ApiError('invalid-argument', 'Valid tournament competitionId is required.', 400);
+    }
+
+    await assertTournamentManager(db, auth, competitionId);
+
+    const maxEntries = Math.min(Math.max(Number(data?.limit) || 200, 1), 500);
+    const [lbSnap, resSnap] = await Promise.all([
+      db.collection('leaderboardEntries').where('competitionId', '==', competitionId).limit(maxEntries).get(),
+      db.collection('results').where('competitionId', '==', competitionId).limit(maxEntries).get()
+    ]);
+
+    const detailMap = new Map();
+    resSnap.docs.forEach((docSnap) => {
+      detailMap.set(docSnap.id, docSnap.data());
+    });
+
+    const rawData = lbSnap.docs.map((docSnap) => {
+      const row = { id: docSnap.id, ...docSnap.data() };
+      const full = detailMap.get(docSnap.id);
+      if (full) {
+        if (full.quizDetails) row.quizDetails = full.quizDetails;
+        if (full.mapDetails) row.mapDetails = full.mapDetails;
+      }
+      return row;
+    });
+
+    rawData.sort((a, b) => {
+      const scoreDiff = (b.score || 0) - (a.score || 0);
+      if (scoreDiff !== 0) return scoreDiff;
+      const accDiff = (b.accuracy || 0) - (a.accuracy || 0);
+      if (accDiff !== 0) return accDiff;
+      const progDiff = (b.progress || 0) - (a.progress || 0);
+      if (progDiff !== 0) return progDiff;
+      if (typeof a.timeElapsed === 'number' && typeof b.timeElapsed === 'number' && a.timeElapsed !== b.timeElapsed) {
+        return a.timeElapsed - b.timeElapsed;
+      }
+      const charsDiff = (b.charsTyped || 0) - (a.charsTyped || 0);
+      if (charsDiff !== 0) return charsDiff;
+      return (b.wpm || 0) - (a.wpm || 0);
+    });
+
+    const seen = new Set();
+    const entries = rawData.filter((entry) => {
+      const key = String(entry.studentId || entry.id).toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    return { entries };
   },
 
   async joinTournamentByCode({ auth, data, clientIp }) {
@@ -2263,23 +2342,18 @@ export const handlers = {
 
   async adminGetBlindTypingResults({ auth, data }) {
     const { db } = getOrInitAdmin();
-    await assertAdmin(db, auth);
     const competitionId = String(data?.competitionId || '').trim();
     if (!competitionId) {
       throw new ApiError('invalid-argument', 'competitionId is required.', 400);
     }
 
-    const [tSnap, sSnap, resSnap] = await Promise.all([
-      db.collection('tournaments').doc(competitionId).get(),
+    const { tournament } = await assertTournamentManager(db, auth, competitionId);
+
+    const [sSnap, resSnap] = await Promise.all([
       db.collection('tournamentSecrets').doc(competitionId).get(),
       db.collection('blindTypingResults').where('competitionId', '==', competitionId).limit(500).get()
     ]);
 
-    if (!tSnap.exists) {
-      throw new ApiError('not-found', 'Tournament not found.', 404);
-    }
-
-    const tournament = { id: tSnap.id, ...tSnap.data() };
     const referenceSections = sSnap.exists && Array.isArray(sSnap.data()?.blindSections)
       ? normalizeBlindSections(sSnap.data().blindSections)
       : [];
@@ -2330,18 +2404,13 @@ export const handlers = {
 
   async adminToggleBlindResultsRelease({ auth, data }) {
     const { db } = getOrInitAdmin();
-    await assertAdmin(db, auth);
     const competitionId = String(data?.competitionId || '').trim();
     const released = Boolean(data?.released);
     if (!competitionId) {
       throw new ApiError('invalid-argument', 'competitionId is required.', 400);
     }
 
-    const tRef = db.collection('tournaments').doc(competitionId);
-    const tSnap = await tRef.get();
-    if (!tSnap.exists) {
-      throw new ApiError('not-found', 'Tournament not found.', 404);
-    }
+    const { tRef } = await assertTournamentManager(db, auth, competitionId);
 
     const resSnap = await db.collection('blindTypingResults').where('competitionId', '==', competitionId).get();
     const batch = db.batch();

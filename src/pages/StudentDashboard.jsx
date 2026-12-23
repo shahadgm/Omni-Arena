@@ -426,7 +426,7 @@ const StudentDashboard = () => {
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            {authService.isAdmin() && (
+            {!isGuest && authService.isAuthenticated() && (
               <Button onClick={() => navigate('/tournament/create')} variant="secondary" size="sm">
                 <Plus size={15} /> Host Tournament
               </Button>

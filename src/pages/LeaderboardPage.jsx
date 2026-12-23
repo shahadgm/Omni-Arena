@@ -78,8 +78,19 @@ const LeaderboardPage = () => {
 
   const isAdmin = authService.isAdmin();
   const currentUser = authService.getCurrentUser();
+  const currentUid = authService.getUid?.() || currentUser?.uid || null;
   const myStudentId = (currentUser?.username || localStorage.getItem('studentId') || '').toLowerCase();
-  const isManager = isAdmin;
+  const isTournamentHost = (t) => Boolean(
+    t &&
+    currentUser &&
+    !authService.isGuest() &&
+    (
+      (t.creatorUid && currentUid && t.creatorUid === currentUid) ||
+      (t.createdBy && currentUser.username && String(t.createdBy).toLowerCase() === String(currentUser.username).toLowerCase())
+    )
+  );
+  const isHost = isTournamentHost(tournament);
+  const isManager = isAdmin || isHost;
   
   // Dynamic hidden state: Only hidden from candidates if hideLeaderboard is true AND user is NOT a manager/host
   const isHidden = !!tournament?.hideLeaderboard && !isManager;
@@ -266,6 +277,11 @@ const LeaderboardPage = () => {
           else if (id.startsWith('practice-crossword')) detectedGameType = 'crossword';
           else detectedGameType = 'typing';
           setGameType(detectedGameType);
+          const data = await dbService.getLeaderboard(id, 200, {
+            includeOwnDetails: detectedGameType === 'quiz',
+            forceRefresh: reloadTick > 0
+          });
+          setLeaderboard(data || []);
         } else {
           const t = await dbService.getTournament(id, { forceRefresh: reloadTick > 0 });
           if (t) {
@@ -278,18 +294,19 @@ const LeaderboardPage = () => {
               setLoading(false);
               return;
             }
+            const hostViewer = isTournamentHost(t);
+            const data = await dbService.getLeaderboard(id, 200, {
+              includeOwnDetails: detectedGameType === 'quiz',
+              asHost: hostViewer && !isAdmin,
+              forceRefresh: reloadTick > 0 || (hostViewer && !isAdmin)
+            });
+            setLeaderboard(data || []);
           } else {
             setNotFound(true);
             setLoading(false);
             return;
           }
         }
-
-        const data = await dbService.getLeaderboard(id, 200, {
-          includeOwnDetails: detectedGameType === 'quiz',
-          forceRefresh: reloadTick > 0
-        });
-        setLeaderboard(data || []);
       } catch (err) {
         console.error('Error loading standings:', err);
         if (!cachedLb) {
@@ -301,7 +318,7 @@ const LeaderboardPage = () => {
     };
     
     fetchLeaderboard();
-  }, [id, isAdmin, reloadTick]);
+  }, [id, isAdmin, currentUid, currentUser?.username, reloadTick]);
 
   const isPuzzle = gameType === 'nonogram' || gameType === 'shikaku' || gameType === 'sudoku' || gameType === 'logic-puzzle';
   const isStrategy = gameType === 'pathlock' || gameType === 'crownlock';
@@ -433,7 +450,7 @@ const LeaderboardPage = () => {
   // ========================================================
   if (!id) {
     const filteredTourneys = availableTournaments.filter(t => {
-      if (t.isPrivate && !isAdmin) return false;
+      if (t.isPrivate && !isAdmin && !isTournamentHost(t)) return false;
       const isTestEvent = Boolean(t.isTest) || /^test\b/i.test(String(t.name || '').trim());
       if (isTestEvent && !showTestEvents && !searchQuery.trim()) return false;
       const gType = t.gameType || 'typing';

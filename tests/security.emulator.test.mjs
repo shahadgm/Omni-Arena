@@ -1545,8 +1545,104 @@ async function runTests() {
 
     console.log('[PASS] 14. Room code uniqueness/strength, server map grading, feedback resolution, and anti-cheat telemetry verified.');
 
+    // =========================================================================
+    // 15. TOURNAMENT HOST LEADERBOARD & MANAGEMENT ACCESS (NON-ADMIN HOSTS)
+    // =========================================================================
+    const activeStartIso = new Date(Date.now() - 60000).toISOString();
+    const activeEndIso = new Date(Date.now() + 3600000).toISOString();
+
+    const hostHiddenQuiz = await callRpc(rpcUrl, studentClient, 'hostCreateTournament', {
+      tournament: {
+        name: 'Member Hosted Hidden Quiz',
+        gameType: 'quiz',
+        hideLeaderboard: true,
+        startTime: activeStartIso,
+        endTime: activeEndIso,
+        quizQuestions: [
+          { type: 'tf', question: 'Sun rises in east?', correctAnswer: true, options: ['True', 'False'], points: 2 }
+        ]
+      }
+    });
+
+    const hostBlindExam = await callRpc(rpcUrl, studentClient, 'hostCreateTournament', {
+      tournament: {
+        name: 'Member Hosted Blind Exam',
+        gameType: 'typing',
+        typingMode: 'blind',
+        type: 'English',
+        blindPassage: 'Host can always review blind standings.',
+        timeLimit: 2,
+        startTime: activeStartIso,
+        endTime: activeEndIso
+      }
+    });
+
+    // Contestant (student2Client) plays both
+    await callRpc(rpcUrl, student2Client, 'startTournamentAttempt', { competitionId: hostHiddenQuiz.id });
+    const s2QuizRes = await callRpc(rpcUrl, student2Client, 'submitTournamentResult', {
+      competitionId: hostHiddenQuiz.id,
+      submission: { answers: [true] }
+    });
+    assert.equal(s2QuizRes.score, 2);
+
+    const s2BlindStart = await callRpc(rpcUrl, student2Client, 'startTournamentAttempt', { competitionId: hostBlindExam.id });
+    await adminDb.collection('tournamentAttempts').doc(`${hostBlindExam.id}_${student2Client.auth.currentUser.uid}`).update({
+      startedAtMs: Date.now() - 20000
+    });
+    await callRpc(rpcUrl, student2Client, 'submitBlindTyping', {
+      competitionId: hostBlindExam.id,
+      attemptId: s2BlindStart.attemptId,
+      typedText: 'Host can always review blind standings.'
+    });
+
+    // Non-host contestant CANNOT read hostHiddenQuiz via hostGetLeaderboard or manage it
+    await assert.rejects(
+      callRpc(rpcUrl, student2Client, 'hostGetLeaderboard', { competitionId: hostHiddenQuiz.id }),
+      (err) => err?.statusCode === 403,
+      'Non-host contestant blocked from hostGetLeaderboard (403)'
+    );
+    await assert.rejects(
+      callRpc(rpcUrl, student2Client, 'adminGetBlindTypingResults', { competitionId: hostBlindExam.id }),
+      (err) => err?.statusCode === 403,
+      'Non-host contestant blocked from host Blind Typing standings (403)'
+    );
+    await assert.rejects(
+      callRpc(rpcUrl, student2Client, 'adminAllowStudentRetake', {
+        competitionId: hostHiddenQuiz.id,
+        studentId: 'legacy_ali'
+      }),
+      (err) => err?.statusCode === 403,
+      'Non-host contestant blocked from allowing retake (403)'
+    );
+
+    // Host (non-admin studentClient) CAN view hidden leaderboard, quizDetails, blind standings, toggle release, and allow retake
+    const hostLb = await callRpc(rpcUrl, studentClient, 'hostGetLeaderboard', { competitionId: hostHiddenQuiz.id });
+    assert.equal(hostLb.entries.length, 1);
+    assert.equal(hostLb.entries[0].score, 2);
+    assert.ok(Array.isArray(hostLb.entries[0].quizDetails), 'Host receives quizDetails for grading');
+
+    const hostBlindStandings = await callRpc(rpcUrl, studentClient, 'adminGetBlindTypingResults', {
+      competitionId: hostBlindExam.id
+    });
+    assert.equal(hostBlindStandings.results.length, 1);
+    assert.equal(hostBlindStandings.results[0].accuracy, 100);
+
+    const releaseByHost = await callRpc(rpcUrl, studentClient, 'adminToggleBlindResultsRelease', {
+      competitionId: hostBlindExam.id,
+      released: true
+    });
+    assert.equal(releaseByHost.resultsReleased, true);
+
+    const retakeByHost = await callRpc(rpcUrl, studentClient, 'adminAllowStudentRetake', {
+      competitionId: hostHiddenQuiz.id,
+      studentId: 'legacy_ali'
+    });
+    assert.equal(retakeByHost.ok, true);
+
+    console.log('[PASS] 15. Non-admin tournament host leaderboard, blind standings, retake, and ACL isolation verified.');
+
     await signOut(anonClient.auth).catch(() => {});
-    console.log('\nALL EMULATOR SECURITY TESTS PASSED (14/14 SUITES).');
+    console.log('\nALL EMULATOR SECURITY TESTS PASSED (15/15 SUITES).');
   } finally {
     rpcServer.close();
     await Promise.all([
