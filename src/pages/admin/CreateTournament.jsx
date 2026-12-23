@@ -612,7 +612,9 @@ const CreateTournament = () => {
         clearKey('customText');
       }
       if (prev.blindPassage) {
-        if (blindSections.length > 0 && blindSections.every((s) => String(s?.passage || '').trim())) {
+        if (gameType !== 'typing' || typingMode !== 'blind') {
+          clearKey('blindPassage');
+        } else if (blindSections.length > 0 && blindSections.every((s) => String(s?.passage || '').trim())) {
           clearKey('blindPassage');
         } else if (blindSections.length === 0 && blindPassage.trim()) {
           clearKey('blindPassage');
@@ -623,7 +625,7 @@ const CreateTournament = () => {
       if (prev.crossword) clearKey('crossword');
       return next;
     });
-  }, [useCustomText, customSections, blindPassage, blindSections, quizQuestions, mapLocations, mapCategory, crosswordText]);
+  }, [gameType, typingMode, useCustomText, customSections, blindPassage, blindSections, quizQuestions, mapLocations, mapCategory, crosswordText]);
 
   const handlePreviewCrossword = async () => {
     const { error, entries } = parseCrosswordEntries(crosswordText);
@@ -712,7 +714,7 @@ const CreateTournament = () => {
 
     return errs;
   }, [
-    name, gameType, typingMode, blindPassage, useCustomText, customSections, quizQuestions,
+    name, gameType, typingMode, blindPassage, blindSections, useCustomText, customSections, quizQuestions,
     mapLocations, crosswordText, startTime, endTime, timeLimit, isPrivate, accessCode
   ]);
 
@@ -741,6 +743,10 @@ const CreateTournament = () => {
       setFieldErrors(prev => ({ ...prev, ...errs }));
       setStepErrors(prev => ({ ...prev, [currentStep]: true }));
       toast.error(Object.values(errs)[0]);
+      requestAnimationFrame(() => {
+        const el = document.querySelector('.wizard-field-error');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
       return;
     }
 
